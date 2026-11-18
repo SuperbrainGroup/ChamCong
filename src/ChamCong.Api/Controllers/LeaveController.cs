@@ -40,7 +40,10 @@ public class LeaveController : ControllerBase
         string? Reason,
         string Source,
         string CreatedBy,
-        DateTime CreatedAt);
+        DateTime CreatedAt,
+        int? RequestId = null,
+        int AttachmentCount = 0,
+        List<int>? AttachmentIds = null);
 
     public record SaveLeaveRequestDto(
         int EmployeeId,
@@ -63,21 +66,41 @@ public class LeaveController : ControllerBase
         var empIds = list.Select(l => l.EmployeeId).Distinct().ToList();
         var empMap = await _db.Employees.AsNoTracking().Where(e => empIds.Contains(e.Id)).ToDictionaryAsync(e => e.Id, ct);
 
+        // Nạp các đơn nghỉ phép đã duyệt từ EmployeeRequests để liên kết minh chứng ảnh
+        var approvedRequests = await _db.EmployeeRequests
+            .Include(r => r.Attachments)
+            .AsNoTracking()
+            .Where(r => (r.CompanyId == companyId || r.CompanyId == null) &&
+                        r.RequestType == "LEAVE" &&
+                        r.Status == "APPROVED" &&
+                        r.FromDate <= to.Date &&
+                        r.ToDate >= from.Date)
+            .ToListAsync(ct);
+
         var dtos = list.Select(l =>
         {
             empMap.TryGetValue(l.EmployeeId, out var emp);
+            var empCode = emp?.EmployeeCode ?? "";
+
+            var matchedReq = approvedRequests.FirstOrDefault(r =>
+                string.Equals(r.EmployeeCode, empCode, StringComparison.OrdinalIgnoreCase) &&
+                r.FromDate <= l.Date && l.Date <= r.ToDate);
+
             return new LeaveRequestDto(
                 l.Id,
                 l.CompanyId,
                 l.EmployeeId,
-                emp?.EmployeeCode ?? "",
+                empCode,
                 emp?.FullName ?? "",
                 l.Date,
                 l.Code,
                 l.Reason,
                 l.Source,
                 l.CreatedBy,
-                l.CreatedAt
+                l.CreatedAt,
+                matchedReq?.RequestId,
+                matchedReq?.Attachments.Count ?? 0,
+                matchedReq?.Attachments.Select(a => a.AttachmentId).ToList()
             );
         }).ToList();
 
@@ -93,6 +116,7 @@ public class LeaveController : ControllerBase
         var date = dto.Date.Date;
         var code = Text.Required(dto.Code, "Mã nghỉ phép", 10).ToUpperInvariant();
         if (code == "1/2P") code = "P/2";
+        if (code == "1P") code = "P";
 
         if (!await _db.AttendanceCodes.AnyAsync(c => c.CompanyId == companyId && c.Code == code, ct))
         {
@@ -184,6 +208,8 @@ public class LeaveController : ControllerBase
             var empCode = ws.Cell(r, 1).GetString().Trim();
             var dateVal = ws.Cell(r, 2).Value;
             var code = ws.Cell(r, 3).GetString().Trim().ToUpperInvariant();
+            if (code == "1/2P") code = "P/2";
+            if (code == "1P") code = "P";
             var reason = ws.Cell(r, 4).GetString().Trim();
 
             if (string.IsNullOrEmpty(empCode) || string.IsNullOrEmpty(code)) continue;
@@ -293,15 +319,21 @@ public class LeaveController : ControllerBase
         _access.EnsureStaffOrAbove();
         await _access.EnsureCompanyAsync(companyId, ct);
 
-        // Quy tắc: Chỉ có thể xem số dư phép tối đa đến tháng hiện tại
-        var now = DateTime.Today;
-        if (year > now.Year)
+        // Quy tắc: Chỉ lọc tới các kỳ công ĐÃ ĐƯỢC CHỐT (Status == Closed) để tránh nhầm lẫn dữ liệu dở dang
+        var closedPeriods = await _db.Periods
+            .AsNoTracking()
+            .Where(p => p.CompanyId == companyId && p.Year == year && p.Status == PeriodStatus.Closed)
+            .OrderByDescending(p => p.Month)
+            .ToListAsync(ct);
+
+        if (month.HasValue)
         {
-            return BadRequest(new { message = $"Chỉ có thể xem số dư phép tối đa đến năm hiện tại ({now.Year})." });
-        }
-        if (year == now.Year && month.HasValue && month.Value > now.Month)
-        {
-            month = now.Month;
+            var isMonthClosed = closedPeriods.Any(p => p.Month == month.Value);
+            if (!isMonthClosed)
+            {
+                // Nếu tháng yêu cầu chưa chốt kỳ, tự động trỏ về kỳ đã chốt gần nhất của năm đó
+                month = closedPeriods.FirstOrDefault()?.Month;
+            }
         }
 
         var list = await _leaveService.GetCompanyLeaveFundsAsync(companyId, year, month, ct);

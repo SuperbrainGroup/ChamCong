@@ -286,6 +286,45 @@ public class EngineTests
     }
 
     [Fact]
+    public void Leave_FullAndHalfDay_PAndP2_DeductionAndPaidValue()
+    {
+        // 1. Kiểm tra mã P (1 ngày phép = 1P): trừ 1.0 quỹ phép, hưởng 1.0 công phép
+        var warnings = new Dictionary<DateTime, List<string>>();
+        var days = new[]
+        {
+            (new DateTime(2026, 9, 10), "P"),    // 1 ngày phép (1P)
+            (new DateTime(2026, 9, 11), "P/2")   // Nửa ngày phép (P/2)
+        };
+        var lines = LeaveLedgerCalculator.Allocate(
+            days,
+            CodesMap,
+            _ => new LeaveBalance { Carry = 0m, Annual = 5.0m, Comp = 0m },
+            warnings
+        );
+
+        Assert.Equal(-1.5m, lines.Sum(l => l.Amount)); // Tổng trừ đúng 1.5 ngày phép
+        Assert.Equal(-1.0m, lines.First(l => l.Date == new DateTime(2026, 9, 10)).Amount); // 1P trừ 1.0
+        Assert.Equal(-0.5m, lines.First(l => l.Date == new DateTime(2026, 9, 11)).Amount); // P/2 trừ 0.5
+        Assert.Empty(warnings);
+
+        // 2. Kiểm tra tính công thực tế trong ngày:
+        // Case A: Nghỉ phép cả ngày (P)
+        var outcomeFullP = Calc(null, null, leave: "P");
+        Assert.Equal("P", outcomeFullP.Code);
+        Assert.Equal(1.0m, outcomeFullP.PaidValue);
+
+        // Case B: Nghỉ phép nửa ngày (P/2) kết hợp đi làm buổi chiều (13:00 -> 17:30 = 4.5h >= 3.5h)
+        var outcomeHalfP = Calc(T(13, 0), T(17, 30), leave: "P/2");
+        Assert.Equal("P/2", outcomeHalfP.Code);
+        Assert.Equal(1.0m, outcomeHalfP.PaidValue); // 0.5 công phép + 0.5 công đi làm = 1.0 ngày hưởng lương!
+
+        // Case C: Đăng ký P/2 nhưng không đi làm -> fallback sang P/2K
+        var outcomeHalfPNoPunch = Calc(null, null, leave: "P/2");
+        Assert.Equal("P/2K", outcomeHalfPNoPunch.Code);
+        Assert.Equal(0.5m, outcomeHalfPNoPunch.PaidValue); // Chỉ hưởng 0.5 công phép, nửa ngày còn lại trừ lương!
+    }
+
+    [Fact]
     public void ExportAttendanceSheet_CreatesTwoSheets_WithTimesNewRoman()
     {
         var exportService = new ChamCong.Api.Services.ExcelExportService();

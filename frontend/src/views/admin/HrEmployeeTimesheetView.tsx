@@ -27,6 +27,7 @@ import {
 import { timesheetApi } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { PageHeader } from '../../components/PageHeader';
 import type {
   PublishedTimesheetData,
   TimesheetDayItem,
@@ -226,98 +227,62 @@ export const HrEmployeeTimesheetView: React.FC<HrEmployeeTimesheetViewProps> = (
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', width: '100%', paddingBottom: '40px' }}>
       {/* 1. THANH ĐIỀU HƯỚNG & TIÊU ĐỀ */}
-      <div
+      <PageHeader
         className="no-print"
-        style={{
-          backgroundColor: '#FFFFFF',
-          border: '1px solid #E2E8F0',
-          borderRadius: '16px',
-          padding: '16px 20px',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.05)',
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '14px'
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        icon={FileSpreadsheet}
+        title="Bảng Chấm Công Từng Nhân Viên"
+        subtitle="Tra cứu chi tiết ngày công, thâm niên, quỹ phép năm và các lần đi trễ của nhân sự"
+        badge={
+          currentPeriod && (
+            <span
+              style={{
+                backgroundColor: currentPeriod.status === 'Closed' ? '#DEF7EC' : '#FEF3C7',
+                color: currentPeriod.status === 'Closed' ? '#03543F' : '#92400E',
+                fontSize: '11.5px',
+                fontWeight: 700,
+                padding: '3px 8px',
+                borderRadius: '6px'
+              }}
+            >
+              {currentPeriod.status === 'Closed' ? 'Đã Chốt' : currentPeriod.status === 'Calculated' ? 'Đã Tính' : 'Bản Nháp'}
+            </span>
+          )
+        }
+        actions={
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <button
+              type="button"
+              onClick={() => fetchEmployeeTimesheet(selectedEmpId, selectedPeriodId)}
+              disabled={loading}
+              className="btn btn-secondary btn-sm"
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 12px', fontWeight: 600 }}
+              title="Làm mới dữ liệu"
+            >
+              <RefreshCw size={15} className={loading ? 'spin' : ''} />
+              <span>Làm mới</span>
+            </button>
 
-          <div
-            style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '12px',
-              backgroundColor: '#EFF6FF',
-              color: '#0056B3',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0
-            }}
-          >
-            <CalendarDays size={22} />
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="btn btn-primary btn-sm"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '7px 14px',
+                fontWeight: 700,
+                backgroundColor: '#0056B3',
+                borderColor: '#0056B3'
+              }}
+              title="In bảng chấm công nhân viên"
+            >
+              <Printer size={15} />
+              <span>In Bảng Công</span>
+            </button>
           </div>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <h2 style={{ fontSize: '18px', fontWeight: 800, color: '#0F172A', margin: 0 }}>
-                Bảng Chấm Công Từng Nhân Viên
-              </h2>
-              {currentPeriod && (
-                <span
-                  style={{
-                    backgroundColor: currentPeriod.status === 'Closed' ? '#DEF7EC' : '#FEF3C7',
-                    color: currentPeriod.status === 'Closed' ? '#03543F' : '#92400E',
-                    fontSize: '11.5px',
-                    fontWeight: 700,
-                    padding: '3px 8px',
-                    borderRadius: '6px'
-                  }}
-                >
-                  {currentPeriod.status === 'Closed' ? 'Đã Chốt' : currentPeriod.status === 'Calculated' ? 'Đã Tính' : 'Bản Nháp'}
-                </span>
-              )}
-            </div>
-            <div style={{ fontSize: '12.5px', color: '#64748B', marginTop: '2px' }}>
-              Tra cứu chi tiết ngày công, thâm niên, quỹ phép năm và các lần đi trễ của nhân sự
-            </div>
-          </div>
-        </div>
-
-        {/* Cụm công cụ: In, Làm mới */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <button
-            type="button"
-            onClick={() => fetchEmployeeTimesheet(selectedEmpId, selectedPeriodId)}
-            disabled={loading}
-            className="btn btn-secondary btn-sm"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 12px', fontWeight: 600 }}
-            title="Làm mới dữ liệu"
-          >
-            <RefreshCw size={15} className={loading ? 'spin' : ''} />
-            <span>Làm mới</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="btn btn-primary btn-sm"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '7px 14px',
-              fontWeight: 700,
-              backgroundColor: '#0056B3',
-              borderColor: '#0056B3'
-            }}
-            title="In bảng chấm công nhân viên"
-          >
-            <Printer size={15} />
-            <span>In Bảng Công</span>
-          </button>
-        </div>
-      </div>
+        }
+      />
 
       {/* 2. THANH BỘ LỌC ĐA NĂNG: HỘI SỞ, KỲ CÔNG, CHỌN NHÂN VIÊN */}
       <div

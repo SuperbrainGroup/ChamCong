@@ -7,7 +7,8 @@ import { Step1Import } from './Step1Import';
 import { Step2Warnings } from './Step2Warnings';
 import { Step3CalculateGrid } from './Step3CalculateGrid';
 import { Step4ExportClose } from './Step4ExportClose';
-import { Plus, Calendar, FileText, AlertTriangle, Table, Download, Lock, Check, Trash2 } from 'lucide-react';
+import { PageHeader } from '../../components/PageHeader';
+import { Plus, Calendar, FileText, AlertTriangle, Table, Download, Lock, Check, Trash2, Clock } from 'lucide-react';
 
 export const OperatorWorkflowView: React.FC = () => {
   const { selectedCompany, user } = useAuth();
@@ -125,17 +126,12 @@ Sau khi xóa hoàn toàn, bạn có thể tạo lại kỳ công mới cho ${per
 
   return (
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      {/* Tiêu đề chức năng — Tên hội sở */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
-        <div>
-          <h1 style={{ fontSize: '20px', fontWeight: 800, color: 'var(--neutral-900)', margin: 0 }}>
-            Quy Trình Chấm Công & Tính Lương — {selectedCompany ? selectedCompany.name : 'Tất cả hội sở'}
-          </h1>
-          <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: 'var(--neutral-500)' }}>
-            Quy trình 4 bước: Tổng hợp dữ liệu chấm công, kiểm tra giải trình, tính công và chốt kỳ công
-          </p>
-        </div>
-      </div>
+      {/* Tiêu đề chức năng chuẩn hóa */}
+      <PageHeader
+        icon={Clock}
+        title="Quy Trình Chấm Công & Tính Lương"
+        subtitle="Quy trình 4 bước: Tổng hợp dữ liệu chấm công, kiểm tra giải trình, tính công và chốt kỳ công"
+      />
 
       {/* Top Header: Period Selector & Actions */}
       <div className="card" style={{ padding: '16px 20px' }}>

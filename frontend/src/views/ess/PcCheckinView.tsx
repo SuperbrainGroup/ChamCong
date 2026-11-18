@@ -50,7 +50,8 @@ import {
   Paperclip,
   Eye,
   Trash2,
-  Edit2
+  Edit2,
+  WifiOff
 } from 'lucide-react';
 
 interface PcCheckinViewProps {
@@ -375,6 +376,12 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
     // 2. Kiểm tra MAC có khớp với máy đã đăng ký không
     if (isMacMismatch) {
       addToast(`Địa chỉ MAC của máy tính này (${currentMac}) không khớp với thiết bị đã đăng ký (${registeredMac}). Hệ thống chặn chấm công từ máy lạ để tránh gian lận!`, 'error');
+      return;
+    }
+
+    // 3. Kiểm tra mạng Wi-Fi/LAN văn phòng (tránh laptop mang ra ngoài mạng check-in)
+    if (punchState?.hasBranchNetworks && punchState?.isNetworkOk === false && !punchState?.isRemoteEmployee) {
+      addToast(`Bạn đang kết nối mạng ngoài văn phòng (IP: ${punchState?.clientPublicIp}). Quy định chấm công máy tính yêu cầu kết nối mạng Wi-Fi/LAN của hội sở ${punchState?.branchCode || ''} để xác nhận hiện diện!`, 'error');
       return;
     }
 
@@ -714,13 +721,24 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
               <div style={{ fontSize: '12px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: 0.5 }}>
                 Lượt điểm danh hôm nay
               </div>
-              <div style={{ fontSize: '28px', fontWeight: 800, color: '#0F172A', marginTop: '4px' }}>
+              <div style={{
+                fontSize: '28px',
+                fontWeight: 800,
+                color: (punchState?.validPunchCount ?? punchState?.todayPunchCount ?? 0) >= 2 ? '#15803D' : (punchState?.validPunchCount ?? punchState?.todayPunchCount ?? 0) === 1 ? '#0284C7' : '#0F172A',
+                marginTop: '4px'
+              }}>
                 {punchState?.validPunchCount ?? punchState?.todayPunchCount ?? 0} / 2 <span style={{ fontSize: '14px', fontWeight: 600, color: '#64748B' }}>lượt</span>
               </div>
-              <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>
-                {punchState?.punches && punchState.punches.length > (punchState?.validPunchCount ?? punchState?.todayPunchCount ?? 0)
-                  ? `(Có ${punchState.punches.length} lượt quẹt, ${punchState.punches.length - (punchState?.validPunchCount ?? punchState?.todayPunchCount ?? 0)} ngoài VP/chưa duyệt)`
-                  : 'Quy định: 1 lượt Check-in & 1 lượt Check-out'}
+              <div style={{ fontSize: '12px', fontWeight: 500, color: '#64748B', marginTop: '4px' }}>
+                {(punchState?.validPunchCount ?? punchState?.todayPunchCount ?? 0) >= 2
+                  ? '✅ Đã hoàn thành ca (1 Vào, 1 Ra)'
+                  : (punchState?.validPunchCount ?? punchState?.todayPunchCount ?? 0) === 1
+                    ? (punchState?.lastPunchTime && !punchState?.firstPunchTime
+                        ? '⚠️ Đã Check-out · Cần giải trình giờ vào'
+                        : '🕒 Đã Check-in · Sẵn sàng Check-out khi tan ca')
+                    : (punchState?.punches && punchState.punches.length > 0
+                        ? `⚠️ Có ${punchState.punches.length} lượt quẹt (chờ duyệt/giải trình)`
+                        : 'Chưa điểm danh (Quy định: 1 Vào & 1 Ra)')}
               </div>
             </div>
 
@@ -875,6 +893,40 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
                   <span>Chuẩn bị ra về từ: <strong style={{ color: '#16A34A' }}>{punchState.shift.checkoutStartTime}</strong></span>
                 </div>
               )}
+
+              {/* THANH XÁC THỰC THIẾT BỊ PC & MẠNG WI-FI VĂN PHÒNG */}
+              <div style={{
+                backgroundColor: (punchState?.hasBranchNetworks && punchState?.isNetworkOk === false && !punchState?.isRemoteEmployee) ? '#FEF2F2' : '#F0FDF4',
+                border: `1px solid ${(punchState?.hasBranchNetworks && punchState?.isNetworkOk === false && !punchState?.isRemoteEmployee) ? '#FECACA' : '#BBF7D0'}`,
+                borderRadius: '10px',
+                padding: '8px 14px',
+                fontSize: '12px',
+                color: (punchState?.hasBranchNetworks && punchState?.isNetworkOk === false && !punchState?.isRemoteEmployee) ? '#991B1B' : '#166534',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '8px',
+                marginBottom: '16px',
+                flexWrap: 'wrap'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Monitor size={15} color="#0056B3" />
+                  <span>MAC: <strong>{currentMac || 'Chưa nhận diện'}</strong> {isMacMatch ? '✓ Khớp' : '(⚠️ Sai máy)'}</span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  {(punchState?.hasBranchNetworks && punchState?.isNetworkOk === false && !punchState?.isRemoteEmployee) ? (
+                    <>
+                      <WifiOff size={15} color="#DC2626" />
+                      <span><strong>Mạng ngoài ({punchState?.clientPublicIp})</strong> • Cần Wi-Fi {punchState?.branchCode || 'văn phòng'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Wifi size={15} color="#16A34A" />
+                      <span>Mạng: <strong>{punchState?.clientPublicIp || 'Nội bộ'}</strong> (✓ Hợp lệ {punchState?.branchCode ? `— ${punchState.branchCode}` : ''})</span>
+                    </>
+                  )}
+                </div>
+              </div>
 
               {/* Trạng thái hiện tại */}
               <div style={{
@@ -1626,9 +1678,43 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
                     <span style={{ color: '#475569' }}>{myDevices.pc?.operatingSystem || 'Windows'}</span>
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span style={{ color: '#64748B' }}>Mạng IP hiện tại:</span>
+                    <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0F172A' }}>{punchState?.clientPublicIp || '—'}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span style={{ color: '#64748B' }}>Kiểm tra mạng hội sở:</span>
+                    <span style={{
+                      fontWeight: 700,
+                      color: punchState?.isRemoteEmployee ? '#0056B3' : (!punchState?.hasBranchNetworks || punchState?.isNetworkOk) ? '#16A34A' : '#DC2626'
+                    }}>
+                      {punchState?.isRemoteEmployee
+                        ? 'Miễn kiểm tra (Remote)'
+                        : !punchState?.hasBranchNetworks
+                          ? 'Chưa cấu hình dải IP'
+                          : punchState?.isNetworkOk
+                            ? `✓ Đúng Wi-Fi/LAN ${punchState?.branchCode || 'văn phòng'}`
+                            : `⚠️ Mạng ngoài (Không thuộc Wi-Fi ${punchState?.branchCode || 'hội sở'})`}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                     <span style={{ color: '#64748B' }}>Trạng thái xác thực:</span>
-                    <span style={{ fontWeight: 700, color: isMacRegistered ? (isMacMatch ? '#16A34A' : '#DC2626') : '#D97706' }}>
-                      {isMacRegistered ? (isMacMatch ? 'Hợp lệ để chấm công' : 'Bị chặn chấm công (Sai máy)') : 'Chưa đăng ký máy'}
+                    <span style={{
+                      fontWeight: 700,
+                      color: !isMacRegistered
+                        ? '#D97706'
+                        : !isMacMatch
+                          ? '#DC2626'
+                          : (punchState?.hasBranchNetworks && !punchState?.isNetworkOk && !punchState?.isRemoteEmployee)
+                            ? '#DC2626'
+                            : '#16A34A'
+                    }}>
+                      {!isMacRegistered
+                        ? 'Chưa đăng ký máy'
+                        : !isMacMatch
+                          ? 'Bị chặn chấm công (Sai máy)'
+                          : (punchState?.hasBranchNetworks && !punchState?.isNetworkOk && !punchState?.isRemoteEmployee)
+                            ? 'Bị chặn chấm công (Mạng ngoài văn phòng)'
+                            : 'Hợp lệ để chấm công'}
                     </span>
                   </div>
                 </div>

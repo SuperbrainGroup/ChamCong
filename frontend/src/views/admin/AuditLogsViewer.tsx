@@ -12,6 +12,7 @@ import {
   User,
   X
 } from 'lucide-react';
+import { PageHeader } from '../../components/PageHeader';
 
 interface AuditLogsViewerProps {
   onBack?: () => void;
@@ -84,44 +85,12 @@ export const AuditLogsViewer: React.FC<AuditLogsViewerProps> = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      {/* Top Header Card */}
-      <div className="card">
-        <div
-          className="card-body"
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '1rem',
-            padding: '1.25rem 1.5rem'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.875rem' }}>
-            <div
-              style={{
-                width: 44,
-                height: 44,
-                borderRadius: '10px',
-                background: '#eff6ff',
-                color: '#2563eb',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center'
-              }}
-            >
-              <ShieldAlert size={24} />
-            </div>
-            <div>
-              <h1 style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0, color: '#0f172a' }}>
-                Nhật Ký Thao Tác (Audit Logs) — {selectedCompany ? selectedCompany.name : 'Tất cả hội sở'}
-              </h1>
-              <p style={{ margin: '4px 0 0 0', fontSize: '0.875rem', color: '#64748b' }}>
-                Lưu vết tự động các thao tác quản trị: tính công, chốt kỳ, chỉnh sửa dữ liệu, phân quyền
-              </p>
-            </div>
-          </div>
-
+      {/* Top Header */}
+      <PageHeader
+        icon={ShieldAlert}
+        title="Nhật Ký Thao Tác (Audit Logs)"
+        subtitle="Lưu vết tự động các thao tác quản trị: tính công, chốt kỳ, chỉnh sửa dữ liệu, phân quyền"
+        actions={
           <button
             onClick={fetchLogs}
             disabled={loading}
@@ -132,8 +101,8 @@ export const AuditLogsViewer: React.FC<AuditLogsViewerProps> = () => {
             <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
             <span>Làm mới</span>
           </button>
-        </div>
-      </div>
+        }
+      />
 
       {/* Filter and Search Bar */}
       <div className="card">

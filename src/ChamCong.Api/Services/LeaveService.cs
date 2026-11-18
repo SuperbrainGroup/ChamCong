@@ -79,10 +79,22 @@ public class LeaveService : ILeaveService
             .AsNoTracking()
             .Where(l => l.EmployeeId == employeeId && l.Year == year);
 
+        List<Period> closedPeriods = new();
+        HashSet<int> closedPeriodIds = new();
         DateTime? cutoffDate = null;
+
         if (month.HasValue && month.Value >= 1 && month.Value <= 12)
         {
-            cutoffDate = new DateTime(year, month.Value, DateTime.DaysInMonth(year, month.Value), 23, 59, 59);
+            // Chỉ khi lọc theo một tháng cụ thể thì mới áp dụng mốc chốt kỳ công
+            closedPeriods = await _db.Periods
+                .AsNoTracking()
+                .Where(p => p.CompanyId == emp.CompanyId && p.Year == year && p.Status == PeriodStatus.Closed)
+                .OrderBy(p => p.Month)
+                .ToListAsync(ct);
+            closedPeriodIds = closedPeriods.Select(p => p.Id).ToHashSet();
+
+            var targetPeriod = closedPeriods.FirstOrDefault(p => p.Month == month.Value);
+            cutoffDate = targetPeriod != null ? targetPeriod.ToDate : new DateTime(year, month.Value, DateTime.DaysInMonth(year, month.Value), 23, 59, 59);
             ledgerQuery = ledgerQuery.Where(l => l.Date <= cutoffDate.Value);
         }
 
@@ -98,16 +110,10 @@ public class LeaveService : ILeaveService
         decimal priorUsed = 0m;
         decimal priorAccrued = 0m;
 
-        // Tìm danh sách PeriodId thuộc tháng đó để tính chính xác cả kỳ công vắt tháng
-        List<int> monthPeriodIds = new();
-        if (month.HasValue && month.Value >= 1 && month.Value <= 12)
-        {
-            monthPeriodIds = await _db.Periods
-                .AsNoTracking()
-                .Where(p => p.CompanyId == emp.CompanyId && p.Year == year && p.Month == month.Value)
-                .Select(p => p.Id)
-                .ToListAsync(ct);
-        }
+        // Tìm danh sách PeriodId thuộc tháng đó (chỉ xét kỳ đã chốt)
+        List<int> monthPeriodIds = month.HasValue
+            ? closedPeriods.Where(p => p.Month == month.Value).Select(p => p.Id).ToList()
+            : new List<int>();
 
         DateTime? priorCutoff = (month.HasValue && month.Value > 1)
             ? new DateTime(year, month.Value - 1, DateTime.DaysInMonth(year, month.Value - 1), 23, 59, 59)
@@ -115,6 +121,12 @@ public class LeaveService : ILeaveService
 
         foreach (var l in ledger)
         {
+            // Khi xem theo tháng cụ thể, bỏ qua các giao dịch phát sinh từ kỳ công chưa được chốt
+            if (month.HasValue && l.PeriodId.HasValue && !closedPeriodIds.Contains(l.PeriodId.Value))
+            {
+                continue;
+            }
+
             bool isInSelectedMonth = month.HasValue && ((l.PeriodId.HasValue && monthPeriodIds.Contains(l.PeriodId.Value)) || (l.Date.Year == year && l.Date.Month == month.Value));
             bool isPriorToMonth = month.HasValue && (month.Value > 1) && (priorCutoff.HasValue && l.Date <= priorCutoff.Value) && !isInSelectedMonth;
 
@@ -241,10 +253,24 @@ public class LeaveService : ILeaveService
             .Where(f => f.Year == year && empIds.Contains(f.EmployeeId))
             .ToDictionaryAsync(f => f.EmployeeId, ct);
 
+        // 1. Tải danh sách tất cả các kỳ công ĐÃ CHỐT trong năm của hội sở
+        var closedPeriods = await _db.Periods
+            .AsNoTracking()
+            .Where(p => p.CompanyId == companyId && p.Year == year && p.Status == PeriodStatus.Closed)
+            .OrderBy(p => p.Month)
+            .ToListAsync(ct);
+        var closedPeriodIds = closedPeriods.Select(p => p.Id).ToHashSet();
+
         DateTime? cutoffDate = null;
         if (month.HasValue && month.Value >= 1 && month.Value <= 12)
         {
-            cutoffDate = new DateTime(year, month.Value, DateTime.DaysInMonth(year, month.Value), 23, 59, 59);
+            var targetPeriod = closedPeriods.FirstOrDefault(p => p.Month == month.Value);
+            cutoffDate = targetPeriod != null ? targetPeriod.ToDate : new DateTime(year, month.Value, DateTime.DaysInMonth(year, month.Value), 23, 59, 59);
+        }
+        else if (closedPeriods.Any())
+        {
+            // Nếu xem cả năm, chỉ lấy số dư tích lũy tới kỳ công đã chốt mới nhất
+            cutoffDate = closedPeriods.Last().ToDate;
         }
 
         var ledgerQuery = _db.LeaveLedger
@@ -277,15 +303,10 @@ public class LeaveService : ILeaveService
             .Select(g => new { EmployeeCode = g.Key, Pending = g.Sum(x => x.DaysRequested) })
             .ToDictionaryAsync(x => x.EmployeeCode, x => x.Pending, ct);
 
-        List<int> monthPeriodIds = new();
-        if (month.HasValue && month.Value >= 1 && month.Value <= 12)
-        {
-            monthPeriodIds = await _db.Periods
-                .AsNoTracking()
-                .Where(p => p.CompanyId == companyId && p.Year == year && p.Month == month.Value)
-                .Select(p => p.Id)
-                .ToListAsync(ct);
-        }
+        // Tìm danh sách PeriodId thuộc tháng đó (chỉ xét kỳ đã chốt)
+        List<int> monthPeriodIds = month.HasValue
+            ? closedPeriods.Where(p => p.Month == month.Value).Select(p => p.Id).ToList()
+            : new List<int>();
 
         DateTime? priorCutoff = (month.HasValue && month.Value > 1)
             ? new DateTime(year, month.Value - 1, DateTime.DaysInMonth(year, month.Value - 1), 23, 59, 59)
@@ -317,6 +338,12 @@ public class LeaveService : ILeaveService
             {
                 foreach (var l in empLedger)
                 {
+                    // Bỏ qua các giao dịch phát sinh từ kỳ công chưa được chốt
+                    if (l.PeriodId.HasValue && !closedPeriodIds.Contains(l.PeriodId.Value))
+                    {
+                        continue;
+                    }
+
                     bool isInSelectedMonth = month.HasValue && ((l.PeriodId.HasValue && monthPeriodIds.Contains(l.PeriodId.Value)) || (l.Date.Year == year && l.Date.Month == month.Value));
                     bool isPriorToMonth = month.HasValue && (month.Value > 1) && (priorCutoff.HasValue && l.Date <= priorCutoff.Value) && !isInSelectedMonth;
 

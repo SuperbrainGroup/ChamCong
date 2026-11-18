@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import { PlatformProvider } from './context/PlatformContext';
 import { Navbar } from './components/Navbar';
+import { AdminSidebarLayout } from './components/sidebar/AdminSidebarLayout';
 import { LoginView } from './views/LoginView';
 import { ChangePasswordModal } from './views/ChangePasswordModal';
 
@@ -100,7 +101,7 @@ const MainLayout: React.FC = () => {
     if (savedUser) {
       try {
         role = JSON.parse(savedUser).role;
-      } catch {}
+      } catch { }
     }
     return resolveValidView(hash || savedView, role);
   });
@@ -273,7 +274,71 @@ const MainLayout: React.FC = () => {
   };
 
   const isEssMobileOnly = (currentView.startsWith('ess-') || user.role === 'Employee') && (isMobileScreen || forceMobileView);
+  const isStaffRole = user.role === 'Admin' || user.role === 'HR';
+  const useSidebarDashboard = isStaffRole && !isMobileScreen && !forceMobileView;
 
+  // Giao diện Dashboard với Left Sidebar (shadcn sidebar-07 collapsible to icons) cho role Admin & HR
+  if (useSidebarDashboard) {
+    return (
+      <AdminSidebarLayout
+        currentView={currentView}
+        onNavigate={(v) => {
+          navigateToView(v);
+          setForceMobileView(false);
+        }}
+        onOpenChangePassword={() => setShowManualChangePwd(true)}
+      >
+        {/* Banner nhỏ hỗ trợ Admin / Quản lý khi xem thử Cổng Tự Chấm Công */}
+        {currentView === 'ess-portal' && (
+          <div
+            style={{
+              backgroundColor: '#0056B3',
+              color: '#ffffff',
+              padding: '8px 16px',
+              marginBottom: '16px',
+              borderRadius: '8px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              fontSize: '13px',
+              fontWeight: 600,
+              boxShadow: '0 2px 4px rgba(0,0,0,0.06)'
+            }}
+          >
+            <div>💻 Cổng tự chấm công cá nhân trên PC (Xác thực MAC Address).</div>
+            <button
+              onClick={handleBack}
+              style={{
+                backgroundColor: '#FFC72C',
+                color: '#0F172A',
+                border: 'none',
+                borderRadius: '6px',
+                padding: '4px 12px',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: 'pointer'
+              }}
+            >
+              ← Quay lại Bảng Quản Trị
+            </button>
+          </div>
+        )}
+
+        <Suspense fallback={<ViewLoadingFallback />}>
+          {renderView()}
+        </Suspense>
+
+        {showManualChangePwd && (
+          <ChangePasswordModal
+            mustChange={false}
+            onClose={() => setShowManualChangePwd(false)}
+          />
+        )}
+      </AdminSidebarLayout>
+    );
+  }
+
+  // Giao diện Top Navigation & Mobile PWA nguyên bản cho Nhân viên (Employee) và chế độ xem Mobile
   return (
     <div style={{
       minHeight: '100vh',
@@ -360,12 +425,12 @@ const MainLayout: React.FC = () => {
         </div>
       )}
 
-      <main style={{ 
-        flex: 1, 
-        padding: isEssMobileOnly ? '0' : '24px', 
-        maxWidth: isEssMobileOnly ? '100%' : '1400px', 
-        width: '100%', 
-        margin: '0 auto' 
+      <main style={{
+        flex: 1,
+        padding: isEssMobileOnly ? '0' : '24px',
+        maxWidth: isEssMobileOnly ? '100%' : '1400px',
+        width: '100%',
+        margin: '0 auto'
       }}>
         <Suspense fallback={<ViewLoadingFallback />}>
           {renderView()}

@@ -1492,7 +1492,19 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
             <div style={{ backgroundColor: '#FFFFFF', borderRadius: 16, padding: 20, boxShadow: '0 2px 10px rgba(0,0,0,0.05)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                 <span style={{ fontWeight: 700, fontSize: 15, color: '#1E293B' }}>Lượt bấm hôm nay</span>
-                <span style={{ fontSize: 12, color: '#64748B' }}>{punchState?.validPunchCount ?? punchState?.todayPunchCount ?? 0} / 2 lượt (1 Vào, 1 Ra)</span>
+                <span style={{
+                  fontSize: 12,
+                  fontWeight: 700,
+                  color: (punchState?.validPunchCount ?? punchState?.todayPunchCount ?? 0) >= 2 ? '#16A34A' : (punchState?.validPunchCount ?? punchState?.todayPunchCount ?? 0) === 1 ? '#0284C7' : '#64748B'
+                }}>
+                  {punchState?.validPunchCount ?? punchState?.todayPunchCount ?? 0} / 2 lượt {
+                    (punchState?.validPunchCount ?? punchState?.todayPunchCount ?? 0) >= 2
+                      ? '(Đã hoàn thành ca)'
+                      : (punchState?.validPunchCount ?? punchState?.todayPunchCount ?? 0) === 1
+                        ? (punchState?.lastPunchTime && !punchState?.firstPunchTime ? '(Đã Check-out · Cần giải trình)' : '(Đã Check-in)')
+                        : '(Chưa điểm danh)'
+                  }
+                </span>
               </div>
 
               {punchState?.punches && punchState.punches.length > 0 ? (
@@ -1522,8 +1534,8 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
                           {p.verificationStatus}
                         </span>
                       </div>
-                      <div style={{ fontSize: 12, color: '#64748B' }}>
-                        {p.reasonCode || (p.channel === 'MOBILE_PWA' ? 'Di động' : 'Máy tính')}
+                      <div style={{ fontSize: 12, color: '#64748B', fontWeight: 500 }}>
+                        {p.channel ? p.channel : (p.reasonCode || 'Điểm danh')}
                       </div>
                     </div>
                   ))}
@@ -3979,9 +3991,10 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
             </div>
 
             {viewingAttachmentReq.attachments && viewingAttachmentReq.attachments.length > 0 ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                {viewingAttachmentReq.attachments.map((att) => {
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                {viewingAttachmentReq.attachments.map((att, idx) => {
                   const downloadUrl = requestsApi.getAttachmentUrl(att.attachmentId, true);
+                  const viewUrl = requestsApi.getAttachmentUrl(att.attachmentId);
                   const isImage = att.mimeType.startsWith('image/');
                   const isWebp = att.mimeType === 'image/webp' || att.originalFileName.toLowerCase().endsWith('.webp');
 
@@ -3989,85 +4002,124 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
                     <div
                       key={att.attachmentId}
                       style={{
-                        padding: '10px 14px',
-                        backgroundColor: '#F8FAFC',
                         border: '1px solid #E2E8F0',
                         borderRadius: '10px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '12px'
+                        overflow: 'hidden',
+                        backgroundColor: '#F8FAFC',
+                        boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
-                        <Paperclip size={16} color="#0056B3" />
-                        <div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <span style={{ fontWeight: 700, fontSize: '13px', color: '#0F172A', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '240px' }}>
-                              {att.originalFileName}
-                            </span>
-                            {isWebp && (
-                              <span style={{
-                                backgroundColor: '#ecfdf5',
-                                color: '#047857',
-                                border: '1px solid #a7f3d0',
-                                padding: '1px 5px',
-                                borderRadius: '4px',
-                                fontSize: '10px',
-                                fontWeight: 700
-                              }}>
-                                WebP
+                      <div
+                        style={{
+                          padding: '10px 14px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          backgroundColor: '#F1F5F9',
+                          borderBottom: '1px solid #E2E8F0',
+                          gap: '12px'
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
+                          <Paperclip size={16} color="#0056B3" />
+                          <div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <span style={{ fontWeight: 700, fontSize: '13px', color: '#0F172A', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '240px' }}>
+                                Ảnh #{idx + 1}: {att.originalFileName}
                               </span>
-                            )}
-                          </div>
-                          <div style={{ fontSize: '11px', color: '#64748B' }}>
-                            {Math.round(att.fileSizeBytes / 1024)} KB
+                              {isWebp && (
+                                <span style={{
+                                  backgroundColor: '#ecfdf5',
+                                  color: '#047857',
+                                  border: '1px solid #a7f3d0',
+                                  padding: '1px 5px',
+                                  borderRadius: '4px',
+                                  fontSize: '10px',
+                                  fontWeight: 700
+                                }}>
+                                  WebP
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ fontSize: '11px', color: '#64748B' }}>
+                              {Math.round(att.fileSizeBytes / 1024)} KB
+                            </div>
                           </div>
                         </div>
-                      </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        {isImage && (
-                          <button
-                            type="button"
-                            onClick={() => setPreviewAttachmentId(att.attachmentId)}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          {isImage && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewAttachmentId(att.attachmentId)}
+                              style={{
+                                backgroundColor: '#EFF6FF',
+                                border: '1px solid #BFDBFE',
+                                color: '#1D4ED8',
+                                padding: '5px 10px',
+                                borderRadius: '6px',
+                                fontSize: '12px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px'
+                              }}
+                            >
+                              <Eye size={13} />
+                              <span>Phóng to</span>
+                            </button>
+                          )}
+                          <a
+                            href={downloadUrl}
+                            download={att.originalFileName}
+                            target="_blank"
+                            rel="noreferrer"
                             style={{
-                              backgroundColor: '#EFF6FF',
-                              border: '1px solid #BFDBFE',
-                              color: '#1D4ED8',
+                              backgroundColor: '#FFFFFF',
+                              border: '1px solid #CBD5E1',
+                              color: '#334155',
                               padding: '5px 10px',
                               borderRadius: '6px',
                               fontSize: '12px',
-                              fontWeight: 700,
-                              cursor: 'pointer',
+                              fontWeight: 600,
+                              textDecoration: 'none',
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: '4px'
                             }}
                           >
-                            <Eye size={13} />
-                            <span>Xem</span>
-                          </button>
-                        )}
-                        <a
-                          href={downloadUrl}
-                          download={att.originalFileName}
-                          target="_blank"
-                          rel="noreferrer"
-                          style={{
-                            backgroundColor: '#F1F5F9',
-                            border: '1px solid #CBD5E1',
-                            color: '#334155',
-                            padding: '5px 10px',
-                            borderRadius: '6px',
-                            fontSize: '12px',
-                            fontWeight: 600,
-                            textDecoration: 'none'
-                          }}
-                        >
-                          Tải về
-                        </a>
+                            <Download size={13} />
+                            <span>Tải về</span>
+                          </a>
+                        </div>
                       </div>
+
+                      {/* Hiển thị trực tiếp ảnh minh chứng preview */}
+                      {isImage && (
+                        <div
+                          style={{
+                            padding: '12px',
+                            textAlign: 'center',
+                            backgroundColor: '#FFFFFF',
+                            cursor: 'zoom-in'
+                          }}
+                          onClick={() => setPreviewAttachmentId(att.attachmentId)}
+                          title="Nhấp để phóng to ảnh toàn màn hình"
+                        >
+                          <img
+                            src={viewUrl}
+                            alt={att.originalFileName}
+                            style={{
+                              maxWidth: '100%',
+                              maxHeight: '300px',
+                              objectFit: 'contain',
+                              borderRadius: '8px',
+                              boxShadow: '0 2px 6px rgba(0,0,0,0.06)'
+                            }}
+                          />
+                        </div>
+                      )}
                     </div>
                   );
                 })}

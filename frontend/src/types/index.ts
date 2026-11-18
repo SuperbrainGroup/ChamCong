@@ -61,6 +61,11 @@ export interface PunchState {
   totalPunchLogs?: number;
   validPunchCount?: number;
   clientPublicIp: string;
+  isNetworkOk?: boolean;
+  networkStatusMessage?: string;
+  branchCode?: string;
+  hasBranchNetworks?: boolean;
+  isRemoteEmployee?: boolean;
   pcMacAddress?: string;
   pcApprovalStatus?: string;
   allowCheckoutWithExplanation?: boolean;
@@ -541,6 +546,9 @@ export interface LeaveRequest {
   source: string;
   createdBy: string;
   createdAt: string;
+  requestId?: number;
+  attachmentCount?: number;
+  attachmentIds?: number[];
 }
 
 export interface LeaveFund {

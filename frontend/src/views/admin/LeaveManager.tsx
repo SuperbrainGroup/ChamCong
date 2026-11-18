@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { LeaveRequest, LeaveFund, LeaveLedgerItem, Employee, AttendanceCode, UserRequestItem } from '../../types';
+import { LeaveRequest, LeaveFund, LeaveLedgerItem, Employee, AttendanceCode, UserRequestItem, Period } from '../../types';
 import { api, requestsApi } from '../../api/client';
 import {
   FileText,
@@ -9,7 +9,6 @@ import {
   Upload,
   RefreshCw,
   Trash2,
-  Edit2,
   History,
   CheckCircle2,
   AlertCircle,
@@ -23,9 +22,11 @@ import {
   User,
   Paperclip,
   Eye,
-  Download
+  Download,
+  ShieldCheck
 } from 'lucide-react';
 import { DateInput } from '../../components/DateInput';
+import { PageHeader } from '../../components/PageHeader';
 
 interface LeaveManagerProps {
   onBack?: () => void;
@@ -107,10 +108,11 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
 
   // 2. LEAVE FUNDS STATE
   const [fundYear, setFundYear] = useState<number>(today.getFullYear());
-  const [fundMonth, setFundMonth] = useState<number | 'ALL'>(today.getMonth() + 1);
+  const [fundMonth, setFundMonth] = useState<number | 'ALL'>('ALL');
   const [funds, setFunds] = useState<LeaveFund[]>([]);
   const [loadingFunds, setLoadingFunds] = useState(false);
   const [fundSearch, setFundSearch] = useState('');
+  const [closedPeriods, setClosedPeriods] = useState<Period[]>([]);
 
   // Edit fund modal
   const [editingFund, setEditingFund] = useState<LeaveFund | null>(null);
@@ -126,12 +128,47 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
 
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
+  // Tải danh sách kỳ công đã chốt của hội sở
+  const fetchClosedPeriods = async () => {
+    if (!selectedCompany) return;
+    try {
+      const res = await api.get<Period[]>(`/periods/company/${selectedCompany.id}`);
+      const closed = (res.data || []).filter(p => p.status === 'Closed');
+      setClosedPeriods(closed);
+    } catch (err) {
+      console.error('Không thể tải danh sách kỳ công đã chốt:', err);
+    }
+  };
+
   // Load employees & codes for dropdowns
   useEffect(() => {
     if (!selectedCompany) return;
     api.get<Employee[]>(`/companies/${selectedCompany.id}/employees`).then(r => setEmployees(r.data));
     api.get<AttendanceCode[]>(`/companies/${selectedCompany.id}/codes`).then(r => setCodes(r.data));
+    fetchClosedPeriods();
   }, [selectedCompany?.id]);
+
+  useEffect(() => {
+    if (activeTab === 'funds' && selectedCompany) {
+      fetchClosedPeriods();
+    }
+  }, [activeTab, selectedCompany?.id]);
+
+  // Tự động đồng bộ tháng lọc tới kỳ công đã chốt gần nhất khi đổi năm hoặc tab
+  useEffect(() => {
+    if (activeTab === 'funds') {
+      const closedInYear = closedPeriods.filter(p => p.year === fundYear).sort((a, b) => b.month - a.month);
+      if (closedInYear.length > 0) {
+        if (fundMonth !== 'ALL' && !closedInYear.some(p => p.month === fundMonth)) {
+          setFundMonth(closedInYear[0].month);
+        }
+      } else {
+        if (fundMonth !== 'ALL') {
+          setFundMonth('ALL');
+        }
+      }
+    }
+  }, [fundYear, closedPeriods, activeTab]);
 
   // Fetch Requests
   const fetchRequests = async () => {
@@ -230,18 +267,13 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
     try {
       const res = await api.get<{ attachments: { attachmentId: number; originalFileName: string; fileSizeBytes: number; mimeType: string }[] }>(`/requests/${req.requestId}`);
       const atts = res.data.attachments || [];
-      const loaded = await Promise.all(
-        atts.map(async (a) => {
-          try {
-            const imgRes = await api.get(`/attachments/${a.attachmentId}`, { responseType: 'blob' });
-            const url = URL.createObjectURL(imgRes.data);
-            return { id: a.attachmentId, name: a.originalFileName, url, size: a.fileSizeBytes };
-          } catch {
-            return { id: a.attachmentId, name: a.originalFileName, url: '', size: a.fileSizeBytes };
-          }
-        })
-      );
-      setEvidenceAttachments(loaded.filter(x => x.url));
+      const loaded = atts.map((a) => ({
+        id: a.attachmentId,
+        name: a.originalFileName,
+        url: requestsApi.getAttachmentUrl(a.attachmentId),
+        size: a.fileSizeBytes
+      }));
+      setEvidenceAttachments(loaded);
     } catch {
       toast.error('Không thể tải tệp minh chứng.');
     } finally {
@@ -407,45 +439,12 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      {/* Header Card */}
-      <div className="card">
-        <div
-          className="card-body"
-          style={{
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '1rem',
-            padding: '1.25rem 1.5rem'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.875rem' }}>
-            <div
-              style={{
-                width: 44,
-                height: 44,
-                borderRadius: '10px',
-                background: '#eff6ff',
-                color: '#2563eb',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center'
-              }}
-            >
-              <FileText size={24} />
-            </div>
-            <div>
-              <h1 style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0, color: '#0f172a' }}>
-                Quản Lý Nghỉ Phép — {selectedCompany ? selectedCompany.name : 'Tất cả hội sở'}
-              </h1>
-              <p style={{ margin: '4px 0 0 0', fontSize: '0.875rem', color: '#64748b' }}>
-                Theo dõi đơn nghỉ phép đã duyệt, số dư quỹ phép năm và chi tiết lịch sử khấu trừ
-              </p>
-            </div>
-          </div>
-
-          {/* Tab switcher */}
+      {/* Header */}
+      <PageHeader
+        icon={FileText}
+        title="Quản Lý Nghỉ Phép"
+        subtitle="Theo dõi đơn nghỉ phép đã duyệt, số dư quỹ phép năm và chi tiết lịch sử khấu trừ"
+        actions={
           <div
             style={{
               display: 'flex',
@@ -496,8 +495,8 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
               <span>Sổ Dư & Quỹ Phép</span>
             </button>
           </div>
-        </div>
-      </div>
+        }
+      />
 
       {message && (
         <div
@@ -802,6 +801,28 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}>
                                 <button
                                   type="button"
+                                  onClick={() => handleOpenEvidence(req)}
+                                  className="btn btn-secondary btn-sm"
+                                  style={{
+                                    padding: '5px 10px',
+                                    fontSize: '12px',
+                                    fontWeight: 600,
+                                    cursor: 'pointer',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    color: '#0056B3',
+                                    backgroundColor: '#EFF6FF',
+                                    border: '1px solid #BFDBFE'
+                                  }}
+                                  title="Xem lại hình ảnh minh chứng và thông tin đơn đã duyệt"
+                                >
+                                  <Eye size={13} />
+                                  <span>Xem ảnh & đơn</span>
+                                </button>
+
+                                <button
+                                  type="button"
                                   onClick={() => handleDeleteApprovalRequest(req)}
                                   style={{
                                     backgroundColor: '#FEF2F2',
@@ -939,6 +960,7 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                   <th style={{ width: '120px' }}>Ngày nghỉ</th>
                   <th style={{ width: '90px' }}>Mã phép</th>
                   <th>Lý do</th>
+                  <th style={{ width: '110px', textAlign: 'center' }}>Minh chứng</th>
                   <th style={{ width: '100px' }}>Nguồn</th>
                   <th style={{ width: '120px' }}>Người tạo</th>
                   <th style={{ width: '70px', textAlign: 'right' }}>Thao tác</th>
@@ -947,14 +969,14 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
               <tbody>
                 {loadingRequests ? (
                   <tr>
-                    <td colSpan={8} style={{ textAlign: 'center', padding: '3rem 1rem', color: '#64748b' }}>
+                    <td colSpan={9} style={{ textAlign: 'center', padding: '3rem 1rem', color: '#64748b' }}>
                       <RefreshCw size={24} className="animate-spin" style={{ margin: '0 auto 8px auto', display: 'block', color: '#2563eb' }} />
                       Đang tải đơn nghỉ phép...
                     </td>
                   </tr>
                 ) : filteredRequests.length === 0 ? (
                   <tr>
-                    <td colSpan={8} style={{ textAlign: 'center', padding: '3rem 1rem', color: '#94a3b8' }}>
+                    <td colSpan={9} style={{ textAlign: 'center', padding: '3rem 1rem', color: '#94a3b8' }}>
                       Không có đơn nghỉ phép nào trong khoảng thời gian này.
                     </td>
                   </tr>
@@ -975,6 +997,49 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                       </td>
                       <td style={{ color: '#475569' }}>
                         {r.reason || '-'}
+                      </td>
+                      <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                        {r.attachmentCount && r.attachmentCount > 0 ? (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{
+                              padding: '3px 8px',
+                              fontSize: '11px',
+                              color: '#1D4ED8',
+                              backgroundColor: '#EFF6FF',
+                              border: '1px solid #BFDBFE',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              fontWeight: 700
+                            }}
+                            onClick={() => {
+                              if (r.requestId) {
+                                handleOpenEvidence({
+                                  requestId: r.requestId,
+                                  requestType: 'LEAVE',
+                                  employeeCode: r.employeeCode,
+                                  fullName: r.fullName,
+                                  leaveCode: r.code,
+                                  fromDate: r.date.split('T')[0],
+                                  toDate: r.date.split('T')[0],
+                                  daysRequested: 1,
+                                  reason: r.reason || '',
+                                  status: 'APPROVED',
+                                  createdAt: r.createdAt,
+                                  attachmentCount: r.attachmentCount || 0
+                                });
+                              }
+                            }}
+                            title="Nhấp để xem lại ảnh minh chứng của đơn đã duyệt"
+                          >
+                            <Paperclip size={12} />
+                            <span>{r.attachmentCount} ảnh</span>
+                          </button>
+                        ) : (
+                          <span style={{ color: '#94A3B8', fontSize: '12px' }}>—</span>
+                        )}
                       </td>
                       <td>
                         <span style={{ fontSize: '11px', fontFamily: 'monospace', color: '#64748b', textTransform: 'uppercase' }}>
@@ -1040,21 +1105,33 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span style={{ fontSize: '13px', fontWeight: 600, color: '#64748b' }}>Lọc theo tháng:</span>
-                  <select
-                    value={fundMonth}
-                    onChange={e => setFundMonth(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
-                    className="form-control"
-                    style={{ minWidth: '150px', padding: '6px 10px', fontSize: '13px', fontWeight: 600 }}
-                  >
-                    <option value="ALL">-- Cả năm {fundYear} --</option>
-                    {Array.from(
-                      { length: fundYear >= today.getFullYear() ? today.getMonth() + 1 : 12 },
-                      (_, i) => i + 1
-                    ).map(m => (
-                      <option key={m} value={m}>Tháng {m}/{fundYear}</option>
-                    ))}
-                  </select>
+                  <span style={{ fontSize: '13px', fontWeight: 600, color: '#64748b' }}>Kỳ công đã chốt:</span>
+                  {closedPeriods.filter(p => p.year === fundYear).length > 0 ? (
+                    <select
+                      value={fundMonth}
+                      onChange={e => setFundMonth(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
+                      className="form-control"
+                      style={{ minWidth: '220px', padding: '6px 10px', fontSize: '13px', fontWeight: 700, color: '#0F172A' }}
+                    >
+                      <option value="ALL">-- Tất cả kỳ đã chốt năm {fundYear} --</option>
+                      {closedPeriods
+                        .filter(p => p.year === fundYear)
+                        .sort((a, b) => b.month - a.month)
+                        .map(p => (
+                          <option key={p.month} value={p.month}>
+                            Kỳ Tháng {String(p.month).padStart(2, '0')}/{p.year} (Đã chốt)
+                          </option>
+                        ))}
+                    </select>
+                  ) : (
+                    <select
+                      disabled
+                      className="form-control"
+                      style={{ minWidth: '220px', padding: '6px 10px', fontSize: '13px', fontWeight: 600, backgroundColor: '#F8FAFC', color: '#94A3B8' }}
+                    >
+                      <option>-- Chưa có kỳ công nào được chốt --</option>
+                    </select>
+                  )}
                 </div>
 
                 <div style={{ position: 'relative', minWidth: '220px' }}>
@@ -1087,7 +1164,26 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
               </div>
             </div>
 
-            {fundMonth !== 'ALL' && (
+            {closedPeriods.filter(p => p.year === fundYear).length === 0 ? (
+              <div
+                style={{
+                  borderTop: '1px solid #FED7AA',
+                  padding: '10px 1.25rem',
+                  backgroundColor: '#FFF7ED',
+                  fontSize: '12.5px',
+                  color: '#C2410C',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  fontWeight: 600
+                }}
+              >
+                <AlertCircle size={16} color="#EA580C" />
+                <span>
+                  Hội sở hiện chưa có kỳ công nào được chốt trong năm <strong>{fundYear}</strong>. Số dư quỹ phép chỉ được tổng hợp từ các kỳ công đã chốt chính thức để tránh nhầm lẫn dữ liệu.
+                </span>
+              </div>
+            ) : fundMonth !== 'ALL' ? (
               <div
                 style={{
                   borderTop: '1px solid #E2E8F0',
@@ -1101,9 +1197,28 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                   fontWeight: 500
                 }}
               >
-                <Calendar size={15} color="#16A34A" />
+                <ShieldCheck size={16} color="#16A34A" />
                 <span>
-                  Đang xem số dư quỹ phép tính đến <strong>Tháng {fundMonth}/{fundYear}</strong>: Phép năm đầu kỳ Tháng {fundMonth} bằng <strong>số phép tồn của Tháng {Number(fundMonth) > 1 ? Number(fundMonth) - 1 : 12} chuyển sang</strong>.
+                  Đang xem số dư quỹ phép tính đến <strong>Kỳ công Tháng {fundMonth}/{fundYear} (Đã chốt)</strong>: Phép năm đầu kỳ Tháng {fundMonth} bằng <strong>số phép tồn của Tháng {Number(fundMonth) > 1 ? Number(fundMonth) - 1 : 12} chuyển sang</strong>.
+                </span>
+              </div>
+            ) : (
+              <div
+                style={{
+                  borderTop: '1px solid #E2E8F0',
+                  padding: '10px 1.25rem',
+                  backgroundColor: '#F8FAFC',
+                  fontSize: '12.5px',
+                  color: '#334155',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  fontWeight: 500
+                }}
+              >
+                <ShieldCheck size={16} color="#0056B3" />
+                <span>
+                  Đang xem số dư quỹ phép năm <strong>{fundYear}</strong> lũy kế đến kỳ công đã chốt mới nhất (<strong>Kỳ Tháng {closedPeriods.filter(p => p.year === fundYear).sort((a, b) => b.month - a.month)[0]?.month}/{fundYear}</strong>).
                 </span>
               </div>
             )}
@@ -1151,7 +1266,15 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                 ) : filteredFunds.length === 0 ? (
                   <tr>
                     <td colSpan={10} style={{ textAlign: 'center', padding: '3rem 1rem', color: '#94a3b8' }}>
-                      Chưa có dữ liệu quỹ phép cho {fundMonth !== 'ALL' ? `Tháng ${fundMonth}/${fundYear}` : `năm ${fundYear}`}.
+                      {closedPeriods.filter(p => p.year === fundYear).length === 0 ? (
+                        <>
+                          <AlertCircle size={28} style={{ margin: '0 auto 8px auto', display: 'block', color: '#F97316' }} />
+                          Năm {fundYear} chưa có kỳ công nào được chốt chính thức.<br />
+                          <span style={{ fontSize: '12px' }}>Dữ liệu quỹ phép chỉ được tổng hợp từ các kỳ công đã chốt để bảo đảm số liệu chuẩn xác.</span>
+                        </>
+                      ) : (
+                        `Chưa có dữ liệu quỹ phép cho ${fundMonth !== 'ALL' ? `Kỳ Tháng ${fundMonth}/${fundYear} (Đã chốt)` : `năm ${fundYear}`}.`
+                      )}
                     </td>
                   </tr>
                 ) : (
@@ -1248,29 +1371,15 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                             )}
                           </td>
                           <td style={{ textAlign: 'right' }}>
-                            <div style={{ display: 'inline-flex', gap: '4px' }}>
-                              <button
-                                onClick={() => {
-                                  setEditingFund(f);
-                                  setAnnualOpening(f.annualOpening);
-                                  setCarryOpening(f.carryOpening);
-                                  setCompOpening(f.compOpening);
-                                }}
-                                className="btn btn-sm btn-secondary"
-                                style={{ padding: '4px 6px' }}
-                                title="Hiệu chỉnh số dư đầu kỳ"
-                              >
-                                <Edit2 size={13} />
-                              </button>
-                              <button
-                                onClick={() => handleViewLedger(f)}
-                                className="btn btn-sm btn-secondary"
-                                style={{ padding: '4px 6px', color: '#d97706' }}
-                                title="Xem sổ cái chi tiết"
-                              >
-                                <History size={13} />
-                              </button>
-                            </div>
+                            <button
+                              onClick={() => handleViewLedger(f)}
+                              className="btn btn-sm btn-secondary"
+                              style={{ padding: '4px 8px', color: '#d97706', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                              title="Xem sổ cái chi tiết"
+                            >
+                              <History size={13} />
+                              <span style={{ fontSize: '11px', fontWeight: 600 }}>Sổ cái</span>
+                            </button>
                           </td>
                         </tr>
                       );
@@ -1326,29 +1435,15 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                           )}
                         </td>
                         <td style={{ textAlign: 'right' }}>
-                          <div style={{ display: 'inline-flex', gap: '4px' }}>
-                            <button
-                              onClick={() => {
-                                setEditingFund(f);
-                                setAnnualOpening(f.annualOpening);
-                                setCarryOpening(f.carryOpening);
-                                setCompOpening(f.compOpening);
-                              }}
-                              className="btn btn-sm btn-secondary"
-                              style={{ padding: '4px 6px' }}
-                              title="Hiệu chỉnh số dư đầu kỳ"
-                            >
-                              <Edit2 size={13} />
-                            </button>
-                            <button
-                              onClick={() => handleViewLedger(f)}
-                              className="btn btn-sm btn-secondary"
-                              style={{ padding: '4px 6px', color: '#d97706' }}
-                              title="Xem sổ cái chi tiết"
-                            >
-                              <History size={13} />
-                            </button>
-                          </div>
+                          <button
+                            onClick={() => handleViewLedger(f)}
+                            className="btn btn-sm btn-secondary"
+                            style={{ padding: '4px 8px', color: '#d97706', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                            title="Xem sổ cái chi tiết"
+                          >
+                            <History size={13} />
+                            <span style={{ fontSize: '11px', fontWeight: 600 }}>Sổ cái</span>
+                          </button>
                         </td>
                       </tr>
                     );

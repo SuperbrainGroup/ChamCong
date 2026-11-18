@@ -4,6 +4,7 @@ import { useToast } from '../../context/ToastContext';
 import { Employee, Department, EmployeeGroup, LeaveFund, LeaveLedgerItem, LeaveRequest } from '../../types';
 import { api } from '../../api/client';
 import { DateInput } from '../../components/DateInput';
+import { PageHeader } from '../../components/PageHeader';
 import {
   UserCheck,
   Plus,
@@ -474,44 +475,11 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
       {/* Top Header */}
-      <div className="card">
-        <div
-          className="card-body"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '1rem',
-            padding: '1.25rem 1.5rem'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.875rem' }}>
-            <div
-              style={{
-                width: 44,
-                height: 44,
-                borderRadius: '10px',
-                background: '#eff6ff',
-                color: '#2563eb',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center'
-              }}
-            >
-              <UserCheck size={24} />
-            </div>
-            <div>
-              <h1 style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0, color: '#0f172a' }}>
-                Danh mục Nhân sự — {selectedCompany ? selectedCompany.name : 'Tất cả hội sở'}
-              </h1>
-              <p style={{ margin: '4px 0 0 0', fontSize: '0.875rem', color: '#64748b' }}>
-                Hồ sơ nhân viên, ngày nghỉ phép, sơ đồ bộ phận và khối nhân viên
-              </p>
-            </div>
-          </div>
-
-          {/* Action Buttons */}
+      <PageHeader
+        icon={UserCheck}
+        title="Danh Mục Nhân Sự"
+        subtitle="Hồ sơ nhân viên, ngày nghỉ phép, sơ đồ bộ phận và khối nhân viên"
+        actions={
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <button
               className="btn btn-secondary btn-sm"
@@ -541,8 +509,8 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
               <span>Thêm nhân viên</span>
             </button>
           </div>
-        </div>
-      </div>
+        }
+      />
 
       {/* Tabs Switcher */}
       <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--neutral-200)', paddingBottom: '4px' }}>

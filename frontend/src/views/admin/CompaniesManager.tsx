@@ -4,6 +4,7 @@ import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { Building2, Plus, Edit2, Upload, Trash2, ArrowLeft, Check, AlertCircle } from 'lucide-react';
+import { PageHeader } from '../../components/PageHeader';
 
 interface CompaniesManagerProps {
   onBack?: () => void;
@@ -191,21 +192,17 @@ export const CompaniesManager: React.FC<CompaniesManagerProps> = ({ onBack }) =>
   return (
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* Top Header */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div>
-          <div style={{ fontSize: '20px', fontWeight: 800, color: 'var(--neutral-900)' }}>
-            Quản lý Hội sở / Đơn vị — {selectedCompany ? selectedCompany.name : 'Tất cả hội sở'}
-          </div>
-          <div style={{ fontSize: '13px', color: 'var(--neutral-500)', marginTop: '2px' }}>
-            Danh sách các đơn vị thành viên, hội sở trong hệ thống Superbrain
-          </div>
-        </div>
-
-        <button className="btn btn-primary" onClick={handleOpenCreate}>
-          <Plus size={16} />
-          <span>Thêm hội sở mới</span>
-        </button>
-      </div>
+      <PageHeader
+        icon={Building2}
+        title="Quản Lý Hội Sở & Đơn Vị"
+        subtitle="Danh sách các đơn vị thành viên, hội sở trong hệ thống Superbrain"
+        actions={
+          <button className="btn btn-primary" onClick={handleOpenCreate}>
+            <Plus size={16} />
+            <span>Thêm hội sở mới</span>
+          </button>
+        }
+      />
 
       {/* Table */}
       <div className="card">

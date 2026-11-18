@@ -4,6 +4,7 @@ import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { Users, Plus, Edit2, Trash2, Lock, Unlock, KeyRound, ArrowLeft, Shield, AlertCircle, Building2, Filter, Search, RotateCcw } from 'lucide-react';
+import { PageHeader } from '../../components/PageHeader';
 
 interface UsersManagerProps {
   onBack?: () => void;
@@ -218,21 +219,17 @@ export const UsersManager: React.FC<UsersManagerProps> = ({ onBack }) => {
 
   return (
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
-        <div>
-          <div style={{ fontSize: '20px', fontWeight: 800, color: 'var(--neutral-900)' }}>
-            Quản trị Tài khoản & Phân quyền — {selectedCompany ? selectedCompany.name : 'Tất cả hội sở'}
-          </div>
-          <div style={{ fontSize: '13px', color: 'var(--neutral-500)', marginTop: '2px' }}>
-            Quản lý tài khoản đăng nhập, gán vai trò Quản trị viên và Hội sở phụ trách
-          </div>
-        </div>
-
-        <button className="btn btn-primary" onClick={handleOpenCreate}>
-          <Plus size={16} />
-          <span>Tạo tài khoản mới</span>
-        </button>
-      </div>
+      <PageHeader
+        icon={Users}
+        title="Quản Trị Tài Khoản & Phân Quyền"
+        subtitle="Quản lý tài khoản đăng nhập, gán vai trò Quản trị viên và Hội sở phụ trách"
+        actions={
+          <button className="btn btn-primary" onClick={handleOpenCreate}>
+            <Plus size={16} />
+            <span>Tạo tài khoản mới</span>
+          </button>
+        }
+      />
 
       {/* THANH THÔNG TIN HỘI SỞ ĐANG CHỌN & TÌM KIẾM TÀI KHOẢN */}
       <div style={{

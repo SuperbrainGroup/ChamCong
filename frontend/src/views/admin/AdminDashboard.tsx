@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { api } from '../../api/client';
+import { PageHeader } from '../../components/PageHeader';
 import {
   Building2,
   Users,
@@ -27,7 +28,8 @@ import {
   Award,
   Zap,
   Info,
-  ClipboardCheck
+  ClipboardCheck,
+  LayoutDashboard
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -107,6 +109,8 @@ interface DashboardData {
   year: number;
   companyId?: number;
   standardStartTime: string;
+  gracePeriodMinutes?: number;
+  graceMaxTimesMonth?: number;
   kpis: MonthlyKpis;
   employeeStats: EmployeeStat[];
   lateDetails: LateDetail[];
@@ -327,121 +331,83 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
       {/* ============================================================== */}
       {/* 1. TOP HEADER & MONTH SELECTOR BAR */}
       {/* ============================================================== */}
-      <div
-        style={{
-          backgroundColor: '#ffffff',
-          borderRadius: '16px',
-          padding: '20px 24px',
-          border: '1px solid var(--neutral-200)',
-          boxShadow: '0 2px 8px rgba(0, 0, 0, 0.04)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          flexWrap: 'wrap',
-          gap: '16px'
-        }}
-      >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span
+      <PageHeader
+        icon={LayoutDashboard}
+        title="Trang Tổng Quan Chấm Công"
+        subtitle={`Thống kê chuyên cần tháng ${selectedMonth}/${selectedYear} • Báo cáo nhân viên đi đúng giờ & đi trễ theo chuẩn ca`}
+        actions={
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            {/* Nhãn ca chuẩn & chính sách du di */}
+            <div
               style={{
-                display: 'inline-flex',
+                display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'center',
-                width: '36px',
-                height: '36px',
-                borderRadius: '10px',
+                gap: '6px',
+                padding: '6px 12px',
+                borderRadius: '8px',
                 backgroundColor: '#EFF6FF',
-                color: '#2563EB'
+                border: '1px solid #BFDBFE',
+                fontSize: '12px',
+                fontWeight: 700,
+                color: '#1E40AF'
               }}
+              title={`Quy định giờ vào ca: Đúng giờ (≤ ${standardStartTime}). Được du di trễ ≤ ${data?.gracePeriodMinutes ?? 10} phút (tối đa ${data?.graceMaxTimesMonth ?? 2} lần/tháng). Quá số lần hoặc vượt quá số phút du di sẽ tính là Đi trễ.`}
             >
-              <BarChart3 size={20} />
-            </span>
-            <h1 style={{ fontSize: '22px', fontWeight: 800, color: '#0F172A', margin: 0 }}>
-              TRANG TỔNG QUAN CHẤM CÔNG
-            </h1>
-            <span
-              className="badge badge-primary"
-              style={{ fontSize: '12px', padding: '4px 10px', backgroundColor: '#EFF6FF', color: '#1D4ED8', border: '1px solid #BFDBFE' }}
-            >
-              {selectedCompany ? selectedCompany.name : 'Tất cả các hội sở'}
-            </span>
-          </div>
-          <p style={{ fontSize: '13px', color: '#64748B', marginTop: '4px', marginBottom: 0 }}>
-            Thống kê chuyên cần tháng {selectedMonth}/{selectedYear} • Báo cáo nhân viên đi đúng giờ & đi trễ theo chuẩn ca
-          </p>
-        </div>
+              <Clock size={14} color="#2563EB" />
+              <span>
+                Ca làm việc: {standardStartTime} • Du di: {data?.gracePeriodMinutes ?? 10}p (tối đa {data?.graceMaxTimesMonth ?? 2} lần/tháng)
+              </span>
+            </div>
 
-        {/* BỘ LỌC THÁNG & NĂM */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          {/* Nhãn ca chuẩn */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '6px 12px',
-              borderRadius: '8px',
-              backgroundColor: '#FEF3C7',
-              border: '1px solid #FDE68A',
-              fontSize: '12px',
-              fontWeight: 700,
-              color: '#92400E'
-            }}
-            title={`Quy định giờ vào ca: Trước hoặc đúng ${standardStartTime} là Đúng giờ. Sau ${standardStartTime} tính là Đi trễ.`}
-          >
-            <Clock size={14} color="#D97706" />
-            <span>Giờ vào ca: {standardStartTime} (Đúng giờ: ≤ {standardStartTime})</span>
-          </div>
+            {/* Chọn tháng năm */}
+            <div style={{ display: 'flex', alignItems: 'center', backgroundColor: '#F1F5F9', borderRadius: '10px', padding: '3px' }}>
+              <button
+                type="button"
+                onClick={handlePrevMonth}
+                className="btn btn-secondary btn-sm"
+                style={{ padding: '6px 8px', border: 'none', backgroundColor: 'transparent' }}
+                title="Tháng trước"
+              >
+                <ChevronLeft size={16} />
+              </button>
 
-          {/* Chọn tháng năm */}
-          <div style={{ display: 'flex', alignItems: 'center', backgroundColor: '#F1F5F9', borderRadius: '10px', padding: '3px' }}>
-            <button
-              type="button"
-              onClick={handlePrevMonth}
-              className="btn btn-secondary btn-sm"
-              style={{ padding: '6px 8px', border: 'none', backgroundColor: 'transparent' }}
-              title="Tháng trước"
-            >
-              <ChevronLeft size={16} />
-            </button>
+              <span style={{ padding: '0 12px', fontWeight: 800, fontSize: '14px', color: '#1E293B' }}>
+                Tháng {selectedMonth} / {selectedYear}
+              </span>
 
-            <span style={{ padding: '0 12px', fontWeight: 800, fontSize: '14px', color: '#1E293B' }}>
-              Tháng {selectedMonth} / {selectedYear}
-            </span>
+              <button
+                type="button"
+                onClick={handleNextMonth}
+                className="btn btn-secondary btn-sm"
+                style={{ padding: '6px 8px', border: 'none', backgroundColor: 'transparent' }}
+                title="Tháng sau"
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
 
             <button
               type="button"
-              onClick={handleNextMonth}
+              onClick={handleCurrentMonth}
               className="btn btn-secondary btn-sm"
-              style={{ padding: '6px 8px', border: 'none', backgroundColor: 'transparent' }}
-              title="Tháng sau"
+              style={{ padding: '7px 12px', fontSize: '12.5px', fontWeight: 700 }}
             >
-              <ChevronRight size={16} />
+              Tháng này
+            </button>
+
+            <button
+              type="button"
+              onClick={fetchDashboardData}
+              disabled={loading}
+              className="btn btn-primary btn-sm"
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 14px' }}
+            >
+              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+              <span>{loading ? 'Đang tải...' : 'Làm mới'}</span>
             </button>
           </div>
-
-          <button
-            type="button"
-            onClick={handleCurrentMonth}
-            className="btn btn-secondary btn-sm"
-            style={{ padding: '7px 12px', fontSize: '12.5px', fontWeight: 700 }}
-          >
-            Tháng này
-          </button>
-
-          <button
-            type="button"
-            onClick={fetchDashboardData}
-            disabled={loading}
-            className="btn btn-primary btn-sm"
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 14px' }}
-          >
-            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-            <span>{loading ? 'Đang tải...' : 'Làm mới'}</span>
-          </button>
-        </div>
-      </div>
+        }
+      />
 
       {/* ============================================================== */}
       {/* 2. DẢI THẺ KPI SUMMARY CARDS */}
@@ -763,30 +729,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
           <Clock size={16} />
           <span>Điểm danh hôm nay ({data?.todayStatus?.length || 0})</span>
         </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('shortcuts')}
-          style={{
-            padding: '10px 18px',
-            borderRadius: '10px 10px 0 0',
-            fontWeight: activeTab === 'shortcuts' ? 800 : 600,
-            fontSize: '14px',
-            color: activeTab === 'shortcuts' ? '#7C3AED' : '#64748B',
-            backgroundColor: activeTab === 'shortcuts' ? '#F5F3FF' : 'transparent',
-            border: 'none',
-            borderBottom: activeTab === 'shortcuts' ? '3px solid #7C3AED' : '3px solid transparent',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            whiteSpace: 'nowrap',
-            marginLeft: 'auto'
-          }}
-        >
-          <Zap size={16} />
-          <span>Phím tắt quản lý</span>
-        </button>
       </div>
 
       {/* ============================================================== */}
@@ -1053,12 +995,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                         <td style={{ textAlign: 'center' }}>
                           <span
                             className={`badge ${emp.statusTag.includes('Xuất sắc')
-                                ? 'badge-success'
-                                : emp.statusTag.includes('Tốt')
-                                  ? 'badge-primary'
-                                  : emp.statusTag.includes('Cần lưu ý')
-                                    ? 'badge-warning'
-                                    : 'badge-danger'
+                              ? 'badge-success'
+                              : emp.statusTag.includes('Tốt')
+                                ? 'badge-primary'
+                                : emp.statusTag.includes('Cần lưu ý')
+                                  ? 'badge-warning'
+                                  : 'badge-danger'
                               }`}
                             style={{ fontSize: '11px', padding: '3px 8px' }}
                           >
@@ -1271,12 +1213,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                         <td style={{ textAlign: 'center' }}>
                           <span
                             className={`badge ${item.status === 'Đúng giờ'
-                                ? 'badge-success'
-                                : item.status === 'Đi trễ'
-                                  ? 'badge-danger'
-                                  : item.status === 'Nghỉ phép'
-                                    ? 'badge-warning'
-                                    : 'badge-neutral'
+                              ? 'badge-success'
+                              : item.status === 'Đi trễ'
+                                ? 'badge-danger'
+                                : item.status === 'Nghỉ phép'
+                                  ? 'badge-warning'
+                                  : 'badge-neutral'
                               }`}
                             style={{ fontSize: '11px', padding: '3px 8px' }}
                           >
@@ -1302,68 +1244,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
         </div>
       )}
 
-      {/* TAB 5: PHÍM TẮT QUẢN TRỊ HỆ THỐNG */}
-      {activeTab === 'shortcuts' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '20px' }}>
-          {adminModules.map((m) => {
-            const Icon = m.icon;
-            return (
-              <div
-                key={m.id}
-                className="card"
-                style={{
-                  cursor: 'pointer',
-                  transition: 'all 0.2s ease',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'space-between'
-                }}
-                onClick={() => onNavigate(m.id)}
-                onMouseEnter={(e) => (e.currentTarget.style.boxShadow = 'var(--shadow-md)')}
-                onMouseLeave={(e) => (e.currentTarget.style.boxShadow = 'var(--shadow-sm)')}
-              >
-                <div className="card-body">
-                  <div
-                    style={{
-                      width: '44px',
-                      height: '44px',
-                      borderRadius: '12px',
-                      backgroundColor: `${m.color}15`,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      marginBottom: '16px'
-                    }}
-                  >
-                    <Icon size={24} color={m.color} />
-                  </div>
-                  <div style={{ fontSize: '17px', fontWeight: 700, color: 'var(--neutral-900)', marginBottom: '6px' }}>
-                    {m.title}
-                  </div>
-                  <p style={{ fontSize: '13px', color: 'var(--neutral-600)', lineHeight: 1.5 }}>{m.desc}</p>
-                </div>
-
-                <div
-                  style={{
-                    padding: '12px 20px',
-                    borderTop: '1px solid var(--neutral-100)',
-                    backgroundColor: 'var(--neutral-50)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    fontSize: '13px',
-                    fontWeight: 600,
-                    color: m.color
-                  }}
-                >
-                  <span>Truy cập quản lý</span>
-                  <ArrowRight size={14} />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
     </div>
   );
 };

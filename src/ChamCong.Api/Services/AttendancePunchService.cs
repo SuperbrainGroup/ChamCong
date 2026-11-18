@@ -138,6 +138,52 @@ public class AttendancePunchService : IAttendancePunchService
                 throw AppException.Forbidden($"Địa chỉ MAC của máy tính này ({mac}) không khớp với máy tính đã đăng ký của bạn ({registeredMac}). Không thể chấm công từ máy lạ để tránh chấm công hộ!");
             }
 
+            // 3. Nếu là máy tính văn phòng (không phải nhân viên Remote): KIỂM TRA MẠNG WI-FI/LAN VĂN PHÒNG
+            // Tránh trường hợp người dùng mang laptop về nhà hoặc ra ngoài quán cafe check-in
+            var empCheck = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.EmployeeCode == employeeCode && (companyId == null || e.CompanyId == companyId), ct);
+            bool isRemoteUser = string.Equals(empCheck?.EmployeeType, "REMOTE", StringComparison.OrdinalIgnoreCase);
+
+            if (!isRemoteUser)
+            {
+                // Xác định mã hội sở phân công của nhân viên
+                string? targetBranchCode = null;
+                var branchAssign = await _db.EmployeeBranchAssignments
+                    .AsNoTracking()
+                    .Where(a => a.EmployeeCode == employeeCode && (companyId == null || a.CompanyId == null || a.CompanyId == companyId) && (a.ToDate == null || a.ToDate >= DateTime.Today))
+                    .FirstOrDefaultAsync(ct);
+                if (branchAssign != null)
+                {
+                    targetBranchCode = branchAssign.BranchCode;
+                }
+                else if (empCheck?.CompanyId != null)
+                {
+                    var comp = await _db.Companies.AsNoTracking().FirstOrDefaultAsync(c => c.Id == empCheck.CompanyId, ct);
+                    targetBranchCode = comp?.Code;
+                }
+
+                if (!string.IsNullOrWhiteSpace(targetBranchCode))
+                {
+                    var allNets = await _db.BranchNetworks.AsNoTracking().Where(x => x.IsActive && x.BranchCode == targetBranchCode).ToListAsync(ct);
+                    if (allNets.Any())
+                    {
+                        bool isIpValid = _geofenceService.CheckIpInBranchNetworks(clientIp, allNets);
+                        if (!isIpValid)
+                        {
+                            _db.SecurityAuditLogs.Add(new SecurityAuditLog
+                            {
+                                EventType = "PC_OFF_NETWORK_BLOCKED",
+                                Detail = $"Nhân viên {employeeCode} dùng PC/Laptop (MAC: {mac}) cố gắng chấm công ngoài mạng văn phòng hội sở {targetBranchCode} (IP hiện tại: {clientIp}).",
+                                PublicIP = clientIp,
+                                UserAgent = request.UserAgent
+                            });
+                            await _db.SaveChangesAsync(ct);
+
+                            throw AppException.Forbidden($"Chấm công không thành công: Bạn đang sử dụng mạng ngoài văn phòng (IP: {clientIp}). Quy định chấm công máy tính yêu cầu phải kết nối đúng mạng Wi-Fi/LAN của hội sở {targetBranchCode} để xác nhận hiện diện, tránh trường hợp mang laptop check-in ngoài mạng!");
+                        }
+                    }
+                }
+            }
+
             device = pcDevice;
         }
         else
@@ -305,9 +351,9 @@ public class AttendancePunchService : IAttendancePunchService
                 GpsState = "NA",
                 DistanceMeters = null,
                 VerificationStatus = "VALID",
-                ReasonCode = "PC_MAC_VERIFIED",
+                ReasonCode = "PC_MAC_AND_NETWORK_VERIFIED",
                 ReviewState = "NONE",
-                Message = "Chấm công PC xác thực địa chỉ MAC thành công."
+                Message = "Chấm công PC hợp lệ (Đã xác thực địa chỉ MAC và Mạng Wi-Fi/LAN văn phòng)."
             };
         }
         else

@@ -13,6 +13,7 @@ import {
   ExternalLink,
   ShieldCheck
 } from 'lucide-react';
+import { PageHeader } from '../../components/PageHeader';
 
 export const PlatformSettingsManager: React.FC = () => {
   const { settings, updateSettings, refreshSettings } = usePlatform();
@@ -106,39 +107,22 @@ export const PlatformSettingsManager: React.FC = () => {
   };
 
   return (
-    <div style={{ maxWidth: 1000, margin: '0 auto', padding: '24px 16px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 }}>
-        <div>
-          <h1 style={{ fontSize: 24, fontWeight: 700, color: '#1E293B', display: 'flex', alignItems: 'center', gap: 10 }}>
-            <Building2 size={28} color="#0056B3" />
-            Cấu hình Nền tảng (Platform Identity)
-          </h1>
-          <p style={{ fontSize: 14, color: '#64748B', marginTop: 4 }}>
-            Tùy biến thương hiệu White-label: Tiêu đề hệ thống, Logo, Favicon, Bản quyền chân trang
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleResetDefaults}
-          style={{
-            padding: '8px 14px',
-            borderRadius: 8,
-            backgroundColor: '#F1F5F9',
-            color: '#475569',
-            border: '1px solid #CBD5E1',
-            fontSize: 13,
-            fontWeight: 600,
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6
-          }}
-        >
-          <RotateCcw size={15} />
-          Mặc định
-        </button>
-      </div>
+    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      <PageHeader
+        icon={Palette}
+        title="Cấu Hình Nền Tảng (Platform Identity)"
+        subtitle="Tùy biến thương hiệu White-label: Tiêu đề hệ thống, Logo, Favicon, Bản quyền chân trang"
+        actions={
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={handleResetDefaults}
+          >
+            <RotateCcw size={15} />
+            <span>Khôi phục mặc định</span>
+          </button>
+        }
+      />
 
       {message && (
         <div style={{

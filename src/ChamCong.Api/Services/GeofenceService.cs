@@ -315,16 +315,52 @@ public class GeofenceService : IGeofenceService
         // 6. Áp dụng Bảng quyết định (mục 4.5)
         if (channel == "PC_WEB")
         {
-            // Đối với thiết bị checkin là PC: KHÔNG kiểm tra mạng (IP) và KHÔNG kiểm tra location (GPS)
-            // Chỉ cần lấy địa chỉ MAC Address của user để kiểm tra checkin
+            // Đối với thiết bị checkin là PC: Bắt buộc xác thực địa chỉ MAC và KIỂM TRA MẠNG WI-FI/LAN VĂN PHÒNG
+            // Tránh trường hợp nhân viên mang laptop ra ngoài mạng văn phòng (ở nhà, quán cafe) check-in
             result.DetectedBranchCode = detectedBranch ?? assignedBranchCodes.FirstOrDefault();
-            result.IpOk = true;
             result.GpsState = "NA";
             result.DistanceMeters = null;
-            result.VerificationStatus = "VALID";
-            result.ReviewState = "NONE";
-            result.ReasonCode = null;
-            result.Message = "Hợp lệ (PC - Xác thực địa chỉ MAC)";
+
+            if (policy == "LOCATION_NOT_REQUIRED")
+            {
+                result.IpOk = true;
+                result.VerificationStatus = "VALID";
+                result.ReviewState = "NONE";
+                result.ReasonCode = "REMOTE_PC_PUNCH";
+                result.Message = "Hợp lệ (PC - Nhân viên Remote / Miễn kiểm tra mạng văn phòng)";
+            }
+            else
+            {
+                var branchNets = allNetworks.Where(n => n.BranchCode == result.DetectedBranchCode).ToList();
+                if (branchNets.Any())
+                {
+                    bool isNetOk = isIpMatch || CheckIpInBranchNetworks(clientIp, branchNets);
+                    result.IpOk = isNetOk;
+                    if (isNetOk)
+                    {
+                        result.VerificationStatus = "VALID";
+                        result.ReviewState = "NONE";
+                        result.ReasonCode = "PC_MAC_AND_NETWORK_VERIFIED";
+                        result.Message = "Hợp lệ (PC - Đã xác thực địa chỉ MAC và Mạng Wi-Fi văn phòng)";
+                    }
+                    else
+                    {
+                        result.VerificationStatus = "OUT_OF_OFFICE";
+                        result.ReviewState = "PENDING";
+                        result.ReasonCode = "PC_OFF_NETWORK";
+                        result.Message = $"Ngoài văn phòng: Máy tính (MAC) đang kết nối mạng ngoài (IP: {clientIp}), không thuộc mạng Wi-Fi/LAN của hội sở {result.DetectedBranchCode}.";
+                    }
+                }
+                else
+                {
+                    // Hội sở chưa cấu hình dải IP
+                    result.IpOk = null;
+                    result.VerificationStatus = "VALID";
+                    result.ReviewState = "NONE";
+                    result.ReasonCode = "PC_MAC_VERIFIED";
+                    result.Message = "Hợp lệ (PC - Đã xác thực địa chỉ MAC; cơ sở chưa đăng ký dải IP mạng)";
+                }
+            }
             return result;
         }
 

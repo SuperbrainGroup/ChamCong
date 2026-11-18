@@ -89,6 +89,35 @@ public class DashboardController : ControllerBase
         int lunchMins = int.TryParse(lunchMinVal, out var lm) ? lm : 60;
         var lunchEndTime = lunchStartTime.Add(TimeSpan.FromMinutes(lunchMins));
 
+        // Lấy thời gian du di (Grace Period) và số lần tối đa được du di trong tháng (Grace Max Times/Month)
+        var graceMinVal = await _db.ParameterValues.AsNoTracking()
+            .Where(p => p.Code == "GRACE_PERIOD_MINUTES" && (companyId == null || p.CompanyId == null || p.CompanyId == companyId.Value))
+            .OrderByDescending(p => p.CompanyId.HasValue)
+            .Select(p => p.Value)
+            .FirstOrDefaultAsync(ct);
+        int graceMinutes = int.TryParse(graceMinVal, out var gm) ? gm : 10;
+        if (graceMinutes < 0) graceMinutes = 10;
+
+        var graceMaxVal = await _db.ParameterValues.AsNoTracking()
+            .Where(p => p.Code == "GRACE_MAX_TIMES_MONTH" && (companyId == null || p.CompanyId == null || p.CompanyId == companyId.Value))
+            .OrderByDescending(p => p.CompanyId.HasValue)
+            .Select(p => p.Value)
+            .FirstOrDefaultAsync(ct);
+        int graceMaxTimesMonth = int.TryParse(graceMaxVal, out var gmt) ? gmt : 2;
+        if (graceMaxTimesMonth < 0) graceMaxTimesMonth = 2;
+
+        var latePenaltyVal = await _db.ParameterValues.AsNoTracking()
+            .Where(p => p.Code == "LATE_PENALTY_MODE" && (companyId == null || p.CompanyId == null || p.CompanyId == companyId.Value))
+            .OrderByDescending(p => p.CompanyId.HasValue)
+            .Select(p => p.Value)
+            .FirstOrDefaultAsync(ct);
+        string latePenaltyMode = string.IsNullOrWhiteSpace(latePenaltyVal) ? "FROM_SHIFT_START" : latePenaltyVal.Trim();
+
+        // Mốc thời gian tính theo phút tròn (đảm bảo check-in trong khoảng 08:00:00 - 08:00:59 không bao giờ bị tính trễ)
+        int standardStartMinutes = standardStartTime.Hours * 60 + standardStartTime.Minutes;
+        int lunchStartMinutes = lunchStartTime.Hours * 60 + lunchStartTime.Minutes;
+        int lunchEndMinutes = lunchEndTime.Hours * 60 + lunchEndTime.Minutes;
+
         // 1. Danh sách nhân viên
         var empQuery = _db.Employees.AsNoTracking();
         if (companyId.HasValue)
@@ -208,16 +237,28 @@ public class DashboardController : ControllerBase
         // Thống kê theo từng nhân viên
         var employeeStatsList = new List<object>();
 
+        // Map lưu trạng thái từng ngày của từng nhân viên: Key: $"{empCode}_{date:yyyy-MM-dd}", Value: "ON_TIME" / "LATE"
+        var dailyEvalMap = new Dictionary<string, string>();
+        // Map lưu số lượt du di đã dùng của nhân viên trước ngày hôm nay
+        var empGraceUsedBeforeTodayMap = new Dictionary<string, int>();
+
         foreach (var emp in employees)
         {
             int empOnTime = 0;
             int empLate = 0;
             int empLateMinutes = 0;
             int empLeaveDays = 0;
+            int empGraceUsedCount = 0; // Số lần đã dùng ân hạn / du di trong tháng
 
             // Duyệt từng ngày trong tháng
             for (var d = fromDate; d <= toDate; d = d.AddDays(1))
             {
+                // Ghi nhận số lần du di đã dùng trước ngày hôm nay
+                if (d == today)
+                {
+                    empGraceUsedBeforeTodayMap[emp.EmployeeCode] = empGraceUsedCount;
+                }
+
                 // Kiểm tra trong thời gian làm việc của nhân viên
                 if (d < emp.StartDate.Date) continue;
                 if (emp.EndDate.HasValue && d > emp.EndDate.Value.Date) continue;
@@ -227,43 +268,71 @@ public class DashboardController : ControllerBase
                 if (dailyPunchesMap.TryGetValue(key, out var punch))
                 {
                     var inTime = punch.InTime;
-                    // QUY TẮC CỦA NGƯỜI DÙNG:
-                    // - Đúng giờ ca sáng: inTime <= standardStartTime
-                    // - Đúng giờ ca chiều (đến sớm trong giờ nghỉ trưa trước ca chiều): inTime >= lunchStartTime && inTime <= lunchEndTime
-                    //   -> Ví dụ check-in 12:30 là đi sớm ca chiều (13h) nên không tính đi trễ!
-                    bool isOnTime = inTime <= standardStartTime || (inTime >= lunchStartTime && inTime <= lunchEndTime);
+                    int inMinutes = inTime.Hours * 60 + inTime.Minutes;
 
-                    if (isOnTime)
+                    // QUY TẮC CỦA NGƯỜI DÙNG:
+                    // 1. Đúng giờ ca sáng: inMinutes <= standardStartMinutes (ví dụ check-in 08:00:xx -> inMinutes = 480 <= 480 là ĐÚNG GIỜ!)
+                    // 2. Đúng giờ ca chiều (đến sớm trong giờ nghỉ trưa trước ca chiều): inMinutes >= lunchStartMinutes && inMinutes <= lunchEndMinutes
+                    //    -> Ví dụ check-in 12:30 là đi sớm ca chiều (13h) nên không tính đi trễ!
+                    bool isStandardOnTime = inMinutes <= standardStartMinutes || (inMinutes >= lunchStartMinutes && inMinutes <= lunchEndMinutes);
+
+                    if (isStandardOnTime)
                     {
                         empOnTime++;
                         totalOnTimePunches++;
+                        dailyEvalMap[key] = "ON_TIME";
                     }
                     else
                     {
-                        empLate++;
-                        totalLatePunches++;
-                        var effectiveStart = inTime > lunchEndTime ? lunchEndTime : standardStartTime;
-                        int mins = (int)Math.Ceiling((inTime - effectiveStart).TotalMinutes);
-                        empLateMinutes += mins;
-                        totalLateMinutes += mins;
+                        // Tính số phút đi trễ thô (rawLate) so với giờ vào ca tương ứng
+                        int effectiveStartMin = inMinutes > lunchEndMinutes ? lunchEndMinutes : standardStartMinutes;
+                        int rawLate = Math.Max(0, inMinutes - effectiveStartMin);
 
-                        var hasReg = regularizationMap[key].FirstOrDefault();
-
-                        lateDetailsList.Add(new
+                        // CHÍNH SÁCH DU DI TRONG THÁNG (GRACE PERIOD & MAX TIMES):
+                        // Vào trễ không quá số phút du di (ví dụ <= 10 phút) VÀ chưa vượt quá số lần du di tối đa trong tháng (ví dụ <= 2 lần)
+                        bool isGracePardoned = false;
+                        if (rawLate > 0 && rawLate <= graceMinutes && graceMaxTimesMonth > 0 && empGraceUsedCount < graceMaxTimesMonth)
                         {
-                            employeeCode = emp.EmployeeCode,
-                            fullName = emp.FullName,
-                            department = emp.DepartmentId.HasValue && departments.TryGetValue(emp.DepartmentId.Value, out var dname) ? dname : "Chưa phân bộ phận",
-                            workDate = d.ToString("yyyy-MM-dd"),
-                            workDateFormatted = d.ToString("dd/MM/yyyy"),
-                            dayOfWeek = GetDayOfWeekName(d.DayOfWeek),
-                            inTime = $"{inTime.Hours:D2}:{inTime.Minutes:D2}",
-                            standardTime = inTime > lunchEndTime ? $"{lunchEndTime.Hours:D2}:{lunchEndTime.Minutes:D2}" : startStr,
-                            lateMinutes = mins,
-                            hasExplanation = hasReg != null,
-                            explanationStatus = hasReg?.Status,
-                            explanationReason = hasReg?.Reason
-                        });
+                            empGraceUsedCount++;
+                            isGracePardoned = true;
+                        }
+
+                        if (isGracePardoned)
+                        {
+                            // ĐƯỢC DU DI (ÂN HẠN): Tính là đúng giờ, không phạt phút trễ
+                            empOnTime++;
+                            totalOnTimePunches++;
+                            dailyEvalMap[key] = "ON_TIME";
+                        }
+                        else
+                        {
+                            // ĐI TRỄ THẬT SỰ (quá số phút du di hoặc đã hết số lần du di trong tháng):
+                            empLate++;
+                            totalLatePunches++;
+                            dailyEvalMap[key] = "LATE";
+
+                            int mins = latePenaltyMode == "AFTER_GRACE" ? Math.Max(0, rawLate - graceMinutes) : rawLate;
+                            empLateMinutes += mins;
+                            totalLateMinutes += mins;
+
+                            var hasReg = regularizationMap[key].FirstOrDefault();
+
+                            lateDetailsList.Add(new
+                            {
+                                employeeCode = emp.EmployeeCode,
+                                fullName = emp.FullName,
+                                department = emp.DepartmentId.HasValue && departments.TryGetValue(emp.DepartmentId.Value, out var dname) ? dname : "Chưa phân bộ phận",
+                                workDate = d.ToString("yyyy-MM-dd"),
+                                workDateFormatted = d.ToString("dd/MM/yyyy"),
+                                dayOfWeek = GetDayOfWeekName(d.DayOfWeek),
+                                inTime = $"{inTime.Hours:D2}:{inTime.Minutes:D2}",
+                                standardTime = inMinutes > lunchEndMinutes ? $"{lunchEndTime.Hours:D2}:{lunchEndTime.Minutes:D2}" : startStr,
+                                lateMinutes = mins,
+                                hasExplanation = hasReg != null,
+                                explanationStatus = hasReg?.Status,
+                                explanationReason = hasReg?.Reason
+                            });
+                        }
                     }
                 }
                 else if (leaveDates.Contains(key))
@@ -317,9 +386,9 @@ public class DashboardController : ControllerBase
                 if (emp.EndDate.HasValue && d > emp.EndDate.Value.Date) continue;
 
                 var key = $"{emp.EmployeeCode}_{d:yyyy-MM-dd}";
-                if (dailyPunchesMap.TryGetValue(key, out var punch))
+                if (dailyEvalMap.TryGetValue(key, out var evalStatus))
                 {
-                    if (punch.InTime <= standardStartTime) dOnTime++;
+                    if (evalStatus == "ON_TIME") dOnTime++;
                     else dLate++;
                 }
                 else if (leaveDates.Contains(key))
@@ -366,18 +435,34 @@ public class DashboardController : ControllerBase
                 {
                     todayCheckedIn++;
                     todayInTime = $"{punch.InTime.Hours:D2}:{punch.InTime.Minutes:D2}";
-                    bool isOnTime = punch.InTime <= standardStartTime || (punch.InTime >= lunchStartTime && punch.InTime <= lunchEndTime);
-                    if (isOnTime)
+                    int todayInMin = punch.InTime.Hours * 60 + punch.InTime.Minutes;
+
+                    bool isTodayOnTime = todayInMin <= standardStartMinutes || (todayInMin >= lunchStartMinutes && todayInMin <= lunchEndMinutes);
+                    if (isTodayOnTime)
                     {
                         todayOnTime++;
                         todayStatus = "Đúng giờ";
                     }
                     else
                     {
-                        todayLate++;
-                        var effectiveStart = punch.InTime > lunchEndTime ? lunchEndTime : standardStartTime;
-                        minsLate = (int)Math.Ceiling((punch.InTime - effectiveStart).TotalMinutes);
-                        todayStatus = "Đi trễ";
+                        int effectiveStartMin = todayInMin > lunchEndMinutes ? lunchEndMinutes : standardStartMinutes;
+                        int rawLate = Math.Max(0, todayInMin - effectiveStartMin);
+
+                        empGraceUsedBeforeTodayMap.TryGetValue(emp.EmployeeCode, out int usedBefore);
+                        bool isTodayPardoned = rawLate <= graceMinutes && graceMaxTimesMonth > 0 && usedBefore < graceMaxTimesMonth;
+
+                        if (isTodayPardoned)
+                        {
+                            todayOnTime++;
+                            todayStatus = $"Được du di ({usedBefore + 1}/{graceMaxTimesMonth})";
+                            minsLate = 0;
+                        }
+                        else
+                        {
+                            todayLate++;
+                            minsLate = latePenaltyMode == "AFTER_GRACE" ? Math.Max(0, rawLate - graceMinutes) : rawLate;
+                            todayStatus = "Đi trễ";
+                        }
                     }
                 }
                 else if (isLeave)
@@ -416,6 +501,8 @@ public class DashboardController : ControllerBase
             year = targetYear,
             companyId,
             standardStartTime = startStr,
+            gracePeriodMinutes = graceMinutes,
+            graceMaxTimesMonth = graceMaxTimesMonth,
             kpis = new
             {
                 totalEmployees = employees.Count,
@@ -433,7 +520,9 @@ public class DashboardController : ControllerBase
                 pendingActionCount = pendingLeaves + pendingRegularizations + pendingDevices,
                 pendingLeaves,
                 pendingRegularizations,
-                pendingDevices
+                pendingDevices,
+                gracePeriodMinutes = graceMinutes,
+                graceMaxTimesMonth = graceMaxTimesMonth
             },
             employeeStats = employeeStatsList,
             lateDetails = lateDetailsList,

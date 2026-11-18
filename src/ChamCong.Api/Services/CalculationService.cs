@@ -263,10 +263,10 @@ public class CalculationService : ICalculationService
 
                 // Xác định xem ngày này có đủ điều kiện và được miễn trễ theo du di (ân hạn) không:
                 bool isGracePardoned = false;
-                if (rawPunch != null && rawPunch.InMin.HasValue && rawPunch.OutMin.HasValue && rawPunch.OutMin.Value > rawPunch.InMin.Value)
+                if (rawPunch != null && rawPunch.InMin.HasValue)
                 {
                     int pin = rawPunch.InMin.Value;
-                    int pout = rawPunch.OutMin.Value;
+                    int? pout = rawPunch.OutMin;
                     bool halfWorkDay = cal.Type == DayType.HalfWork;
                     int sStart = cal.ShiftStart ?? (halfWorkDay ? (cal.HalfSession == "PM" ? engParams.LunchEnd : engParams.ShiftStart) : engParams.ShiftStart);
                     int sEnd = cal.ShiftEnd ?? (halfWorkDay ? (cal.HalfSession == "PM" ? engParams.ShiftEnd : engParams.LunchStart) : engParams.ShiftEnd);
@@ -278,7 +278,7 @@ public class CalculationService : ICalculationService
                         bool flexAllowed = engParams.Flexitime && !halfWorkDay;
                         int flexInEnd = sStart + (engParams.FlexInEnd - engParams.ShiftStart);
                         int flexOutEnd = sEnd + (engParams.FlexOutEnd - engParams.ShiftEnd);
-                        bool compensatedByFlex = flexAllowed && pin <= flexInEnd && pout >= Math.Min(sEnd + rawLate, flexOutEnd);
+                        bool compensatedByFlex = flexAllowed && pout.HasValue && pout.Value > pin && pin <= flexInEnd && pout.Value >= Math.Min(sEnd + rawLate, flexOutEnd);
 
                         if (!compensatedByFlex)
                         {

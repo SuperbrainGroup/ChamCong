@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { requestsApi } from '../../api/client';
 import { UserRequestItem } from '../../types';
+import { PageHeader } from '../../components/PageHeader';
 import {
   ClipboardCheck,
   CheckCircle2,
@@ -268,22 +269,17 @@ export const HrRegularizationView: React.FC = () => {
   return (
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* 1. TOP HEADER & KPI CARDS */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '16px' }}>
-        <div>
-          <div style={{ fontSize: '20px', fontWeight: 800, color: 'var(--neutral-900)', display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <ClipboardCheck size={24} color="var(--primary)" />
-            <span>Quản Lý & Duyệt Giải Trình Chấm Công</span>
-          </div>
-          <div style={{ fontSize: '13px', color: 'var(--neutral-500)', marginTop: '4px' }}>
-            Xem xét và phê duyệt các yêu cầu bổ sung giờ vào/ra, quên quẹt thẻ, công tác ngoài của nhân sự — {selectedCompany ? selectedCompany.name : 'Tất cả đơn vị'}
-          </div>
-        </div>
-
-        <button className="btn btn-secondary" onClick={fetchRequests} disabled={loading}>
-          <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
-          <span>Làm mới</span>
-        </button>
-      </div>
+      <PageHeader
+        icon={ClipboardCheck}
+        title="Quản Lý & Duyệt Giải Trình Chấm Công"
+        subtitle="Xem xét và phê duyệt các yêu cầu bổ sung giờ vào/ra, quên quẹt thẻ, công tác ngoài của nhân sự"
+        actions={
+          <button className="btn btn-secondary" onClick={fetchRequests} disabled={loading}>
+            <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
+            <span>Làm mới</span>
+          </button>
+        }
+      />
 
       {/* KPI STAT CARDS */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '14px' }}>
@@ -914,13 +910,15 @@ export const HrRegularizationView: React.FC = () => {
 
               {/* TỆP MINH CHỨNG */}
               <div>
-                <div style={{ fontSize: '12px', color: 'var(--neutral-500)', fontWeight: 600, marginBottom: '8px' }}>
-                  TỆP MINH CHỨNG ({viewDetailReq.attachments?.length || viewDetailReq.attachmentCount || 0}):
+                <div style={{ fontSize: '13px', color: '#1E293B', fontWeight: 700, marginBottom: '10px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                  <Paperclip size={16} color="#0056B3" />
+                  <span>Hình Ảnh Minh Chứng Đính Kèm ({viewDetailReq.attachments?.length || viewDetailReq.attachmentCount || 0})</span>
                 </div>
                 {viewDetailReq.attachments && viewDetailReq.attachments.length > 0 ? (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                    {viewDetailReq.attachments.map((att) => {
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                    {viewDetailReq.attachments.map((att, idx) => {
                       const downloadUrl = requestsApi.getAttachmentUrl(att.attachmentId, true);
+                      const viewUrl = requestsApi.getAttachmentUrl(att.attachmentId);
                       const isImage = att.mimeType.startsWith('image/');
                       const isWebp = att.mimeType === 'image/webp' || att.originalFileName.toLowerCase().endsWith('.webp');
 
@@ -928,62 +926,100 @@ export const HrRegularizationView: React.FC = () => {
                         <div
                           key={att.attachmentId}
                           style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            padding: '8px 12px',
-                            border: '1px solid var(--neutral-200)',
-                            borderRadius: '8px',
-                            fontSize: '13px'
+                            border: '1px solid #E2E8F0',
+                            borderRadius: '10px',
+                            overflow: 'hidden',
+                            backgroundColor: '#F8FAFC',
+                            boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
                           }}
                         >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
-                            <Paperclip size={15} color="var(--primary)" />
-                            <span style={{ fontWeight: 600, textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap', maxWidth: '320px' }}>
-                              {att.originalFileName}
-                            </span>
-                            {isWebp && (
-                              <span style={{
-                                backgroundColor: '#ecfdf5',
-                                color: '#047857',
-                                border: '1px solid #a7f3d0',
-                                padding: '1px 6px',
-                                borderRadius: '4px',
-                                fontSize: '10px',
-                                fontWeight: 700
-                              }}>
-                                WebP
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              padding: '10px 14px',
+                              backgroundColor: '#F1F5F9',
+                              borderBottom: '1px solid #E2E8F0',
+                              fontSize: '12px'
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
+                              <span style={{ fontWeight: 700, color: '#334155' }}>
+                                Ảnh #{idx + 1}: {att.originalFileName}
                               </span>
-                            )}
-                            <span style={{ fontSize: '11px', color: 'var(--neutral-400)' }}>
-                              ({Math.round(att.fileSizeBytes / 1024)} KB)
-                            </span>
-                          </div>
+                              {isWebp && (
+                                <span style={{
+                                  backgroundColor: '#ecfdf5',
+                                  color: '#047857',
+                                  border: '1px solid #a7f3d0',
+                                  padding: '1px 6px',
+                                  borderRadius: '4px',
+                                  fontSize: '10px',
+                                  fontWeight: 700
+                                }}>
+                                  WebP
+                                </span>
+                              )}
+                              <span style={{ fontSize: '11px', color: '#64748B' }}>
+                                ({Math.round(att.fileSizeBytes / 1024)} KB)
+                              </span>
+                            </div>
 
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            {isImage && (
-                              <button
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                              {isImage && (
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  onClick={() => setPreviewAttachmentId(att.attachmentId)}
+                                  title="Xem ảnh phóng to toàn màn hình"
+                                  style={{ padding: '4px 10px', fontSize: '11px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px', backgroundColor: '#EFF6FF', color: '#0056B3', borderColor: '#BFDBFE' }}
+                                >
+                                  <Eye size={13} />
+                                  <span>Phóng to</span>
+                                </button>
+                              )}
+
+                              <a
+                                href={downloadUrl}
+                                download={att.originalFileName}
+                                target="_blank"
+                                rel="noreferrer"
                                 className="btn btn-secondary btn-sm"
-                                onClick={() => setPreviewAttachmentId(att.attachmentId)}
-                                title="Xem ảnh trực tiếp"
+                                title="Tải ảnh gốc về máy"
+                                style={{ padding: '4px 10px', fontSize: '11px', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}
                               >
-                                <Eye size={13} />
-                                <span>Xem</span>
-                              </button>
-                            )}
-
-                            <a
-                              href={downloadUrl}
-                              download={att.originalFileName}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="btn btn-secondary btn-sm"
-                              title="Tải về máy"
-                            >
-                              <Download size={13} />
-                              <span>Tải về</span>
-                            </a>
+                                <Download size={13} />
+                                <span>Tải về</span>
+                              </a>
+                            </div>
                           </div>
+
+                          {/* Preview ảnh trực tiếp trong đơn */}
+                          {isImage ? (
+                            <div
+                              style={{
+                                padding: '12px',
+                                textAlign: 'center',
+                                backgroundColor: '#FFFFFF',
+                                cursor: 'zoom-in'
+                              }}
+                              onClick={() => setPreviewAttachmentId(att.attachmentId)}
+                              title="Nhấp để phóng to ảnh"
+                            >
+                              <img
+                                src={viewUrl}
+                                alt={att.originalFileName}
+                                style={{
+                                  maxWidth: '100%',
+                                  maxHeight: '320px',
+                                  objectFit: 'contain',
+                                  borderRadius: '8px',
+                                  boxShadow: '0 2px 6px rgba(0,0,0,0.06)'
+                                }}
+                              />
+                            </div>
+                          ) : null}
                         </div>
                       );
                     })}

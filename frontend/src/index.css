@@ -514,3 +514,24 @@ button, .btn {
     height: calc(64px + env(safe-area-inset-bottom, 0px)) !important;
   }
 }
+
+/* ============================================================== */
+/* SHADCN UI SIDEBAR-07 COLLAPSIBLE STYLES & ANIMATIONS */
+/* ============================================================== */
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (min-width: 900px) {
+  .header-branch-pill {
+    display: inline-flex !important;
+  }
+}
+

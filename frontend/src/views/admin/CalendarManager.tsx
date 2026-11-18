@@ -4,6 +4,7 @@ import { useToast } from '../../context/ToastContext';
 import { CalendarDay, AttendanceCode } from '../../types';
 import { api } from '../../api/client';
 import { DateInput } from '../../components/DateInput';
+import { PageHeader } from '../../components/PageHeader';
 import {
   Calendar as CalendarIcon,
   RefreshCw,
@@ -284,44 +285,12 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-      {/* Top Header Card */}
-      <div className="card">
-        <div
-          className="card-body"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: '1rem',
-            padding: '1.25rem 1.5rem'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.875rem' }}>
-            <div
-              style={{
-                width: 44,
-                height: 44,
-                borderRadius: '10px',
-                background: '#eff6ff',
-                color: '#2563eb',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center'
-              }}
-            >
-              <CalendarIcon size={24} />
-            </div>
-            <div>
-              <h1 style={{ fontSize: '1.25rem', fontWeight: 800, margin: 0, color: '#0f172a' }}>
-                Quản lý Lịch Làm Việc & Nghỉ Lễ — {selectedCompany ? selectedCompany.name : 'Tất cả hội sở'}
-              </h1>
-              <p style={{ margin: '4px 0 0 0', fontSize: '0.875rem', color: '#64748b' }}>
-                Cấu hình mô hình làm việc (T2-T7, T3-CN, Thứ 7 cách tuần), ngày lễ và số công chuẩn
-              </p>
-            </div>
-          </div>
-
+      {/* Top Header */}
+      <PageHeader
+        icon={CalendarIcon}
+        title="Quản Lý Lịch Làm Việc & Nghỉ Lễ"
+        subtitle="Cấu hình mô hình làm việc (T2-T7, T3-CN, Thứ 7 cách tuần), ngày lễ và số công chuẩn"
+        actions={
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             {/* View Mode Switcher */}
             <div style={{ display: 'flex', backgroundColor: '#f1f5f9', padding: '3px', borderRadius: '8px', marginRight: '6px' }}>
@@ -376,8 +345,8 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
               <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
             </button>
           </div>
-        </div>
-      </div>
+        }
+      />
 
       {/* Banner nghiệp vụ */}
       <div

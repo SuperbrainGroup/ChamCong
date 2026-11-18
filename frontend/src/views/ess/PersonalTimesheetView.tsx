@@ -246,7 +246,7 @@ export const PersonalTimesheetView: React.FC<PersonalTimesheetViewProps> = ({
             <select
               value={selectedPeriodId}
               onChange={(e) => handlePeriodChange(Number(e.target.value))}
-              disabled={loading}
+              disabled={loading || !timesheet?.availablePeriods || timesheet.availablePeriods.filter((p: TimesheetPeriodItem) => p.isClosed || p.status === 'Closed').length === 0}
               style={{
                 appearance: 'none',
                 WebkitAppearance: 'none',
@@ -263,14 +263,16 @@ export const PersonalTimesheetView: React.FC<PersonalTimesheetViewProps> = ({
                 minWidth: '180px'
               }}
             >
-              {timesheet?.availablePeriods && timesheet.availablePeriods.length > 0 ? (
-                timesheet.availablePeriods.map((p: TimesheetPeriodItem) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))
+              {timesheet?.availablePeriods && timesheet.availablePeriods.filter((p: TimesheetPeriodItem) => p.isClosed || p.status === 'Closed').length > 0 ? (
+                timesheet.availablePeriods
+                  .filter((p: TimesheetPeriodItem) => p.isClosed || p.status === 'Closed')
+                  .map((p: TimesheetPeriodItem) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))
               ) : (
-                <option value={0}>Tháng hiện tại</option>
+                <option value={0}>Chưa có kỳ công đã chốt</option>
               )}
             </select>
             <ChevronDown

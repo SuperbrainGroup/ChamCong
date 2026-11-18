@@ -648,8 +648,9 @@ public class EmployeeRequestService : IEmployeeRequestService
         {
             if (req.RequestType == "LEAVE")
             {
-                // Tự động map sang P/2 nếu là xin nghỉ nửa buổi hoặc mã 1/2P
+                // Tự động map sang P/2 nếu là xin nghỉ nửa buổi hoặc mã 1/2P, map 1P sang P
                 var reqCode = req.LeaveCode == "1/2P" ? "P/2" : req.LeaveCode;
+                if (reqCode == "1P") reqCode = "P";
                 var effectiveCode = (req.DayPart == "MORNING" || req.DayPart == "AFTERNOON") && (reqCode == "P" || string.IsNullOrEmpty(reqCode))
                     ? "P/2"
                     : (reqCode ?? "P");

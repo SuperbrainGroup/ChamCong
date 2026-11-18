@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { ParameterMatrix } from '../../types';
 import { api, shiftHoursApi, ShiftHoursData } from '../../api/client';
 import { Sliders, ArrowLeft, Edit2, CheckCircle2, AlertCircle, Info, Clock, Check, Sparkles, Building2 } from 'lucide-react';
+import { PageHeader } from '../../components/PageHeader';
 
 interface ParametersManagerProps {
   onBack?: () => void;
@@ -182,14 +183,11 @@ export const ParametersManager: React.FC<ParametersManagerProps> = ({ onBack }) 
 
   return (
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      <div>
-        <div style={{ fontSize: '20px', fontWeight: 800, color: 'var(--neutral-900)' }}>
-          Cấu Hình Ca Làm Việc & Tham Số Quản Trị — {selectedCompany ? selectedCompany.name : 'Tất cả hội sở'}
-        </div>
-        <div style={{ fontSize: '13px', color: 'var(--neutral-500)', marginTop: '2px' }}>
-          Mỗi hội sở có thể tùy biến giờ vào ca, giờ tan ca và khung nhận diện chuẩn bị ra về thông minh
-        </div>
-      </div>
+      <PageHeader
+        icon={Sliders}
+        title="Cấu Hình Ca Làm Việc & Tham Số Quản Trị"
+        subtitle="Mỗi hội sở có thể tùy biến giờ vào ca, giờ tan ca và khung nhận diện chuẩn bị ra về thông minh"
+      />
 
       {/* THẺ THIẾT LẬP CA LÀM VIỆC DÀNH CHO HỘI SỞ */}
       <div style={{
@@ -218,7 +216,7 @@ export const ParametersManager: React.FC<ParametersManagerProps> = ({ onBack }) 
             </div>
             <div>
               <div style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>
-                Thiết Lập Ca Làm Việc Hội Sở — {selectedCompany.name} ({selectedCompany.code})
+                Thiết Lập Khung Giờ Ca Làm Việc
               </div>
               <div style={{ fontSize: '12px', color: '#64748B', marginTop: '2px' }}>
                 Tự động nhận diện lúc vào làm, đang làm việc và khung giờ chuẩn bị ra về / giải trình khi chấm công

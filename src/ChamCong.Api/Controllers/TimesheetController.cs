@@ -81,10 +81,10 @@ public class TimesheetController : ControllerBase
             return BadRequest(new { code = "NO_EMPLOYEE", message = "Không tìm thấy hồ sơ nhân viên tương ứng." });
         }
 
-        // 1. Tải danh sách tất cả các kỳ của hội sở
+        // 1. Tải danh sách các kỳ công ĐÃ ĐƯỢC CHỐT (Cổng ESS cá nhân chỉ hiển thị các kỳ công đã chốt chính thức)
         var allPeriods = await _db.Periods
             .AsNoTracking()
-            .Where(p => p.CompanyId == emp.CompanyId)
+            .Where(p => p.CompanyId == emp.CompanyId && p.Status == PeriodStatus.Closed)
             .OrderByDescending(p => p.Year)
             .ThenByDescending(p => p.Month)
             .ToListAsync(ct);
@@ -94,7 +94,8 @@ public class TimesheetController : ControllerBase
             return Ok(new
             {
                 isPublished = false,
-                message = "Hội sở hiện chưa có kỳ công nào được khởi tạo.",
+                isClosed = false,
+                message = "Hiện chưa có kỳ công nào được chốt chính thức. Bảng chấm công cá nhân sẽ tự động hiển thị sau khi HCNS hoàn tất chốt kỳ công.",
                 availablePeriods = new List<object>(),
                 days = new List<object>()
             });
@@ -105,9 +106,9 @@ public class TimesheetController : ControllerBase
             id = p.Id,
             month = p.Month,
             year = p.Year,
-            name = $"Tháng {p.Month:00}/{p.Year}" + (p.Status == PeriodStatus.Closed ? " (Đã chốt)" : p.Status == PeriodStatus.Calculated ? " (Đã tính)" : " (Bản nháp)"),
+            name = $"Tháng {p.Month:00}/{p.Year} (Đã chốt)",
             status = p.Status.ToString(),
-            isClosed = p.Status == PeriodStatus.Closed
+            isClosed = true
         }).ToList();
 
         // 2. Xác định kỳ công mục tiêu

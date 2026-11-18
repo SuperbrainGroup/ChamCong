@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { AttendanceCode } from '../../types';
 import { api } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
+import { PageHeader } from '../../components/PageHeader';
 import { FileText, Edit2, ArrowLeft, Check, AlertCircle } from 'lucide-react';
 
 interface CodesManagerProps {
@@ -106,32 +107,28 @@ export const CodesManager: React.FC<CodesManagerProps> = ({ onBack }) => {
 
   return (
     <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      <div>
-        <div style={{ fontSize: '20px', fontWeight: 800, color: 'var(--neutral-900)' }}>
-          Bảng Quy Chuẩn Mã Ký Hiệu Chấm Công — {selectedCompany ? selectedCompany.name : 'Tất cả hội sở'}
+      <PageHeader
+        icon={FileText}
+        title="Bảng Quy Chuẩn Mã Ký Hiệu Chấm Công"
+        subtitle="14 mã quy chuẩn xác định giá trị công, ngày phép và màu sắc hiển thị"
+      />
+      {!isAdmin && (
+        <div style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: '8px',
+          backgroundColor: '#eff6ff',
+          color: '#1e40af',
+          border: '1px solid #bfdbfe',
+          padding: '8px 14px',
+          borderRadius: '8px',
+          fontSize: '12px',
+          fontWeight: 600
+        }}>
+          <AlertCircle size={15} color="#2563eb" />
+          <span>Chế độ chỉ đọc: Chỉ Quản trị viên hệ thống (Admin) mới có quyền chỉnh sửa cấu hình mã ký hiệu.</span>
         </div>
-        <div style={{ fontSize: '13px', color: 'var(--neutral-500)', marginTop: '2px' }}>
-          14 mã quy chuẩn xác định giá trị công, ngày phép và màu sắc hiển thị
-        </div>
-        {!isAdmin && (
-          <div style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            backgroundColor: '#eff6ff',
-            color: '#1e40af',
-            border: '1px solid #bfdbfe',
-            padding: '6px 14px',
-            borderRadius: '8px',
-            fontSize: '12px',
-            fontWeight: 600,
-            marginTop: '8px'
-          }}>
-            <AlertCircle size={15} color="#2563eb" />
-            <span>Chế độ chỉ xem: Nhân viên chấm công được quyền tra cứu bảng mã ký hiệu quy chuẩn. Quyền điều chỉnh cấu hình thuộc về Admin.</span>
-          </div>
-        )}
-      </div>
+      )}
 
       <div className="card">
         <div className="card-body" style={{ padding: 0 }}>

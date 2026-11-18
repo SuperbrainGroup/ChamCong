@@ -61,31 +61,152 @@ public class AttendanceController : ControllerBase
         var nowLocal = AttendancePunchService.ToVietnamTime(DateTime.UtcNow);
         var today = nowLocal.Date;
 
-        var punchQuery = _db.WebAttendanceLogs
+        // 1. Lấy toàn bộ log quẹt web của nhân viên trong ngày hôm nay (không lọc cứng theo CompanyId để tránh lệch dữ liệu đa hội sở)
+        var punches = await _db.WebAttendanceLogs
             .AsNoTracking()
-            .Where(l => l.EmployeeCode == user.EmployeeCode && l.WorkDate == today);
-        if (companyId.HasValue)
-        {
-            punchQuery = punchQuery.Where(l => l.CompanyId == companyId.Value || l.CompanyId == null);
-        }
-
-        var punches = await punchQuery
+            .Where(l => l.EmployeeCode == user.EmployeeCode && l.WorkDate == today)
             .OrderBy(l => l.CheckTimeUtc)
             .ToListAsync(ct);
 
+        // 2. Đọc thêm dữ liệu từ DailyPunchSummary, TimeAdjustments (giải trình đã duyệt), và RawPunches
+        var dailySummary = await _db.DailyPunchSummaries
+            .AsNoTracking()
+            .FirstOrDefaultAsync(s => s.EmployeeCode == user.EmployeeCode && s.WorkDate == today, ct);
+
+        var activeAdjustment = await _db.TimeAdjustments
+            .AsNoTracking()
+            .FirstOrDefaultAsync(a => a.EmployeeCode == user.EmployeeCode && a.WorkDate == today && a.IsActive, ct);
+
+        RawPunch? rawPunch = null;
+        if (emp != null)
+        {
+            rawPunch = await _db.RawPunches
+                .AsNoTracking()
+                .FirstOrDefaultAsync(r => r.EmployeeId == emp.Id && r.WorkDate == today, ct);
+        }
+
+        // 3. Phân giải Giờ Vào (InTime) và Giờ Ra (OutTime) đa nguồn
         var usablePunches = punches.Where(l => l.VerificationStatus == "VALID" || l.ReviewState == "ACCEPTED").ToList();
-        var hasValidCheckin = usablePunches.Any();
 
-        var firstPunch = usablePunches.FirstOrDefault();
-        var lastPunch = usablePunches.Count > 1 ? usablePunches.Last() : null;
+        string? firstPunchTimeStr = null;
+        TimeSpan? inTimeSpan = null;
+        string inChannel = "PC_WEB";
+        string inReasonCode = "SYSTEM";
+        var firstValidLog = usablePunches.FirstOrDefault(l => l.ReasonCode != "MISSING_IN");
 
-        var minutesSinceFirstPunch = firstPunch != null
-            ? (DateTime.UtcNow - firstPunch.CheckTimeUtc).TotalMinutes
-            : 0.0;
+        if (firstValidLog != null)
+        {
+            var firstLocal = AttendancePunchService.ToVietnamTime(firstValidLog.CheckTimeUtc);
+            firstPunchTimeStr = firstLocal.ToString("HH:mm:ss");
+            inTimeSpan = firstLocal.TimeOfDay;
+            inChannel = firstValidLog.Channel;
+            inReasonCode = firstValidLog.ReasonCode ?? "CHECK_IN_LOG";
+        }
+        else if (activeAdjustment?.AdjInTime != null)
+        {
+            firstPunchTimeStr = activeAdjustment.AdjInTime.Value.ToString(@"hh\:mm\:ss");
+            inTimeSpan = activeAdjustment.AdjInTime.Value;
+            inChannel = "GIẢI TRÌNH";
+            inReasonCode = "REGULARIZATION_APPROVED";
+        }
+        else if (dailySummary?.InTime != null)
+        {
+            firstPunchTimeStr = dailySummary.InTime.Value.ToString(@"hh\:mm\:ss");
+            inTimeSpan = dailySummary.InTime.Value;
+            inChannel = dailySummary.Source == "REGULARIZED" ? "GIẢI TRÌNH" : (dailySummary.Source == "FILE" ? "MÁY CHẤM CÔNG" : "HỆ THỐNG");
+            inReasonCode = "SUMMARY_IN";
+        }
+        else if (rawPunch != null && (rawPunch.InMin.HasValue || (!string.IsNullOrEmpty(rawPunch.InTime) && TimeUtil.TryParseHm(rawPunch.InTime, out _))))
+        {
+            int inM = rawPunch.InMin ?? (TimeUtil.TryParseHm(rawPunch.InTime, out var m) ? m : 0);
+            firstPunchTimeStr = TimeUtil.Format(inM);
+            inTimeSpan = TimeSpan.FromMinutes(inM);
+            inChannel = "MÁY CHẤM CÔNG";
+            inReasonCode = "RAW_PUNCH";
+        }
+
+        string? lastPunchTimeStr = null;
+        TimeSpan? outTimeSpan = null;
+        string outChannel = "PC_WEB";
+        string outReasonCode = "SYSTEM";
+
+        var outLogCandidate = usablePunches.Count > 1
+            ? usablePunches.Last()
+            : usablePunches.FirstOrDefault(l => l.ReasonCode == "MISSING_IN");
+
+        // Nếu không có trong usable nhưng có log MISSING_IN trong punches (đang chờ duyệt)
+        if (outLogCandidate == null && firstValidLog == null)
+        {
+            outLogCandidate = punches.FirstOrDefault(l => l.ReasonCode == "MISSING_IN");
+        }
+
+        if (outLogCandidate != null && outLogCandidate != firstValidLog)
+        {
+            var lastLocal = AttendancePunchService.ToVietnamTime(outLogCandidate.CheckTimeUtc);
+            lastPunchTimeStr = lastLocal.ToString("HH:mm:ss");
+            outTimeSpan = lastLocal.TimeOfDay;
+            outChannel = outLogCandidate.Channel;
+            outReasonCode = outLogCandidate.ReasonCode ?? "CHECK_OUT_LOG";
+        }
+        else if (activeAdjustment?.AdjOutTime != null)
+        {
+            lastPunchTimeStr = activeAdjustment.AdjOutTime.Value.ToString(@"hh\:mm\:ss");
+            outTimeSpan = activeAdjustment.AdjOutTime.Value;
+            outChannel = "GIẢI TRÌNH";
+            outReasonCode = "REGULARIZATION_APPROVED";
+        }
+        else if (dailySummary?.OutTime != null)
+        {
+            lastPunchTimeStr = dailySummary.OutTime.Value.ToString(@"hh\:mm\:ss");
+            outTimeSpan = dailySummary.OutTime.Value;
+            outChannel = dailySummary.Source == "REGULARIZED" ? "GIẢI TRÌNH" : (dailySummary.Source == "FILE" ? "MÁY CHẤM CÔNG" : "HỆ THỐNG");
+            outReasonCode = "SUMMARY_OUT";
+        }
+        else if (rawPunch != null && (rawPunch.OutMin.HasValue || (!string.IsNullOrEmpty(rawPunch.OutTime) && TimeUtil.TryParseHm(rawPunch.OutTime, out _))))
+        {
+            int outM = rawPunch.OutMin ?? (TimeUtil.TryParseHm(rawPunch.OutTime, out var m) ? m : 0);
+            lastPunchTimeStr = TimeUtil.Format(outM);
+            outTimeSpan = TimeSpan.FromMinutes(outM);
+            outChannel = "MÁY CHẤM CÔNG";
+            outReasonCode = "RAW_PUNCH";
+        }
+
+        bool hasValidCheckin = !string.IsNullOrEmpty(firstPunchTimeStr);
+        bool hasValidCheckout = !string.IsNullOrEmpty(lastPunchTimeStr);
+
+        // Tính số lượt hợp lệ chuẩn xác (Mỗi ngày tối đa 2: 1 Vào, 1 Ra)
+        int validCount = 0;
+        if (hasValidCheckin && hasValidCheckout)
+        {
+            validCount = 2;
+        }
+        else if (hasValidCheckin || hasValidCheckout)
+        {
+            validCount = 1;
+        }
+        else if (usablePunches.Count > 0)
+        {
+            validCount = Math.Min(2, usablePunches.Count);
+        }
+        int validPunchCount = validCount;
+        int todayPunchCount = validPunchCount;
+
+        // 4. Tính toán thời gian làm việc và kiểm tra khóa Check-out 30 phút
+        double minutesSinceFirstPunch = 0.0;
+        if (firstValidLog != null)
+        {
+            minutesSinceFirstPunch = (DateTime.UtcNow - firstValidLog.CheckTimeUtc).TotalMinutes;
+        }
+        else if (inTimeSpan.HasValue)
+        {
+            minutesSinceFirstPunch = (nowLocal.TimeOfDay - inTimeSpan.Value).TotalMinutes;
+        }
 
         const double minWorkSpanMin = 30.0;
-        bool canCheckout = hasValidCheckin && minutesSinceFirstPunch >= minWorkSpanMin;
-        int remainingMinutesToCheckout = (int)Math.Max(0, Math.Ceiling(minWorkSpanMin - minutesSinceFirstPunch));
+        bool canCheckout = hasValidCheckin && !hasValidCheckout && minutesSinceFirstPunch >= minWorkSpanMin;
+        int remainingMinutesToCheckout = (hasValidCheckin && !hasValidCheckout)
+            ? (int)Math.Max(0, Math.Ceiling(minWorkSpanMin - minutesSinceFirstPunch))
+            : 0;
 
         var paramList = await _db.ParameterValues.AsNoTracking()
             .Where(p => (p.CompanyId == null || p.CompanyId == companyId) && (p.GroupId == null || p.GroupId == groupId))
@@ -128,25 +249,28 @@ public class AttendanceController : ControllerBase
         bool isWorkingWindow = currentMinutes > (shiftStartMin + 60) && currentMinutes < checkoutStartMin;
         bool isPastShiftEnd = currentMinutes >= shiftEndMin;
 
-        // 2. Tự động nhận diện trạng thái ca làm việc và thao tác chấm công tương ứng
+        // 5. Tự động nhận diện trạng thái ca làm việc và thao tác chấm công tương ứng
         string currentMode;
         string shiftStatusLabel;
         string statusDescription;
         bool needExplanation = false;
 
-        if (lastPunch != null)
+        if (hasValidCheckin && hasValidCheckout)
         {
             currentMode = "COMPLETED";
             shiftStatusLabel = "Đã hoàn thành ca làm việc";
-            statusDescription = $"Hôm nay bạn đã hoàn thành đủ 1 lượt Vào ({AttendancePunchService.ToVietnamTime(firstPunch!.CheckTimeUtc):HH:mm}) và 1 lượt Ra ({AttendancePunchService.ToVietnamTime(lastPunch.CheckTimeUtc):HH:mm}).";
+            var inHm = firstPunchTimeStr!.Length >= 5 ? firstPunchTimeStr.Substring(0, 5) : firstPunchTimeStr;
+            var outHm = lastPunchTimeStr!.Length >= 5 ? lastPunchTimeStr.Substring(0, 5) : lastPunchTimeStr;
+            statusDescription = $"Hôm nay bạn đã hoàn thành đủ 1 lượt Vào ({inHm}) và 1 lượt Ra ({outHm}).";
         }
         else if (hasValidCheckin)
         {
+            var inHm = firstPunchTimeStr!.Length >= 5 ? firstPunchTimeStr.Substring(0, 5) : firstPunchTimeStr;
             if (!canCheckout)
             {
                 currentMode = "CHECKED_IN";
                 shiftStatusLabel = "Đang trong ca làm việc";
-                statusDescription = $"Vừa Check-in lúc {AttendancePunchService.ToVietnamTime(firstPunch!.CheckTimeUtc):HH:mm}. Khóa Check-out tối thiểu 30 phút để chống bấm nhầm (còn {remainingMinutesToCheckout} phút).";
+                statusDescription = $"Vừa Check-in lúc {inHm}. Khóa Check-out tối thiểu 30 phút để chống bấm nhầm (còn {remainingMinutesToCheckout} phút).";
             }
             else
             {
@@ -159,9 +283,18 @@ public class AttendanceController : ControllerBase
                 else
                 {
                     shiftStatusLabel = "Đang trong ca làm việc";
-                    statusDescription = $"Đang làm việc (Check-in lúc {AttendancePunchService.ToVietnamTime(firstPunch!.CheckTimeUtc):HH:mm}). Bạn có thể bấm Check-out khi kết thúc công việc (Giờ tan ca: {shiftEndFormatted}).";
+                    statusDescription = $"Đang làm việc (Check-in lúc {inHm}). Bạn có thể bấm Check-out khi kết thúc công việc (Giờ tan ca: {shiftEndFormatted}).";
                 }
             }
+        }
+        else if (hasValidCheckout)
+        {
+            // Có lượt Ra nhưng thiếu lượt Vào
+            currentMode = "NEED_EXPLANATION";
+            shiftStatusLabel = "Đã Check-out (Chưa có giờ vào — Cần giải trình)";
+            var outHm = lastPunchTimeStr!.Length >= 5 ? lastPunchTimeStr.Substring(0, 5) : lastPunchTimeStr;
+            statusDescription = $"Đã ghi nhận điểm danh ra về lúc {outHm}. Bạn chưa có giờ check-in vào ca sáng, vui lòng nộp đơn giải trình để được duyệt đủ công.";
+            needExplanation = true;
         }
         else
         {
@@ -198,6 +331,96 @@ public class AttendanceController : ControllerBase
 
         var clientIp = _geofenceService.ResolveClientIp(HttpContext);
 
+        // Kiểm tra mạng văn phòng (Public IP / Wi-Fi) cho thiết bị PC
+        string? targetBranchCode = null;
+        var branchAssign = await _db.EmployeeBranchAssignments
+            .AsNoTracking()
+            .Where(a => a.EmployeeCode == user.EmployeeCode && (companyId == null || a.CompanyId == null || a.CompanyId == companyId) && (a.ToDate == null || a.ToDate >= DateTime.Today))
+            .FirstOrDefaultAsync(ct);
+        if (branchAssign != null)
+        {
+            targetBranchCode = branchAssign.BranchCode;
+        }
+        else if (emp?.CompanyId != null)
+        {
+            var comp = await _db.Companies.AsNoTracking().FirstOrDefaultAsync(c => c.Id == emp.CompanyId, ct);
+            targetBranchCode = comp?.Code;
+        }
+
+        var allBranchNetworks = await _db.BranchNetworks.AsNoTracking().Where(x => x.IsActive && x.BranchCode == targetBranchCode).ToListAsync(ct);
+        bool isRemoteUser = string.Equals(emp?.EmployeeType, "REMOTE", StringComparison.OrdinalIgnoreCase);
+        bool hasNetworks = allBranchNetworks.Any();
+        bool isNetworkValid = true;
+        string networkMessage = "Mạng hợp lệ";
+
+        if (!isRemoteUser && hasNetworks)
+        {
+            isNetworkValid = _geofenceService.CheckIpInBranchNetworks(clientIp, allBranchNetworks);
+            networkMessage = isNetworkValid
+                ? $"Đang kết nối đúng mạng Wi-Fi/LAN văn phòng ({targetBranchCode})"
+                : $"Đang kết nối mạng ngoài văn phòng (IP: {clientIp}). Cần kết nối Wi-Fi văn phòng {targetBranchCode} để chấm công.";
+        }
+        else if (isRemoteUser)
+        {
+            isNetworkValid = true;
+            networkMessage = "Nhân viên làm việc từ xa (Remote) — Miễn kiểm tra mạng văn phòng";
+        }
+        else
+        {
+            isNetworkValid = true;
+            networkMessage = $"Hội sở {targetBranchCode} chưa thiết lập dải IP mạng văn phòng";
+        }
+
+        // 6. Xây dựng danh sách punches hiển thị đầy đủ và minh bạch
+        var displayPunches = punches.Select(p => new
+        {
+            p.WebLogId,
+            checkTimeLocal = AttendancePunchService.ToVietnamTime(p.CheckTimeUtc).ToString("HH:mm:ss"),
+            p.VerificationStatus,
+            p.ReasonCode,
+            p.ReviewState,
+            p.Channel,
+            p.IpOk,
+            p.GpsState
+        }).ToList<object>();
+
+        // Nếu có Giờ Vào từ giải trình / summary nhưng trong WebAttendanceLogs chưa có log, bổ sung bản ghi hiển thị
+        if (firstValidLog == null && hasValidCheckin && !string.IsNullOrEmpty(firstPunchTimeStr))
+        {
+            displayPunches.Add(new
+            {
+                WebLogId = (long)-1,
+                checkTimeLocal = firstPunchTimeStr,
+                VerificationStatus = "VALID",
+                ReasonCode = inReasonCode,
+                ReviewState = "ACCEPTED",
+                Channel = inChannel,
+                IpOk = true,
+                GpsState = "OK"
+            });
+        }
+
+        // Nếu có Giờ Ra từ giải trình / summary nhưng trong WebAttendanceLogs chưa có log, bổ sung bản ghi hiển thị
+        if ((outLogCandidate == null || outLogCandidate == firstValidLog) && hasValidCheckout && !string.IsNullOrEmpty(lastPunchTimeStr))
+        {
+            displayPunches.Add(new
+            {
+                WebLogId = (long)-2,
+                checkTimeLocal = lastPunchTimeStr,
+                VerificationStatus = "VALID",
+                ReasonCode = outReasonCode,
+                ReviewState = "ACCEPTED",
+                Channel = outChannel,
+                IpOk = true,
+                GpsState = "OK"
+            });
+        }
+
+        // Sắp xếp theo thứ tự thời gian trong ngày
+        displayPunches = displayPunches
+            .OrderBy(p => ((dynamic)p).checkTimeLocal)
+            .ToList();
+
         return Ok(new
         {
             workDate = today.ToString("yyyy-MM-dd"),
@@ -205,12 +428,17 @@ public class AttendanceController : ControllerBase
             hasValidCheckin,
             canCheckout,
             remainingMinutesToCheckout,
-            firstPunchTime = firstPunch != null ? AttendancePunchService.ToVietnamTime(firstPunch.CheckTimeUtc).ToString("HH:mm:ss") : null,
-            lastPunchTime = lastPunch != null ? AttendancePunchService.ToVietnamTime(lastPunch.CheckTimeUtc).ToString("HH:mm:ss") : null,
-            todayPunchCount = usablePunches.Count,
-            totalPunchLogs = punches.Count,
-            validPunchCount = usablePunches.Count,
+            firstPunchTime = firstPunchTimeStr,
+            lastPunchTime = lastPunchTimeStr,
+            todayPunchCount = validPunchCount,
+            totalPunchLogs = Math.Max(punches.Count, displayPunches.Count),
+            validPunchCount,
             clientPublicIp = clientIp,
+            isNetworkOk = isNetworkValid,
+            networkStatusMessage = networkMessage,
+            branchCode = targetBranchCode,
+            hasBranchNetworks = hasNetworks,
+            isRemoteEmployee = isRemoteUser,
             pcMacAddress = pcDevice?.FingerprintHash,
             pcApprovalStatus = pcDevice?.ApprovalStatus,
             allowCheckoutWithExplanation = needExplanation,
@@ -238,17 +466,7 @@ public class AttendanceController : ControllerBase
                 suggestedOutTime = nowLocal.ToString("HH:mm"),
                 reason = "Quên điểm danh vào ca khi đến giờ chuẩn bị ra về"
             } : null,
-            punches = punches.Select(p => new
-            {
-                p.WebLogId,
-                checkTimeLocal = AttendancePunchService.ToVietnamTime(p.CheckTimeUtc).ToString("HH:mm:ss"),
-                p.VerificationStatus,
-                p.ReasonCode,
-                p.ReviewState,
-                p.Channel,
-                p.IpOk,
-                p.GpsState
-            })
+            punches = displayPunches
         });
     }
 

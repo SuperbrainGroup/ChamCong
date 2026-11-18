@@ -38,3 +38,7 @@ Thumbs.db
 # Office temp files
 ~$*.docx
 ~$*.xlsx
+
+# Test artifacts
+scripts/screenshots/
+

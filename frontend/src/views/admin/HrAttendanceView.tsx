@@ -46,8 +46,10 @@ import {
   Users,
   CalendarDays,
   Check,
-  ClipboardCheck
+  ClipboardCheck,
+  ShieldCheck
 } from 'lucide-react';
+import { PageHeader } from '../../components/PageHeader';
 
 export interface DisplayPeriod {
   id: number | string;
@@ -60,7 +62,8 @@ export interface DisplayPeriod {
 }
 
 export const HrAttendanceView: React.FC = () => {
-  const { selectedCompany, companies, setSelectedCompany } = useAuth();
+  const { user, selectedCompany, companies, setSelectedCompany } = useAuth();
+  const isAdmin = user?.role === 'Admin';
   const { addToast } = useToast();
 
   const [activeTab, setActiveTab] = useState<'flags' | 'valid' | 'devices' | 'settings' | 'publication'>('flags');
@@ -440,6 +443,19 @@ export const HrAttendanceView: React.FC = () => {
     }
   };
 
+  // Admin xóa hoàn toàn thiết bị đã thu hồi (Revoked) khỏi cơ sở dữ liệu
+  const handleDeleteRevokedDevice = async (id: number, label?: string) => {
+    if (!confirm(`Bạn có chắc chắn muốn XÓA HOÀN TOÀN thiết bị này (${label || `#${id}`}) khỏi hệ thống?\n\nThao tác này sẽ xóa vĩnh viễn dữ liệu thiết bị đã thu hồi khỏi cơ sở dữ liệu.`)) return;
+    try {
+      await devicesApi.deleteDevice(id);
+      addToast('Đã xóa hoàn toàn thiết bị đã thu hồi khỏi hệ thống.', 'success');
+      setDevices(prev => prev.filter(d => d.deviceBindingId !== id));
+      loadData();
+    } catch (err: any) {
+      addToast(err.response?.data?.message || 'Lỗi khi xóa thiết bị.', 'error');
+    }
+  };
+
   // Cập nhật địa chỉ MAC cho thiết bị PC
   const handleUpdateDeviceMac = async (id: number, currentMac?: string) => {
     const input = prompt('Nhập địa chỉ MAC mới cho thiết bị PC này (ví dụ: 02:5A:3C:9B:44:1E):', currentMac || '');
@@ -688,17 +704,11 @@ export const HrAttendanceView: React.FC = () => {
 
   return (
     <div style={{ width: '100%' }}>
-      {/* Tiêu đề chức năng — Tên hội sở */}
-      <div style={{ marginBottom: 20, display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
-        <div>
-          <h1 style={{ fontSize: 24, fontWeight: 800, color: '#1E293B', marginBottom: 4 }}>
-            Quản Lý Chấm Công & Thiết Bị — {selectedCompany ? selectedCompany.name : 'Tất cả hội sở'}
-          </h1>
-          <div style={{ fontSize: 13, color: '#64748B' }}>
-            Theo dõi dữ liệu chấm công, phê duyệt ngoại lệ và quản lý vị trí làm việc tại cơ sở.
-          </div>
-        </div>
-      </div>
+      <PageHeader
+        icon={ShieldCheck}
+        title="Quản Lý Chấm Công & Thiết Bị"
+        subtitle="Theo dõi dữ liệu chấm công, phê duyệt ngoại lệ và quản lý vị trí làm việc tại cơ sở"
+      />
 
       {/* 4 Thẻ Summary Cards */}
       {summary && (
@@ -1932,16 +1942,19 @@ export const HrAttendanceView: React.FC = () => {
                           fontSize: 11,
                           fontWeight: 700,
                           backgroundColor: d.approvalStatus === 'APPROVED' ? '#DCFCE7' :
-                            d.approvalStatus === 'PENDING' ? '#FEF9C3' : '#FEE2E2',
+                            d.approvalStatus === 'PENDING' ? '#FEF9C3' :
+                            d.approvalStatus === 'REVOKED' ? '#F1F5F9' : '#FEE2E2',
                           color: d.approvalStatus === 'APPROVED' ? '#166534' :
-                            d.approvalStatus === 'PENDING' ? '#854D0E' : '#991B1B'
+                            d.approvalStatus === 'PENDING' ? '#854D0E' :
+                            d.approvalStatus === 'REVOKED' ? '#475569' : '#991B1B',
+                          border: d.approvalStatus === 'REVOKED' ? '1px solid #CBD5E1' : 'none'
                         }}>
                           {d.approvalStatus}
                         </span>
                       </td>
                       <td style={{ padding: '10px 12px' }}>{new Date(d.requestedAtUtc).toLocaleDateString('vi-VN')}</td>
                       <td style={{ padding: '10px 12px', textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', gap: 6 }}>
+                        <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
                           {d.deviceType === 'PC' && (
                             <>
                               <button
@@ -1981,9 +1994,33 @@ export const HrAttendanceView: React.FC = () => {
                             <button
                               onClick={() => handleRevokeDevice(d.deviceBindingId)}
                               style={{ backgroundColor: '#F1F5F9', color: '#DC2626', border: '1px solid #CBD5E1', padding: '5px 10px', borderRadius: 6, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
+                              title="Thu hồi liên kết thiết bị, nhân viên sẽ phải đăng ký lại máy mới"
                             >
                               Thu hồi (Reset)
                             </button>
+                          ) : (d.approvalStatus === 'REVOKED' || d.approvalStatus === 'REJECTED') ? (
+                            isAdmin && (
+                              <button
+                                onClick={() => handleDeleteRevokedDevice(d.deviceBindingId, `${d.employeeCode} - ${d.deviceName || (d.deviceType === 'PC' ? 'Máy tính PC' : 'Điện thoại')}`)}
+                                style={{
+                                  backgroundColor: '#FEF2F2',
+                                  color: '#DC2626',
+                                  border: '1px solid #FCA5A5',
+                                  padding: '5px 10px',
+                                  borderRadius: 6,
+                                  fontSize: 12,
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4
+                                }}
+                                title="Admin: Xóa hoàn toàn thiết bị đã thu hồi khỏi hệ thống"
+                              >
+                                <Trash2 size={13} />
+                                Xóa hoàn toàn
+                              </button>
+                            )
                           ) : null}
                         </div>
                       </td>
