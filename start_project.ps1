@@ -13,9 +13,16 @@ if (-not $sqlService) {
 }
 Write-Host "[OK] Dich vu CSDL SQL Server: Dang hoat dong" -ForegroundColor Green
 
-# 2. Build Backend va Ky chung thuc DLL
-Write-Host "[*] Build va ky so Backend .NET..." -ForegroundColor Cyan
-dotnet build src/ChamCong.Api/ChamCong.Api.csproj -nologo -v q
+# 2. Publish Backend va Dong bo cac thu muc chay
+Write-Host "[*] Publish va ky so Backend .NET..." -ForegroundColor Cyan
+dotnet publish src/ChamCong.Api/ChamCong.Api.csproj -c Release -o publish -nologo -v q
+
+if (Test-Path "publish") {
+    Copy-Item "publish\*" "deploy\" -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path "C:\Workspaces\ChamCong_Api") {
+        Copy-Item "publish\*" "C:\Workspaces\ChamCong_Api\" -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
 
 $devCert = Get-Item Cert:\CurrentUser\My\456DDB9811FCECAB4B24EF42DBF0E573F58860F3 -ErrorAction SilentlyContinue
 if (-not $devCert) {
@@ -24,20 +31,15 @@ if (-not $devCert) {
 if (-not $devCert) {
     $devCert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert -ErrorAction SilentlyContinue | Select-Object -First 1
 }
+
 if ($devCert) {
-    Set-AuthenticodeSignature -FilePath "src\ChamCong.Api\bin\Debug\net8.0\ChamCong.Api.dll" -Certificate $devCert | Out-Null
-    Set-AuthenticodeSignature -FilePath "src\ChamCong.Api\bin\Debug\net8.0\ChamCong.Engine.dll" -Certificate $devCert | Out-Null
-    if (Test-Path "publish\ChamCong.Api.dll") {
-        Set-AuthenticodeSignature -FilePath "publish\ChamCong.Api.dll" -Certificate $devCert | Out-Null
-        Set-AuthenticodeSignature -FilePath "publish\ChamCong.Engine.dll" -Certificate $devCert | Out-Null
-    }
-    if (Test-Path "deploy\ChamCong.Api.dll") {
-        Set-AuthenticodeSignature -FilePath "deploy\ChamCong.Api.dll" -Certificate $devCert | Out-Null
-        Set-AuthenticodeSignature -FilePath "deploy\ChamCong.Engine.dll" -Certificate $devCert | Out-Null
-    }
-    if (Test-Path "C:\Workspaces\ChamCong_Api\ChamCong.Api.dll") {
-        Set-AuthenticodeSignature -FilePath "C:\Workspaces\ChamCong_Api\ChamCong.Api.dll" -Certificate $devCert | Out-Null
-        Set-AuthenticodeSignature -FilePath "C:\Workspaces\ChamCong_Api\ChamCong.Engine.dll" -Certificate $devCert | Out-Null
+    $signDirs = @("publish", "deploy", "C:\Workspaces\ChamCong_Api", "src\ChamCong.Api\bin\Debug\net8.0")
+    foreach ($dir in $signDirs) {
+        if (Test-Path $dir) {
+            Get-ChildItem -Path $dir -Include ChamCong*.dll, ChamCong*.exe -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {
+                Set-AuthenticodeSignature -FilePath $_.FullName -Certificate $devCert | Out-Null
+            }
+        }
     }
 }
 
@@ -45,7 +47,7 @@ if ($devCert) {
 Write-Host "[*] Dang khoi chay Backend API (http://localhost:5192)..." -ForegroundColor Cyan
 $backendDir = "C:\Workspaces\ChamCong_Api"
 if (-not (Test-Path $backendDir)) {
-    $backendDir = (Resolve-Path "src\ChamCong.Api").Path
+    $backendDir = (Resolve-Path "publish").Path
 }
 Start-Process -FilePath "cmd.exe" -ArgumentList "/k", "cd /d `"$backendDir`" & title ChamCong Backend API & dotnet ChamCong.Api.dll --urls http://localhost:5192"
 

@@ -26,10 +26,10 @@ WHERE Username = 'hr';
 
 UPDATE Users 
 SET PasswordHash = '$nvHash', MustChangePassword = 0, IsLocked = 0, FailedLoginCount = 0, IsActive = 1 
-WHERE Username = 'nv01';
+WHERE Role = 'Employee' OR Username LIKE 'nv%';
 "@
 
 sqlcmd -S ".\SQLEXPRESS" -d "ChamCong" -Q $sql
 
-Write-Host "Passowrds reset successfully for admin, hr, and nv01!"
+Write-Host "Passwords reset successfully for admin, hr, and all employees!"
 

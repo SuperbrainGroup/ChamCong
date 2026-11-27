@@ -36,6 +36,8 @@ public class LeaveController : ControllerBase
     // ===============================================
     // 1. LEAVE REQUESTS (Ngoại lệ nghỉ phép đã duyệt)
     // ===============================================
+    public record LeaveAttachmentDto(int AttachmentId, string OriginalFileName, int FileSizeBytes, string MimeType);
+
     public record LeaveRequestDto(
         int Id,
         int CompanyId,
@@ -50,7 +52,8 @@ public class LeaveController : ControllerBase
         DateTime CreatedAt,
         int? RequestId = null,
         int AttachmentCount = 0,
-        List<int>? AttachmentIds = null);
+        List<int>? AttachmentIds = null,
+        List<LeaveAttachmentDto>? Attachments = null);
 
     public record SaveLeaveRequestDto(
         int EmployeeId,
@@ -74,13 +77,14 @@ public class LeaveController : ControllerBase
         var empMap = await _db.Employees.AsNoTracking().Where(e => empIds.Contains(e.Id)).ToDictionaryAsync(e => e.Id, ct);
 
         // Nạp các đơn nghỉ phép đã duyệt từ EmployeeRequests để liên kết minh chứng ảnh
+        var toDateExclusive = to.Date.AddDays(1);
         var approvedRequests = await _db.EmployeeRequests
             .Include(r => r.Attachments)
             .AsNoTracking()
             .Where(r => (r.CompanyId == companyId || r.CompanyId == null) &&
                         r.RequestType == "LEAVE" &&
                         r.Status == "APPROVED" &&
-                        r.FromDate <= to.Date &&
+                        r.FromDate < toDateExclusive &&
                         r.ToDate >= from.Date)
             .ToListAsync(ct);
 
@@ -90,8 +94,8 @@ public class LeaveController : ControllerBase
             var empCode = emp?.EmployeeCode ?? "";
 
             var matchedReq = approvedRequests.FirstOrDefault(r =>
-                string.Equals(r.EmployeeCode, empCode, StringComparison.OrdinalIgnoreCase) &&
-                r.FromDate <= l.Date && l.Date <= r.ToDate);
+                string.Equals(r.EmployeeCode?.Trim(), empCode.Trim(), StringComparison.OrdinalIgnoreCase) &&
+                r.FromDate.Date <= l.Date.Date && l.Date.Date <= r.ToDate.Date);
 
             return new LeaveRequestDto(
                 l.Id,
@@ -107,7 +111,8 @@ public class LeaveController : ControllerBase
                 l.CreatedAt,
                 matchedReq?.RequestId,
                 matchedReq?.Attachments.Count ?? 0,
-                matchedReq?.Attachments.Select(a => a.AttachmentId).ToList()
+                matchedReq?.Attachments.Select(a => a.AttachmentId).ToList(),
+                matchedReq?.Attachments.Select(a => new LeaveAttachmentDto(a.AttachmentId, a.OriginalFileName, a.FileSizeBytes, a.MimeType)).ToList()
             );
         }).ToList();
 
@@ -198,7 +203,7 @@ public class LeaveController : ControllerBase
                 r.CompanyId == companyId &&
                 r.EmployeeCode == emp.EmployeeCode &&
                 r.RequestType == "LEAVE" &&
-                r.FromDate <= date && date <= r.ToDate, ct);
+                r.FromDate.Date <= date.Date && date.Date <= r.ToDate.Date, ct);
 
         if (empReq == null)
         {

@@ -167,6 +167,8 @@ export interface TimesheetDayItem {
   disputeStatus?: string;
   disputeContent?: string;
   disputeResponse?: string;
+  requestId?: number | null;
+  attachmentCount?: number;
 }
 
 export interface TimesheetPeriodItem {
@@ -549,6 +551,12 @@ export interface LeaveRequest {
   requestId?: number;
   attachmentCount?: number;
   attachmentIds?: number[];
+  attachments?: Array<{
+    attachmentId: number;
+    originalFileName: string;
+    fileSizeBytes: number;
+    mimeType: string;
+  }>;
 }
 
 export interface LeaveFund {

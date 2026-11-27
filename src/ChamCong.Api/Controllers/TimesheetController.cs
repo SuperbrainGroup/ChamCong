@@ -652,6 +652,18 @@ public class HrTimesheetController : ControllerBase
         var approvedLeaves = await LeaveService.BuildApprovedLeaveMapAsync(
             db, emp.CompanyId, new List<Employee> { emp }, targetPeriod.FromDate.Date, targetPeriod.ToDate.Date, ct);
 
+        var toDateExclusive = targetPeriod.ToDate.Date.AddDays(1);
+        var approvedEmpReqs = await db.EmployeeRequests
+            .Include(r => r.Attachments)
+            .AsNoTracking()
+            .Where(r => (r.CompanyId == emp.CompanyId || r.CompanyId == null) &&
+                        r.RequestType == "LEAVE" &&
+                        r.Status == "APPROVED" &&
+                        r.EmployeeCode == emp.EmployeeCode &&
+                        r.FromDate < toDateExclusive &&
+                        r.ToDate >= targetPeriod.FromDate.Date)
+            .ToListAsync(ct);
+
         var calEntities = await db.CalendarDays
             .AsNoTracking()
             .Where(c => c.CompanyId == emp.CompanyId && c.Date >= targetPeriod.FromDate.Date && c.Date <= targetPeriod.ToDate.Date)
@@ -792,6 +804,10 @@ public class HrTimesheetController : ControllerBase
                                  : isEarly ? $"Về sớm ({effEarly}p)"
                                  : (ac?.Name ?? "Đi làm đủ");
 
+            var matchedLeaveReq = approvedEmpReqs.FirstOrDefault(x => x.FromDate.Date <= r.Date.Date && r.Date.Date <= x.ToDate.Date);
+            int leaveAttachmentCount = matchedLeaveReq?.Attachments.Count ?? 0;
+            int? leaveRequestId = matchedLeaveReq?.RequestId;
+
             if (disputes == null)
             {
                 dayItems.Add(new
@@ -816,7 +832,9 @@ public class HrTimesheetController : ControllerBase
                     paidValue = effPaidValue,
                     isManual = r.IsManual,
                     manualReason = r.ManualReason,
-                    isOutOfEmployment = r.OutOfEmployment
+                    isOutOfEmployment = r.OutOfEmployment,
+                    requestId = leaveRequestId,
+                    attachmentCount = leaveAttachmentCount
                 });
             }
             else
@@ -845,6 +863,8 @@ public class HrTimesheetController : ControllerBase
                     isManual = r.IsManual,
                     manualReason = r.ManualReason,
                     isOutOfEmployment = r.OutOfEmployment,
+                    requestId = leaveRequestId,
+                    attachmentCount = leaveAttachmentCount,
                     hasDispute = dayDispute != null,
                     disputeStatus = dayDispute?.Status,
                     disputeContent = dayDispute?.Content,

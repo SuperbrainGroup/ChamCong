@@ -258,11 +258,6 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
     { id: 'admin-leave', label: 'Quản lý nghỉ phép', icon: Wallet },
     { id: 'admin-audit', label: 'Nhật Ký Thao tác', icon: Shield },
     { id: 'admin-platform', label: 'Cấu hình Nền tảng', icon: Palette },
-    { id: 'ess-portal', label: 'Điểm Danh & Chấm Công (PC)', icon: Monitor },
-    ...(isEligibleForSchedule ? [{ id: 'ess-schedules', label: 'Đăng Ký Chỗ Làm & Lịch', icon: Calendar }] : []),
-    { id: 'ess-history', label: 'Lịch Sử Chấm Công', icon: Clock },
-    { id: 'ess-requests', label: 'Đơn Nghỉ Phép & Giải Trình', icon: Wallet },
-    { id: 'ess-devices', label: 'Thiết Bị & Địa Chỉ MAC', icon: ShieldCheck },
   ];
 
   const hrNavItems = [
@@ -277,11 +272,6 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
     { id: 'admin-leave', label: 'Quản lý nghỉ phép', icon: Wallet },
     { id: 'admin-codes', label: 'Mã Ký Hiệu Chấm Công', icon: FileText },
     { id: 'admin-parameters', label: 'Cấu Hình Tham Số', icon: Sliders },
-    { id: 'ess-portal', label: 'Điểm Danh & Chấm Công (PC)', icon: Monitor },
-    ...(isEligibleForSchedule ? [{ id: 'ess-schedules', label: 'Đăng Ký Chỗ Làm & Lịch', icon: Calendar }] : []),
-    { id: 'ess-history', label: 'Lịch Sử Chấm Công', icon: Clock },
-    { id: 'ess-requests', label: 'Đơn Nghỉ Phép & Giải Trình', icon: Wallet },
-    { id: 'ess-devices', label: 'Thiết Bị & Địa Chỉ MAC', icon: ShieldCheck },
   ];
 
   const employeeNavItems = [
@@ -292,20 +282,11 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
     { id: 'ess-devices', label: 'Thiết Bị & Địa Chỉ MAC', icon: ShieldCheck },
   ];
 
-  const isEssView = currentView.startsWith('ess-');
-
-  const staffEssNavItems = [
-    { id: user?.role === 'Admin' ? 'admin-dashboard' : 'operator', label: '← Quay lại Quản trị', icon: ChevronLeft },
-    ...employeeNavItems
-  ];
-
-  const activeNavItems = isEssView && user?.role !== 'Employee'
-    ? staffEssNavItems
+  const activeNavItems = user?.role === 'Employee'
+    ? employeeNavItems
     : isAdmin
       ? adminNavItems
-      : user?.role === 'Employee'
-        ? employeeNavItems
-        : hrNavItems;
+      : hrNavItems;
 
   return (
     <div style={{ position: 'sticky', top: 0, zIndex: 100, backgroundColor: '#ffffff', boxShadow: '0 1px 3px 0 rgba(0,0,0,0.05)' }}>

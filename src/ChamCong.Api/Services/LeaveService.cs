@@ -961,12 +961,13 @@ public class LeaveService : ILeaveService
         }
 
         // 2. Bổ sung từ EmployeeRequests (LEAVE, APPROVED) phòng trường hợp chưa có bản ghi LeaveRequests
+        var toDateExclusive = toDate.Date.AddDays(1);
         var approvedEmpReqs = await db.EmployeeRequests
             .AsNoTracking()
             .Where(r => (r.CompanyId == companyId || r.CompanyId == null) &&
                         r.RequestType == "LEAVE" &&
                         r.Status == "APPROVED" &&
-                        r.FromDate <= toDate.Date &&
+                        r.FromDate < toDateExclusive &&
                         r.ToDate >= fromDate.Date)
             .ToListAsync(ct);
 

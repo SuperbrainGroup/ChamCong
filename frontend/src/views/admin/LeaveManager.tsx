@@ -265,22 +265,41 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
 
   const handleOpenEvidence = async (req: UserRequestItem) => {
     setViewingEvidenceReq(req);
-    setLoadingEvidence(true);
-    setEvidenceAttachments([]);
-    try {
-      const res = await api.get<{ attachments: { attachmentId: number; originalFileName: string; fileSizeBytes: number; mimeType: string }[] }>(`/requests/${req.requestId}`);
-      const atts = res.data.attachments || [];
-      const loaded = atts.map((a) => ({
+    // Nếu req đã có sẵn attachments thì hiển thị ngay lập tức
+    if (req.attachments && req.attachments.length > 0) {
+      const loaded = req.attachments.map((a) => ({
         id: a.attachmentId,
         name: a.originalFileName,
         url: requestsApi.getAttachmentUrl(a.attachmentId),
         size: a.fileSizeBytes
       }));
       setEvidenceAttachments(loaded);
-    } catch {
-      toast.error('Không thể tải tệp minh chứng.');
-    } finally {
       setLoadingEvidence(false);
+    } else {
+      setLoadingEvidence(true);
+      setEvidenceAttachments([]);
+    }
+
+    if (req.requestId && req.requestId > 0) {
+      try {
+        const res = await api.get<{ attachments: { attachmentId: number; originalFileName: string; fileSizeBytes: number; mimeType: string }[] }>(`/requests/${req.requestId}`);
+        const atts = res.data.attachments || [];
+        if (atts.length > 0) {
+          const loaded = atts.map((a) => ({
+            id: a.attachmentId,
+            name: a.originalFileName,
+            url: requestsApi.getAttachmentUrl(a.attachmentId),
+            size: a.fileSizeBytes
+          }));
+          setEvidenceAttachments(loaded);
+        }
+      } catch {
+        if (!req.attachments || req.attachments.length === 0) {
+          toast.error('Không thể tải tệp minh chứng.');
+        }
+      } finally {
+        setLoadingEvidence(false);
+      }
     }
   };
 
@@ -1016,7 +1035,7 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                         {r.reason || '-'}
                       </td>
                       <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                        {r.attachmentCount && r.attachmentCount > 0 ? (
+                        {((r.attachmentCount && r.attachmentCount > 0) || (r.attachments && r.attachments.length > 0)) ? (
                           <button
                             type="button"
                             className="btn btn-secondary btn-sm"
@@ -1032,27 +1051,26 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                               fontWeight: 700
                             }}
                             onClick={() => {
-                              if (r.requestId) {
-                                handleOpenEvidence({
-                                  requestId: r.requestId,
-                                  requestType: 'LEAVE',
-                                  employeeCode: r.employeeCode,
-                                  fullName: r.fullName,
-                                  leaveCode: r.code,
-                                  fromDate: r.date.split('T')[0],
-                                  toDate: r.date.split('T')[0],
-                                  daysRequested: 1,
-                                  reason: r.reason || '',
-                                  status: 'APPROVED',
-                                  createdAt: r.createdAt,
-                                  attachmentCount: r.attachmentCount || 0
-                                });
-                              }
+                              handleOpenEvidence({
+                                requestId: r.requestId || 0,
+                                requestType: 'LEAVE',
+                                employeeCode: r.employeeCode,
+                                fullName: r.fullName,
+                                leaveCode: r.code,
+                                fromDate: r.date.split('T')[0],
+                                toDate: r.date.split('T')[0],
+                                daysRequested: 1,
+                                reason: r.reason || '',
+                                status: 'APPROVED',
+                                createdAt: r.createdAt,
+                                attachmentCount: r.attachmentCount || r.attachments?.length || 0,
+                                attachments: r.attachments
+                              });
                             }}
                             title="Nhấp để xem lại ảnh minh chứng của đơn đã duyệt"
                           >
                             <Paperclip size={12} />
-                            <span>{r.attachmentCount} ảnh</span>
+                            <span>{r.attachmentCount || r.attachments?.length} ảnh</span>
                           </button>
                         ) : (
                           <span style={{ color: '#94A3B8', fontSize: '12px' }}>—</span>

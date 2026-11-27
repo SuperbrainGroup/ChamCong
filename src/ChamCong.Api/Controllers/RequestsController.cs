@@ -224,7 +224,7 @@ public class RequestsController : ControllerBase
         var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == uid, ct);
         if (user == null) return Unauthorized();
 
-        if (req.EmployeeCode != user.EmployeeCode && !User.IsHR())
+        if (!string.Equals(req.EmployeeCode, user.EmployeeCode, StringComparison.OrdinalIgnoreCase) && !User.IsHR())
         {
             return StatusCode(403, new { message = "Bạn không có quyền xem đơn này." });
         }
@@ -590,7 +590,7 @@ public class AttachmentsController : ControllerBase
         var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == uid, ct);
         if (user == null) return Unauthorized(new { message = "Người dùng không tồn tại." });
 
-        if (req.EmployeeCode != user.EmployeeCode)
+        if (!string.Equals(req.EmployeeCode, user.EmployeeCode, StringComparison.OrdinalIgnoreCase))
         {
             if (!currentPrincipal.IsHR())
             {
@@ -634,7 +634,7 @@ public class AttachmentsController : ControllerBase
         var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == uid, ct);
         if (user == null) return Unauthorized();
 
-        if (req.EmployeeCode != user.EmployeeCode && !User.IsHR())
+        if (!string.Equals(req.EmployeeCode, user.EmployeeCode, StringComparison.OrdinalIgnoreCase) && !User.IsHR())
         {
             return StatusCode(403, new { message = "Bạn không có quyền xóa tệp đính kèm này." });
         }

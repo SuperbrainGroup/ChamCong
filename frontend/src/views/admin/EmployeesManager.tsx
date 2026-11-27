@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { Employee, Department, EmployeeGroup, LeaveFund, LeaveLedgerItem, LeaveRequest } from '../../types';
-import { api } from '../../api/client';
+import { api, requestsApi } from '../../api/client';
 import { DateInput } from '../../components/DateInput';
 import { PageHeader } from '../../components/PageHeader';
 import {
@@ -25,7 +25,9 @@ import {
   UserMinus,
   EyeOff,
   Eye,
-  UserX
+  UserX,
+  Paperclip,
+  RefreshCw
 } from 'lucide-react';
 
 interface EmployeesManagerProps {
@@ -88,6 +90,49 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
   const [compOpen, setCompOpen] = useState<number>(0);
   const [savingFund, setSavingFund] = useState(false);
   const [fundMessage, setFundMessage] = useState<string | null>(null);
+
+  // Modal Xem minh chứng ảnh của đơn nghỉ phép
+  const [viewingEvidenceReq, setViewingEvidenceReq] = useState<LeaveRequest | null>(null);
+  const [evidenceAttachments, setEvidenceAttachments] = useState<{ id: number; name: string; url: string; size: number }[]>([]);
+  const [loadingEvidence, setLoadingEvidence] = useState(false);
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; name: string } | null>(null);
+
+  const handleOpenEvidence = async (r: LeaveRequest) => {
+    setViewingEvidenceReq(r);
+    if (r.attachments && r.attachments.length > 0) {
+      setEvidenceAttachments(r.attachments.map(a => ({
+        id: a.attachmentId,
+        name: a.originalFileName,
+        url: requestsApi.getAttachmentUrl(a.attachmentId),
+        size: a.fileSizeBytes
+      })));
+      setLoadingEvidence(false);
+    } else {
+      setLoadingEvidence(true);
+      setEvidenceAttachments([]);
+    }
+
+    if (r.requestId && r.requestId > 0) {
+      try {
+        const res = await api.get<{ attachments: { attachmentId: number; originalFileName: string; fileSizeBytes: number; mimeType: string }[] }>(`/requests/${r.requestId}`);
+        const atts = res.data.attachments || [];
+        if (atts.length > 0) {
+          setEvidenceAttachments(atts.map(a => ({
+            id: a.attachmentId,
+            name: a.originalFileName,
+            url: requestsApi.getAttachmentUrl(a.attachmentId),
+            size: a.fileSizeBytes
+          })));
+        }
+      } catch {
+        if (!r.attachments || r.attachments.length === 0) {
+          toast.error('Không thể tải tệp minh chứng.');
+        }
+      } finally {
+        setLoadingEvidence(false);
+      }
+    }
+  };
 
   // Modal Terminate (Cho nghỉ việc)
   const [showTerminateModal, setShowTerminateModal] = useState(false);
@@ -1426,6 +1471,7 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
                           <th style={{ width: '100px' }}>Ngày nghỉ</th>
                           <th style={{ width: '80px' }}>Mã phép</th>
                           <th>Lý do</th>
+                          <th style={{ width: '100px', textAlign: 'center' }}>Minh chứng</th>
                           <th style={{ width: '120px' }}>Người tạo</th>
                         </tr>
                       </thead>
@@ -1435,6 +1481,32 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
                             <td style={{ fontWeight: 600 }}>{new Date(r.date).toLocaleDateString('vi-VN')}</td>
                             <td><span className="badge badge-warning">{r.code}</span></td>
                             <td style={{ color: '#475569' }}>{r.reason || '-'}</td>
+                            <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                              {((r.attachmentCount && r.attachmentCount > 0) || (r.attachments && r.attachments.length > 0)) ? (
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  style={{
+                                    padding: '2px 8px',
+                                    fontSize: '11px',
+                                    color: '#1D4ED8',
+                                    backgroundColor: '#EFF6FF',
+                                    border: '1px solid #BFDBFE',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '4px',
+                                    fontWeight: 700
+                                  }}
+                                  onClick={() => handleOpenEvidence(r)}
+                                  title="Xem ảnh minh chứng"
+                                >
+                                  <Paperclip size={12} />
+                                  <span>{r.attachmentCount || r.attachments?.length} ảnh</span>
+                                </button>
+                              ) : (
+                                <span style={{ color: '#94A3B8', fontSize: '11px' }}>—</span>
+                              )}
+                            </td>
                             <td style={{ fontSize: '12px', color: '#64748b' }}>{r.createdBy}</td>
                           </tr>
                         ))}
@@ -1522,6 +1594,125 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: XEM MINH CHỨNG ẢNH ĐƠN PHÉP */}
+      {viewingEvidenceReq && (
+        <div
+          className="modal-backdrop"
+          style={{ zIndex: 1100 }}
+          onClick={() => setViewingEvidenceReq(null)}
+        >
+          <div
+            className="modal-content"
+            style={{ maxWidth: '640px', borderRadius: '12px', padding: 0, overflow: 'hidden' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              className="modal-header"
+              style={{ padding: '14px 18px', backgroundColor: '#F8FAFC', borderBottom: '1px solid #E2E8F0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Paperclip size={18} color="#0056B3" />
+                <div>
+                  <h3 style={{ fontSize: '15px', fontWeight: 700, margin: 0, color: '#1E293B' }}>
+                    Ảnh Minh Chứng Nghỉ Phép
+                  </h3>
+                  <div style={{ fontSize: '12px', color: '#64748B' }}>
+                    {viewingEvidenceReq.fullName || viewingEvidenceReq.employeeCode} • Ngày: {new Date(viewingEvidenceReq.date).toLocaleDateString('vi-VN')} ({viewingEvidenceReq.code})
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingEvidenceReq(null)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ padding: '16px', maxHeight: '68vh', overflowY: 'auto' }}>
+              {loadingEvidence ? (
+                <div style={{ textAlign: 'center', padding: '30px', color: '#64748B' }}>
+                  <RefreshCw size={20} className="animate-spin" style={{ margin: '0 auto 8px auto', display: 'block', color: '#0056B3' }} />
+                  Đang tải hình ảnh minh chứng...
+                </div>
+              ) : evidenceAttachments.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '30px', color: '#94A3B8' }}>
+                  Không tìm thấy hình ảnh minh chứng nào cho đơn này.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  {evidenceAttachments.map((att, idx) => (
+                    <div
+                      key={att.id}
+                      style={{ border: '1px solid #E2E8F0', borderRadius: '8px', overflow: 'hidden', backgroundColor: '#F8FAFC' }}
+                    >
+                      <div style={{ padding: '8px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#F1F5F9', borderBottom: '1px solid #E2E8F0', fontSize: '12px' }}>
+                        <span style={{ fontWeight: 600, color: '#334155' }}>
+                          Ảnh #{idx + 1}: {att.name} ({Math.round(att.size / 1024)} KB)
+                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <button
+                            type="button"
+                            onClick={() => setLightboxImage({ url: att.url, name: att.name })}
+                            style={{ backgroundColor: '#EFF6FF', color: '#0056B3', border: '1px solid #BFDBFE', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                          >
+                            <Eye size={12} /> Phóng to
+                          </button>
+                          <a
+                            href={att.url}
+                            download={att.name}
+                            style={{ color: '#475569', fontSize: '11px', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                          >
+                            <Download size={12} /> Tải về
+                          </a>
+                        </div>
+                      </div>
+                      <div
+                        style={{ padding: '12px', textAlign: 'center', backgroundColor: '#FFFFFF', cursor: 'zoom-in' }}
+                        onClick={() => setLightboxImage({ url: att.url, name: att.name })}
+                      >
+                        <img
+                          src={att.url}
+                          alt={att.name}
+                          style={{ maxWidth: '100%', maxHeight: '320px', objectFit: 'contain', borderRadius: '6px' }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="modal-footer" style={{ padding: '12px 18px', backgroundColor: '#F8FAFC', borderTop: '1px solid #E2E8F0' }}>
+              <button className="btn btn-secondary" onClick={() => setViewingEvidenceReq(null)}>
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LIGHTBOX PHÓNG TO ẢNH TOÀN MÀN HÌNH */}
+      {lightboxImage && (
+        <div
+          className="modal-backdrop"
+          style={{ zIndex: 1200, backgroundColor: 'rgba(0, 0, 0, 0.85)' }}
+          onClick={() => setLightboxImage(null)}
+        >
+          <div style={{ position: 'relative', maxWidth: '90vw', maxHeight: '90vh', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+            <img
+              src={lightboxImage.url}
+              alt={lightboxImage.name}
+              style={{ maxWidth: '90vw', maxHeight: '82vh', objectFit: 'contain', borderRadius: '8px' }}
+            />
+            <div style={{ marginTop: '10px', color: '#FFFFFF', fontSize: '13px' }}>
+              {lightboxImage.name} • <button type="button" onClick={() => setLightboxImage(null)} style={{ background: 'none', border: 'none', color: '#93C5FD', cursor: 'pointer', fontWeight: 700, marginLeft: '8px' }}>Đóng (ESC)</button>
+            </div>
           </div>
         </div>
       )}

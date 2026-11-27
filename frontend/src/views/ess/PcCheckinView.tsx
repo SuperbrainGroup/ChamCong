@@ -659,66 +659,68 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
         </div>
       )}
 
-      {/* THANH ĐIỀU HƯỚNG CÁC TÍNH NĂNG CÁ NHÂN */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          backgroundColor: '#FFFFFF',
-          padding: '6px 8px',
-          borderRadius: '12px',
-          border: '1px solid var(--neutral-200)',
-          boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
-          overflowX: 'auto',
-          scrollbarWidth: 'none'
-        }}
-      >
-        {[
-          { id: 'checkin' as const, viewId: 'ess-portal', label: 'Điểm Danh & Chấm Công', icon: Monitor },
-          ...(isEligibleForSchedule ? [{ id: 'schedule' as const, viewId: 'ess-schedules', label: 'Đăng Ký Chỗ Làm & Lịch', icon: Calendar }] : []),
-          { id: 'history' as const, viewId: 'ess-history', label: 'Lịch Sử & Bảng Công', icon: Clock },
-          { id: 'requests' as const, viewId: 'ess-requests', label: 'Đơn Nghỉ Phép & Giải Trình', icon: FileText },
-          { id: 'device' as const, viewId: 'ess-devices', label: 'Thiết Bị & Địa Chỉ MAC', icon: ShieldCheck },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => {
-                setActiveTab(tab.id);
-                if (onNavigate) onNavigate(tab.viewId);
-              }}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '8px 14px',
-                borderRadius: '8px',
-                border: 'none',
-                backgroundColor: isActive ? '#0056B3' : 'transparent',
-                color: isActive ? '#FFFFFF' : 'var(--neutral-700)',
-                fontWeight: isActive ? 700 : 600,
-                fontSize: '13px',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                transition: 'all 0.15s ease'
-              }}
-              onMouseEnter={(e) => {
-                if (!isActive) e.currentTarget.style.backgroundColor = '#F1F5F9';
-              }}
-              onMouseLeave={(e) => {
-                if (!isActive) e.currentTarget.style.backgroundColor = 'transparent';
-              }}
-            >
-              <Icon size={16} color={isActive ? '#FFFFFF' : 'var(--neutral-500)'} />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
+      {/* THANH ĐIỀU HƯỚNG CÁC TÍNH NĂNG CÁ NHÂN (chỉ hiển thị cho Nhân viên; Quản trị & HR đã có thanh điều hướng Sidebar) */}
+      {user?.role === 'Employee' && (
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '8px',
+            backgroundColor: '#FFFFFF',
+            padding: '6px 8px',
+            borderRadius: '12px',
+            border: '1px solid var(--neutral-200)',
+            boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
+            overflowX: 'auto',
+            scrollbarWidth: 'none'
+          }}
+        >
+          {[
+            { id: 'checkin' as const, viewId: 'ess-portal', label: 'Điểm Danh & Chấm Công', icon: Monitor },
+            ...(isEligibleForSchedule ? [{ id: 'schedule' as const, viewId: 'ess-schedules', label: 'Đăng Ký Chỗ Làm & Lịch', icon: Calendar }] : []),
+            { id: 'history' as const, viewId: 'ess-history', label: 'Lịch Sử & Bảng Công', icon: Clock },
+            { id: 'requests' as const, viewId: 'ess-requests', label: 'Đơn Nghỉ Phép & Giải Trình', icon: FileText },
+            { id: 'device' as const, viewId: 'ess-devices', label: 'Thiết Bị & Địa Chỉ MAC', icon: ShieldCheck },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setActiveTab(tab.id);
+                  if (onNavigate) onNavigate(tab.viewId);
+                }}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  padding: '8px 14px',
+                  borderRadius: '8px',
+                  border: 'none',
+                  backgroundColor: isActive ? '#0056B3' : 'transparent',
+                  color: isActive ? '#FFFFFF' : 'var(--neutral-700)',
+                  fontWeight: isActive ? 700 : 600,
+                  fontSize: '13px',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  transition: 'all 0.15s ease'
+                }}
+                onMouseEnter={(e) => {
+                  if (!isActive) e.currentTarget.style.backgroundColor = '#F1F5F9';
+                }}
+                onMouseLeave={(e) => {
+                  if (!isActive) e.currentTarget.style.backgroundColor = 'transparent';
+                }}
+              >
+                <Icon size={16} color={isActive ? '#FFFFFF' : 'var(--neutral-500)'} />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* TAB MỚI: ĐĂNG KÝ CHỖ LÀM & LỊCH LÀM VIỆC DẠNG CALENDAR GRID (CHỈ PARTTIME & REMOTE) */}
       {isEligibleForSchedule && activeTab === 'schedule' && (
@@ -2589,85 +2591,119 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
                     <div
                       key={att.attachmentId}
                       style={{
-                        padding: '10px 14px',
-                        backgroundColor: '#F8FAFC',
                         border: '1px solid #E2E8F0',
                         borderRadius: '10px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '12px'
+                        overflow: 'hidden',
+                        backgroundColor: '#F8FAFC'
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
-                        <Paperclip size={16} color="#0056B3" />
-                        <div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <span style={{ fontWeight: 700, fontSize: '13px', color: '#0F172A', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '280px' }}>
-                              {att.originalFileName}
-                            </span>
-                            {isWebp && (
-                              <span style={{
-                                backgroundColor: '#ecfdf5',
-                                color: '#047857',
-                                border: '1px solid #a7f3d0',
-                                padding: '1px 5px',
-                                borderRadius: '4px',
-                                fontSize: '10px',
-                                fontWeight: 700
-                              }}>
-                                WebP
+                      <div
+                        style={{
+                          padding: '10px 14px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          backgroundColor: '#F1F5F9',
+                          borderBottom: isImage ? '1px solid #E2E8F0' : 'none',
+                          gap: '12px'
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', overflow: 'hidden' }}>
+                          <Paperclip size={16} color="#0056B3" />
+                          <div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                              <span style={{ fontWeight: 700, fontSize: '13px', color: '#0F172A', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '280px' }}>
+                                {att.originalFileName}
                               </span>
-                            )}
-                          </div>
-                          <div style={{ fontSize: '11px', color: '#64748B' }}>
-                            {Math.round(att.fileSizeBytes / 1024)} KB
+                              {isWebp && (
+                                <span style={{
+                                  backgroundColor: '#ecfdf5',
+                                  color: '#047857',
+                                  border: '1px solid #a7f3d0',
+                                  padding: '1px 5px',
+                                  borderRadius: '4px',
+                                  fontSize: '10px',
+                                  fontWeight: 700
+                                }}>
+                                  WebP
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ fontSize: '11px', color: '#64748B' }}>
+                              {Math.round(att.fileSizeBytes / 1024)} KB
+                            </div>
                           </div>
                         </div>
-                      </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        {isImage && (
-                          <button
-                            type="button"
-                            onClick={() => setPreviewAttachmentId(att.attachmentId)}
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                          {isImage && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewAttachmentId(att.attachmentId)}
+                              style={{
+                                backgroundColor: '#EFF6FF',
+                                border: '1px solid #BFDBFE',
+                                color: '#1D4ED8',
+                                padding: '5px 10px',
+                                borderRadius: '6px',
+                                fontSize: '12px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '4px'
+                              }}
+                            >
+                              <Eye size={13} />
+                              <span>Phóng to</span>
+                            </button>
+                          )}
+                          <a
+                            href={downloadUrl}
+                            download={att.originalFileName}
+                            target="_blank"
+                            rel="noreferrer"
                             style={{
-                              backgroundColor: '#EFF6FF',
-                              border: '1px solid #BFDBFE',
-                              color: '#1D4ED8',
+                              backgroundColor: '#F1F5F9',
+                              border: '1px solid #CBD5E1',
+                              color: '#334155',
                               padding: '5px 10px',
                               borderRadius: '6px',
                               fontSize: '12px',
-                              fontWeight: 700,
-                              cursor: 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px'
+                              fontWeight: 600,
+                              textDecoration: 'none'
                             }}
                           >
-                            <Eye size={13} />
-                            <span>Xem</span>
-                          </button>
-                        )}
-                        <a
-                          href={downloadUrl}
-                          download={att.originalFileName}
-                          target="_blank"
-                          rel="noreferrer"
-                          style={{
-                            backgroundColor: '#F1F5F9',
-                            border: '1px solid #CBD5E1',
-                            color: '#334155',
-                            padding: '5px 10px',
-                            borderRadius: '6px',
-                            fontSize: '12px',
-                            fontWeight: 600,
-                            textDecoration: 'none'
-                          }}
-                        >
-                          Tải về
-                        </a>
+                            Tải về
+                          </a>
+                        </div>
                       </div>
+
+                      {/* Hiển thị trực tiếp ảnh minh chứng preview */}
+                      {isImage && (
+                        <div
+                          style={{
+                            padding: '12px',
+                            textAlign: 'center',
+                            backgroundColor: '#FFFFFF',
+                            cursor: 'zoom-in'
+                          }}
+                          onClick={() => setPreviewAttachmentId(att.attachmentId)}
+                          title="Nhấp để phóng to ảnh toàn màn hình"
+                        >
+                          <img
+                            src={requestsApi.getAttachmentUrl(att.attachmentId)}
+                            alt={att.originalFileName}
+                            style={{
+                              maxWidth: '100%',
+                              maxHeight: '300px',
+                              objectFit: 'contain',
+                              borderRadius: '8px',
+                              boxShadow: '0 2px 6px rgba(0,0,0,0.06)'
+                            }}
+                          />
+                        </div>
+                      )}
                     </div>
                   );
                 })}

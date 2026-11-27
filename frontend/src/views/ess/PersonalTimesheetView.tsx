@@ -12,9 +12,13 @@ import {
   ShieldCheck,
   Coffee,
   Sun,
-  AlertCircle
+  AlertCircle,
+  Paperclip,
+  Eye,
+  Download,
+  X
 } from 'lucide-react';
-import { timesheetApi } from '../../api/client';
+import { api, requestsApi, timesheetApi } from '../../api/client';
 import type { PublishedTimesheetData, TimesheetDayItem, TimesheetPeriodItem } from '../../types';
 import { useToast } from '../../context/ToastContext';
 
@@ -40,6 +44,33 @@ export const PersonalTimesheetView: React.FC<PersonalTimesheetViewProps> = ({
   const [disputeDate, setDisputeDate] = useState<string>('');
   const [disputeContent, setDisputeContent] = useState('');
   const [submittingDispute, setSubmittingDispute] = useState(false);
+
+  // Modal xem ảnh minh chứng đơn phép đã duyệt
+  const [viewingLeaveEvidence, setViewingLeaveEvidence] = useState<{ requestId: number; dateDisplay: string } | null>(null);
+  const [evidenceAttachments, setEvidenceAttachments] = useState<{ id: number; name: string; url: string; size: number }[]>([]);
+  const [loadingEvidence, setLoadingEvidence] = useState(false);
+  const [lightboxImage, setLightboxImage] = useState<{ url: string; name: string } | null>(null);
+
+  const handleViewLeaveEvidence = async (requestId?: number | null, dateDisplay?: string) => {
+    if (!requestId || requestId <= 0) return;
+    setViewingLeaveEvidence({ requestId, dateDisplay: dateDisplay || '' });
+    setLoadingEvidence(true);
+    setEvidenceAttachments([]);
+    try {
+      const res = await api.get<{ attachments: { attachmentId: number; originalFileName: string; fileSizeBytes: number; mimeType: string }[] }>(`/requests/${requestId}`);
+      const atts = res.data.attachments || [];
+      setEvidenceAttachments(atts.map(a => ({
+        id: a.attachmentId,
+        name: a.originalFileName,
+        url: requestsApi.getAttachmentUrl(a.attachmentId),
+        size: a.fileSizeBytes
+      })));
+    } catch {
+      addToast('Không thể tải tệp minh chứng.', 'error');
+    } finally {
+      setLoadingEvidence(false);
+    }
+  };
 
   // Tải dữ liệu bảng chấm công theo kỳ
   const fetchTimesheet = async (periodId: number) => {
@@ -662,8 +693,33 @@ export const PersonalTimesheetView: React.FC<PersonalTimesheetViewProps> = ({
                       </span>
                     )}
                     {item.isLeave && (
-                      <span style={{ backgroundColor: '#FEF3C7', color: '#92400E', padding: '2px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 700 }}>
+                      <span style={{ backgroundColor: '#FEF3C7', color: '#92400E', padding: '2px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
                         🌿 {item.categoryLabel}
+                        {item.attachmentCount && item.attachmentCount > 0 ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleViewLeaveEvidence(item.requestId, item.dateDisplay);
+                            }}
+                            style={{
+                              marginLeft: '4px',
+                              backgroundColor: '#EFF6FF',
+                              color: '#1D4ED8',
+                              border: '1px solid #BFDBFE',
+                              padding: '1px 6px',
+                              borderRadius: '4px',
+                              fontSize: '10px',
+                              fontWeight: 700,
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '3px'
+                            }}
+                          >
+                            <Paperclip size={10} /> {item.attachmentCount} ảnh
+                          </button>
+                        ) : null}
                       </span>
                     )}
                     {item.code === 'KP' && (
@@ -778,7 +834,32 @@ export const PersonalTimesheetView: React.FC<PersonalTimesheetViewProps> = ({
                         ) : item.isManual ? (
                           <span style={{ color: '#6D28D9', fontWeight: 600 }}>✍️ {item.manualReason || 'HCNS hiệu chỉnh'}</span>
                         ) : item.isLeave ? (
-                          <span style={{ color: '#92400E', fontWeight: 600 }}>🌿 Nghỉ phép ({item.codeName})</span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <span style={{ color: '#92400E', fontWeight: 600 }}>🌿 Nghỉ phép ({item.codeName})</span>
+                            {item.attachmentCount && item.attachmentCount > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => handleViewLeaveEvidence(item.requestId, item.dateDisplay)}
+                                style={{
+                                  backgroundColor: '#EFF6FF',
+                                  color: '#1D4ED8',
+                                  border: '1px solid #BFDBFE',
+                                  padding: '2px 7px',
+                                  borderRadius: '5px',
+                                  fontSize: '11px',
+                                  fontWeight: 700,
+                                  cursor: 'pointer',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: '4px'
+                                }}
+                                title="Xem lại ảnh minh chứng của đơn nghỉ phép"
+                              >
+                                <Paperclip size={12} />
+                                <span>{item.attachmentCount} ảnh</span>
+                              </button>
+                            ) : null}
+                          </div>
                         ) : (
                           <span>Bình thường</span>
                         )}
@@ -886,6 +967,158 @@ export const PersonalTimesheetView: React.FC<PersonalTimesheetViewProps> = ({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: XEM MINH CHỨNG ẢNH ĐƠN PHÉP */}
+      {viewingLeaveEvidence && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.65)',
+            backdropFilter: 'blur(3px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 110,
+            padding: '16px'
+          }}
+          onClick={() => setViewingLeaveEvidence(null)}
+        >
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: '16px',
+              maxWidth: '620px',
+              width: '100%',
+              boxShadow: '0 25px 50px -12px rgba(0,0,0,0.25)',
+              overflow: 'hidden'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                padding: '14px 18px',
+                backgroundColor: '#F8FAFC',
+                borderBottom: '1px solid #E2E8F0',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <Paperclip size={18} color="#0056B3" />
+                <div>
+                  <h3 style={{ fontSize: '15px', fontWeight: 700, margin: 0, color: '#1E293B' }}>
+                    Ảnh Minh Chứng Nghỉ Phép
+                  </h3>
+                  <div style={{ fontSize: '12px', color: '#64748B' }}>
+                    Ngày: {viewingLeaveEvidence.dateDisplay}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewingLeaveEvidence(null)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748B' }}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div style={{ padding: '16px', maxHeight: '68vh', overflowY: 'auto' }}>
+              {loadingEvidence ? (
+                <div style={{ textAlign: 'center', padding: '30px', color: '#64748B' }}>
+                  <RefreshCw size={20} className="animate-spin" style={{ margin: '0 auto 8px auto', display: 'block', color: '#0056B3' }} />
+                  Đang tải hình ảnh minh chứng...
+                </div>
+              ) : evidenceAttachments.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '30px', color: '#94A3B8' }}>
+                  Không tìm thấy hình ảnh minh chứng nào cho đơn này.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  {evidenceAttachments.map((att, idx) => (
+                    <div
+                      key={att.id}
+                      style={{ border: '1px solid #E2E8F0', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#F8FAFC' }}
+                    >
+                      <div style={{ padding: '8px 12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', backgroundColor: '#F1F5F9', borderBottom: '1px solid #E2E8F0', fontSize: '12px' }}>
+                        <span style={{ fontWeight: 600, color: '#334155' }}>
+                          Ảnh #{idx + 1}: {att.name} ({Math.round(att.size / 1024)} KB)
+                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <button
+                            type="button"
+                            onClick={() => setLightboxImage({ url: att.url, name: att.name })}
+                            style={{ backgroundColor: '#EFF6FF', color: '#0056B3', border: '1px solid #BFDBFE', padding: '3px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                          >
+                            <Eye size={12} /> Phóng to
+                          </button>
+                          <a
+                            href={att.url}
+                            download={att.name}
+                            style={{ color: '#475569', fontSize: '11px', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                          >
+                            <Download size={12} /> Tải về
+                          </a>
+                        </div>
+                      </div>
+                      <div
+                        style={{ padding: '12px', textAlign: 'center', backgroundColor: '#FFFFFF', cursor: 'zoom-in' }}
+                        onClick={() => setLightboxImage({ url: att.url, name: att.name })}
+                      >
+                        <img
+                          src={att.url}
+                          alt={att.name}
+                          style={{ maxWidth: '100%', maxHeight: '320px', objectFit: 'contain', borderRadius: '6px' }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div style={{ padding: '12px 18px', backgroundColor: '#F8FAFC', borderTop: '1px solid #E2E8F0', display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={() => setViewingLeaveEvidence(null)}
+                style={{ backgroundColor: '#F1F5F9', border: '1px solid #CBD5E1', borderRadius: '8px', padding: '8px 16px', fontSize: '13px', fontWeight: 600, color: '#475569', cursor: 'pointer' }}
+              >
+                Đóng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LIGHTBOX PHÓNG TO ẢNH TOÀN MÀN HÌNH */}
+      {lightboxImage && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.85)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 120,
+            padding: '16px'
+          }}
+          onClick={() => setLightboxImage(null)}
+        >
+          <div style={{ position: 'relative', maxWidth: '90vw', maxHeight: '90vh', textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+            <img
+              src={lightboxImage.url}
+              alt={lightboxImage.name}
+              style={{ maxWidth: '90vw', maxHeight: '82vh', objectFit: 'contain', borderRadius: '8px' }}
+            />
+            <div style={{ marginTop: '10px', color: '#FFFFFF', fontSize: '13px' }}>
+              {lightboxImage.name} • <button type="button" onClick={() => setLightboxImage(null)} style={{ background: 'none', border: 'none', color: '#93C5FD', cursor: 'pointer', fontWeight: 700, marginLeft: '8px' }}>Đóng (ESC)</button>
+            </div>
           </div>
         </div>
       )}
