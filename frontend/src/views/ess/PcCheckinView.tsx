@@ -19,6 +19,7 @@ import type {
 } from '../../types';
 import { convertMultipleImagesToWebP } from '../../utils/imageToWebp';
 import { DateInput } from '../../components/DateInput';
+import { EvidenceUpload } from '../../components/EvidenceUpload';
 import { PersonalTimesheetView } from './PersonalTimesheetView';
 import { EmployeeScheduleView } from './EmployeeScheduleView';
 import {
@@ -69,14 +70,22 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
   const { addToast } = useToast();
   const { settings } = usePlatform();
 
-  const [activeTab, setActiveTab] = useState<'checkin' | 'schedule' | 'history' | 'requests' | 'device'>(initialTab);
+  const isEligibleForSchedule = user?.employeeType === 'PARTTIME' || user?.employeeType === 'REMOTE';
+  const effectiveInitialTab = (!isEligibleForSchedule && initialTab === 'schedule') ? 'checkin' : initialTab;
+
+  const [activeTab, setActiveTab] = useState<'checkin' | 'schedule' | 'history' | 'requests' | 'device'>(effectiveInitialTab);
   const [loading, setLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   // Sync activeTab khi Navbar trên thay đổi initialTab (điều hướng từ ngoài)
   useEffect(() => {
-    setActiveTab(initialTab);
-  }, [initialTab]);
+    if (!isEligibleForSchedule && initialTab === 'schedule') {
+      setActiveTab('checkin');
+      if (onNavigate) onNavigate('ess-portal');
+    } else {
+      setActiveTab(initialTab);
+    }
+  }, [initialTab, isEligibleForSchedule]);
 
   // Trạng thái Chấm công
   const [punchState, setPunchState] = useState<PunchState | null>(null);
@@ -650,8 +659,69 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
         </div>
       )}
 
-      {/* TAB MỚI: ĐĂNG KÝ CHỖ LÀM & LỊCH LÀM VIỆC DẠNG CALENDAR GRID */}
-      {activeTab === 'schedule' && (
+      {/* THANH ĐIỀU HƯỚNG CÁC TÍNH NĂNG CÁ NHÂN */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          backgroundColor: '#FFFFFF',
+          padding: '6px 8px',
+          borderRadius: '12px',
+          border: '1px solid var(--neutral-200)',
+          boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
+          overflowX: 'auto',
+          scrollbarWidth: 'none'
+        }}
+      >
+        {[
+          { id: 'checkin' as const, viewId: 'ess-portal', label: 'Điểm Danh & Chấm Công', icon: Monitor },
+          ...(isEligibleForSchedule ? [{ id: 'schedule' as const, viewId: 'ess-schedules', label: 'Đăng Ký Chỗ Làm & Lịch', icon: Calendar }] : []),
+          { id: 'history' as const, viewId: 'ess-history', label: 'Lịch Sử & Bảng Công', icon: Clock },
+          { id: 'requests' as const, viewId: 'ess-requests', label: 'Đơn Nghỉ Phép & Giải Trình', icon: FileText },
+          { id: 'device' as const, viewId: 'ess-devices', label: 'Thiết Bị & Địa Chỉ MAC', icon: ShieldCheck },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setActiveTab(tab.id);
+                if (onNavigate) onNavigate(tab.viewId);
+              }}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '8px 14px',
+                borderRadius: '8px',
+                border: 'none',
+                backgroundColor: isActive ? '#0056B3' : 'transparent',
+                color: isActive ? '#FFFFFF' : 'var(--neutral-700)',
+                fontWeight: isActive ? 700 : 600,
+                fontSize: '13px',
+                cursor: 'pointer',
+                whiteSpace: 'nowrap',
+                transition: 'all 0.15s ease'
+              }}
+              onMouseEnter={(e) => {
+                if (!isActive) e.currentTarget.style.backgroundColor = '#F1F5F9';
+              }}
+              onMouseLeave={(e) => {
+                if (!isActive) e.currentTarget.style.backgroundColor = 'transparent';
+              }}
+            >
+              <Icon size={16} color={isActive ? '#FFFFFF' : 'var(--neutral-500)'} />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB MỚI: ĐĂNG KÝ CHỖ LÀM & LỊCH LÀM VIỆC DẠNG CALENDAR GRID (CHỈ PARTTIME & REMOTE) */}
+      {isEligibleForSchedule && activeTab === 'schedule' && (
         <EmployeeScheduleView />
       )}
 
@@ -1988,21 +2058,14 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
               </div>
 
               <div style={{ marginBottom: '14px' }}>
-                <label style={{ fontSize: '12px', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '6px' }}>
-                  Ảnh minh chứng (tùy chọn / tự động chuyển sang WebP)
-                </label>
-                <input
-                  type="file"
-                  multiple
-                  accept="image/*"
-                  onChange={(e) => setLeaveFiles(Array.from(e.target.files || []))}
-                  style={{ width: '100%', fontSize: '12px' }}
+                <EvidenceUpload
+                  files={leaveFiles}
+                  onChange={setLeaveFiles}
+                  maxFiles={5}
+                  label="Ảnh minh chứng (tùy chọn)"
+                  subLabel="Chụp hoặc tải ảnh giấy phép, đơn viết tay, phiếu khám... (tự động tối ưu WebP)"
+                  disabled={submittingLeave}
                 />
-                {leaveFiles.length > 0 && (
-                  <div style={{ fontSize: '12px', color: '#0284c7', marginTop: '4px', fontWeight: 600 }}>
-                    ✓ Đã chọn {leaveFiles.length} ảnh (sẽ tối ưu sang WebP khi lưu)
-                  </div>
-                )}
               </div>
 
               <div style={{ marginBottom: '16px' }}>
@@ -2136,21 +2199,14 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
               </div>
 
               <div style={{ marginBottom: '14px' }}>
-                <label style={{ fontSize: '12px', fontWeight: 700, color: '#334155', display: 'block', marginBottom: '6px' }}>
-                  Ảnh minh chứng (tùy chọn / tự động chuyển sang WebP)
-                </label>
-                <input
-                  type="file"
-                  multiple
-                  accept="image/*"
-                  onChange={(e) => setRegulFiles(Array.from(e.target.files || []))}
-                  style={{ width: '100%', fontSize: '12px' }}
+                <EvidenceUpload
+                  files={regulFiles}
+                  onChange={setRegulFiles}
+                  maxFiles={5}
+                  label="Ảnh minh chứng (tùy chọn)"
+                  subLabel="Chụp hoặc tải ảnh xác nhận, email, tin nhắn... (tự động tối ưu WebP)"
+                  disabled={submittingRegul}
                 />
-                {regulFiles.length > 0 && (
-                  <div style={{ fontSize: '12px', color: '#0284c7', marginTop: '4px', fontWeight: 600 }}>
-                    ✓ Đã chọn {regulFiles.length} ảnh (sẽ tối ưu sang WebP khi lưu)
-                  </div>
-                )}
               </div>
 
               <div style={{ marginBottom: '16px' }}>
@@ -2420,21 +2476,16 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
                   </div>
                 )}
 
-                <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569', display: 'block', marginBottom: '4px' }}>
-                  Tải thêm ảnh minh chứng mới:
-                </label>
-                <input
-                  type="file"
-                  multiple
-                  accept="image/*"
-                  onChange={(e) => setEditNewFiles(Array.from(e.target.files || []))}
-                  style={{ width: '100%', fontSize: '12px' }}
-                />
-                {editNewFiles.length > 0 && (
-                  <div style={{ fontSize: '12px', color: '#0284C7', marginTop: '4px', fontWeight: 600 }}>
-                    ✓ Sẽ tải thêm {editNewFiles.length} ảnh mới (tự động nén WebP)
-                  </div>
-                )}
+                <div style={{ marginTop: '8px' }}>
+                  <EvidenceUpload
+                    files={editNewFiles}
+                    onChange={setEditNewFiles}
+                    maxFiles={5}
+                    label="Tải thêm ảnh minh chứng mới"
+                    subLabel="Kéo thả hoặc bấm để thêm ảnh (tự động tối ưu WebP)"
+                    disabled={submittingEdit}
+                  />
+                </div>
               </div>
 
               <div style={{ marginBottom: '16px' }}>

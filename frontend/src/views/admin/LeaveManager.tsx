@@ -27,6 +27,8 @@ import {
 } from 'lucide-react';
 import { DateInput } from '../../components/DateInput';
 import { PageHeader } from '../../components/PageHeader';
+import { EvidenceUpload } from '../../components/EvidenceUpload';
+import { convertMultipleImagesToWebP } from '../../utils/imageToWebp';
 
 interface LeaveManagerProps {
   onBack?: () => void;
@@ -98,6 +100,7 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
   const [reqDate, setReqDate] = useState<string>(today.toISOString().substring(0, 10));
   const [reqCode, setReqCode] = useState<string>('P');
   const [reqReason, setReqReason] = useState<string>('');
+  const [reqFiles, setReqFiles] = useState<File[]>([]);
   const [savingReq, setSavingReq] = useState(false);
 
   // Import Excel modal
@@ -316,18 +319,32 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
     setSavingReq(true);
     setMessage(null);
     try {
-      await api.post(`/companies/${selectedCompany.id}/leave/requests`, {
-        employeeId: Number(reqEmpId),
-        date: reqDate,
-        code: reqCode,
-        reason: reqReason.trim() || null
-      });
+      const converted = await convertMultipleImagesToWebP(reqFiles, 0.82);
+      const webpFiles = converted.map(c => c.file);
+
+      const formData = new FormData();
+      formData.append('employeeId', String(reqEmpId));
+      formData.append('date', reqDate);
+      formData.append('code', reqCode);
+      if (reqReason.trim()) {
+        formData.append('reason', reqReason.trim());
+      }
+      webpFiles.forEach(f => formData.append('files', f));
+
+      await api.post(`/companies/${selectedCompany.id}/leave/requests`, formData);
       setMessage({ text: 'Đã lưu đơn nghỉ phép thành công!', type: 'success' });
+      toast.success('Đã lưu đơn nghỉ phép thành công!');
       setShowAddReqModal(false);
       setReqReason('');
+      setReqFiles([]);
       fetchRequests();
+      if (activeTab === 'approvals') {
+        fetchApprovals();
+      }
     } catch (err: any) {
-      setMessage({ text: err.response?.data?.message || 'Lỗi khi lưu đơn.', type: 'error' });
+      const errMsg = err.response?.data?.message || 'Lỗi khi lưu đơn.';
+      setMessage({ text: errMsg, type: 'error' });
+      toast.error(errMsg);
     } finally {
       setSavingReq(false);
     }
@@ -1463,7 +1480,10 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
               <h2 className="card-title" style={{ margin: 0 }}>Thêm Đơn Nghỉ Phép</h2>
               <button
                 type="button"
-                onClick={() => setShowAddReqModal(false)}
+                onClick={() => {
+                  setShowAddReqModal(false);
+                  setReqFiles([]);
+                }}
                 className="btn btn-sm btn-secondary"
                 style={{ padding: '4px' }}
               >
@@ -1531,12 +1551,26 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                     className="form-control"
                   />
                 </div>
+
+                <div className="form-group">
+                  <EvidenceUpload
+                    files={reqFiles}
+                    onChange={setReqFiles}
+                    maxFiles={5}
+                    label="Ảnh minh chứng (tùy chọn)"
+                    subLabel="Kéo thả hoặc tải lên giấy khám bệnh, đơn viết tay... (tự động tối ưu WebP)"
+                    disabled={savingReq}
+                  />
+                </div>
               </div>
 
               <div className="modal-footer">
                 <button
                   type="button"
-                  onClick={() => setShowAddReqModal(false)}
+                  onClick={() => {
+                    setShowAddReqModal(false);
+                    setReqFiles([]);
+                  }}
                   className="btn btn-secondary"
                 >
                   Hủy

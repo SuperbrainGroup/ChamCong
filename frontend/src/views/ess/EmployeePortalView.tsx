@@ -29,6 +29,7 @@ import {
 } from '../../utils/pushNotification';
 import { convertMultipleImagesToWebP } from '../../utils/imageToWebp';
 import { DateInput } from '../../components/DateInput';
+import { EvidenceUpload } from '../../components/EvidenceUpload';
 import { PersonalTimesheetView } from './PersonalTimesheetView';
 import { EmployeeScheduleView } from './EmployeeScheduleView';
 import {
@@ -3358,21 +3359,14 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
               </div>
 
               <div style={{ marginBottom: 16 }}>
-                <label style={{ fontSize: 13, fontWeight: 700, color: '#334155', display: 'block', marginBottom: 4 }}>
-                  Ảnh minh chứng (tùy chọn / tự động đổi sang định dạng WebP)
-                </label>
-                <input
-                  type="file"
-                  multiple
-                  accept="image/*"
-                  onChange={e => setLeaveFiles(Array.from(e.target.files || []))}
-                  style={{ width: '100%', fontSize: 12 }}
+                <EvidenceUpload
+                  files={leaveFiles}
+                  onChange={setLeaveFiles}
+                  maxFiles={5}
+                  label="Ảnh minh chứng (tùy chọn)"
+                  subLabel="Chụp hoặc tải ảnh giấy phép, đơn viết tay, phiếu khám... (tự động tối ưu WebP)"
+                  disabled={submittingLeave}
                 />
-                {leaveFiles.length > 0 && (
-                  <div style={{ fontSize: 12, color: '#0284c7', marginTop: 4, fontWeight: 600 }}>
-                    ✓ Đã chọn {leaveFiles.length} ảnh (sẽ tối ưu sang WebP khi lưu)
-                  </div>
-                )}
               </div>
 
               <button
@@ -3469,21 +3463,14 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
               </div>
 
               <div style={{ marginBottom: 16 }}>
-                <label style={{ fontSize: 13, fontWeight: 700, color: '#334155', display: 'block', marginBottom: 4 }}>
-                  Minh chứng (hình ảnh xác nhận / tự động đổi WebP)
-                </label>
-                <input
-                  type="file"
-                  multiple
-                  accept="image/*"
-                  onChange={e => setRegulFiles(Array.from(e.target.files || []))}
-                  style={{ width: '100%', fontSize: 12 }}
+                <EvidenceUpload
+                  files={regulFiles}
+                  onChange={setRegulFiles}
+                  maxFiles={5}
+                  label="Minh chứng (tùy chọn)"
+                  subLabel="Chụp hoặc tải hình ảnh xác nhận (tự động tối ưu WebP)"
+                  disabled={submittingRegul}
                 />
-                {regulFiles.length > 0 && (
-                  <div style={{ fontSize: 12, color: '#0284c7', marginTop: 4, fontWeight: 600 }}>
-                    ✓ Đã chọn {regulFiles.length} ảnh (sẽ tối ưu sang WebP khi lưu)
-                  </div>
-                )}
               </div>
 
               <button

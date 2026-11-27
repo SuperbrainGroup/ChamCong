@@ -639,11 +639,14 @@ public class PeriodsController : ControllerBase
 
         if (result == null) return NotFound(new { message = "Không tìm thấy ngày công của nhân viên." });
 
-        var codeToUse = dto.Code?.Trim();
-        if (codeToUse == "1/2P") codeToUse = "P/2";
+        var codeToUse = LeaveService.NormalizeLeaveCode(dto.Code);
+
+        var companyCodes = await _db.AttendanceCodes
+            .Where(c => c.CompanyId == period.CompanyId)
+            .ToListAsync(ct);
 
         var codeDef = !string.IsNullOrEmpty(codeToUse)
-            ? await _db.AttendanceCodes.FirstOrDefaultAsync(c => c.CompanyId == period.CompanyId && c.Code == codeToUse, ct)
+            ? companyCodes.FirstOrDefault(c => string.Equals(c.Code, codeToUse, StringComparison.OrdinalIgnoreCase))
             : null;
 
         if (!string.IsNullOrEmpty(codeToUse) && codeDef == null)
@@ -651,8 +654,13 @@ public class PeriodsController : ControllerBase
             return BadRequest(new { message = $"Mã ký hiệu '{codeToUse}' không có trong Bảng quy chuẩn." });
         }
 
+        if (codeDef != null)
+        {
+            codeToUse = codeDef.Code;
+        }
+
         var oldCode = result.Code;
-        result.Code = codeToUse;
+        result.Code = string.IsNullOrEmpty(codeToUse) ? null : codeToUse;
         result.PaidValue = codeDef != null ? (codeDef.WorkValue + codeDef.HolidayValue + codeDef.AnnualLeaveValue + codeDef.PaidLeaveValue) : 0;
         result.IsManual = true;
         result.ManualReason = reason;
@@ -660,11 +668,66 @@ public class PeriodsController : ControllerBase
         result.ManualAt = DateTime.Now;
         result.Warnings = null; // Đã xử lý giải trình xong, xóa cảnh báo tồn đọng
 
+        // Cập nhật lại số phút đi trễ / về sớm theo buổi hoặc xóa nếu là ngày nghỉ
+        var empEntity = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.Id == dto.EmployeeId, ct);
+        if (empEntity != null)
+        {
+            var codeDefMap = companyCodes
+                .GroupBy(c => c.Code, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g =>
+                {
+                    var c = g.First();
+                    return new CodeDef
+                    {
+                        Code = c.Code,
+                        Name = c.Name,
+                        WorkValue = c.WorkValue,
+                        HolidayValue = c.HolidayValue,
+                        AnnualLeaveValue = c.AnnualLeaveValue,
+                        PaidLeaveValue = c.PaidLeaveValue,
+                        FundType = (FundType)c.FundType,
+                        FundDeduct = c.FundDeduct,
+                        IsHalfLeave = c.IsHalfLeave,
+                        Color = c.Color,
+                        SortOrder = c.SortOrder,
+                        IsSystem = c.IsSystem
+                    };
+                }, StringComparer.OrdinalIgnoreCase);
+
+            var engParamsMap = await LeaveService.ResolveEmployeeEngineParamsMapAsync(
+                _db, period.CompanyId, new[] { empEntity }, period.ToDate, ct);
+            var calEnt = await _db.CalendarDays.AsNoTracking()
+                .FirstOrDefaultAsync(c => c.CompanyId == period.CompanyId && c.Date == result.Date.Date, ct);
+            var calMap = calEnt != null
+                ? new Dictionary<DateTime, CalendarDayEntity> { [result.Date.Date] = calEnt }
+                : new Dictionary<DateTime, CalendarDayEntity>();
+
+            codeDefMap.TryGetValue(result.Code ?? "", out var engCodeDef);
+            var (adjLate, adjEarly) = LeaveService.ComputeSessionAdjustedLateEarly(
+                result,
+                result.Code,
+                engCodeDef,
+                empEntity,
+                engParamsMap[empEntity.Id],
+                LeaveService.ToEngineCalendarDay(result.Date, calMap),
+                codeDefMap,
+                preserveZeroGraceOnLate: false);
+
+            result.LateMinutes = (short)adjLate;
+            result.EarlyMinutes = (short)adjEarly;
+        }
+
         _audit.Log("DayResult", result.Id, "ManualOverride",
             new { periodId = id, employeeId = dto.EmployeeId, date = dto.Date, oldCode, newCode = codeToUse, reason },
             companyId: period.CompanyId, periodId: id);
 
         await _db.SaveChangesAsync(ct);
+
+        // Đồng bộ lại khấu trừ sổ cái phép (LeaveLedger) của nhân viên trong kỳ này ngay sau khi duyệt/sửa tay
+        if (_leaveService != null)
+        {
+            await _leaveService.SyncPeriodLeaveDeductionsAsync(id, dto.EmployeeId, ct);
+        }
 
         return Ok(new { message = "Đã cập nhật kết quả công.", result });
     }
@@ -867,6 +930,9 @@ public class PeriodsController : ControllerBase
         period.Status = PeriodStatus.Closed;
         period.ClosedBy = _access.Username;
         period.ClosedAt = DateTime.Now;
+
+        // Đồng bộ lại các dòng khấu trừ phép từ kết quả chấm công (bao gồm đơn duyệt & duyệt tay) trước khi cộng tích lũy
+        await _leaveService.SyncPeriodLeaveDeductionsAsync(period.Id, null, ct);
 
         // Tự động tính lại số ngày phép năm cho từng nhân viên: +1 ngày nếu làm việc >= 50% ngày công chuẩn của tháng
         var accruedCount = await _leaveService.RecalculateAndAccrueLeaveForPeriodAsync(period.Id, ct);
@@ -1133,19 +1199,27 @@ public class PeriodsController : ControllerBase
         var depts = await _db.Departments.AsNoTracking().Where(d => d.CompanyId == period.CompanyId).ToDictionaryAsync(d => d.Id, ct);
         var notes = await _db.PeriodNotes.AsNoTracking().Where(n => n.PeriodId == id).ToDictionaryAsync(n => n.EmployeeId, n => n.Note, ct);
 
-        var codes = await _db.AttendanceCodes
+        var codesList = await _db.AttendanceCodes
             .AsNoTracking()
             .Where(c => c.CompanyId == period.CompanyId)
-            .ToDictionaryAsync(c => c.Code, c => new CodeDef
+            .ToListAsync(ct);
+
+        var codes = codesList
+            .GroupBy(c => c.Code, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g =>
             {
-                Code = c.Code,
-                Name = c.Name,
-                WorkValue = c.WorkValue,
-                HolidayValue = c.HolidayValue,
-                AnnualLeaveValue = c.AnnualLeaveValue,
-                PaidLeaveValue = c.PaidLeaveValue,
-                Color = c.Color
-            }, ct);
+                var c = g.First();
+                return new CodeDef
+                {
+                    Code = c.Code,
+                    Name = c.Name,
+                    WorkValue = c.WorkValue,
+                    HolidayValue = c.HolidayValue,
+                    AnnualLeaveValue = c.AnnualLeaveValue,
+                    PaidLeaveValue = c.PaidLeaveValue,
+                    Color = c.Color
+                };
+            }, StringComparer.OrdinalIgnoreCase);
 
         // Tổng hợp số ngày nghỉ phép theo từng tháng trong năm cho Sheet Phép năm
         var empIds = employees.Select(e => e.Id).ToList();
@@ -1157,38 +1231,92 @@ public class PeriodsController : ControllerBase
             yearlyLeaveByMonth[eid] = mDict;
         }
 
-        // 1. Lấy kết quả từ DayResults của các kỳ khác trong cùng năm
-        var yearPeriodIds = await _db.Periods.AsNoTracking()
-            .Where(p => p.CompanyId == period.CompanyId && p.Year == period.Year && p.Id != id)
-            .Select(p => p.Id)
+        // Tải tất cả kỳ công trong năm của hội sở (để gán đúng tháng kỳ công cho các kỳ chạy 26..25)
+        var allYearPeriods = await _db.Periods.AsNoTracking()
+            .Where(p => p.CompanyId == period.CompanyId && p.Year == period.Year)
             .ToListAsync(ct);
 
-        if (yearPeriodIds.Count > 0)
-        {
-            var yearDayResults = await _db.DayResults.AsNoTracking()
-                .Where(r => yearPeriodIds.Contains(r.PeriodId) && empIds.Contains(r.EmployeeId) && !r.OutOfEmployment && !string.IsNullOrEmpty(r.Code))
-                .ToListAsync(ct);
+        var minRangeDate = allYearPeriods.Count > 0
+            ? allYearPeriods.Min(p => p.FromDate.Date)
+            : period.FromDate.Date;
+        var yearJan1 = new DateTime(period.Year, 1, 1);
+        if (yearJan1 < minRangeDate) minRangeDate = yearJan1;
 
-            foreach (var r in yearDayResults)
-            {
-                if (codes.TryGetValue(r.Code!, out var cd) && cd.AnnualLeaveValue > 0)
-                {
-                    if (yearlyLeaveByMonth.TryGetValue(r.EmployeeId, out var mDict))
-                    {
-                        mDict[r.Date.Month] += cd.AnnualLeaveValue;
-                    }
-                }
-            }
-        }
+        var maxRangeDate = allYearPeriods.Count > 0
+            ? allYearPeriods.Max(p => p.ToDate.Date)
+            : period.ToDate.Date;
+        if (period.ToDate.Date > maxRangeDate) maxRangeDate = period.ToDate.Date;
 
-        // 2. Điền kết quả của kỳ hiện tại từ dayResults
-        foreach (var r in dayResults)
+        // Tải đơn nghỉ phép được duyệt (LeaveRequests + EmployeeRequests APPROVED) và lịch ngày nghỉ trong khoảng năm
+        var approvedLeaves = await LeaveService.BuildApprovedLeaveMapAsync(
+            _db, period.CompanyId, employees, minRangeDate, maxRangeDate, ct);
+
+        var calDays = await _db.CalendarDays.AsNoTracking()
+            .Where(c => c.CompanyId == period.CompanyId && c.Date >= minRangeDate && c.Date <= maxRangeDate)
+            .ToListAsync(ct);
+        var calMap = calDays
+            .GroupBy(c => c.Date.Date)
+            .ToDictionary(g => g.Key, g => (DayType)g.First().DayType);
+
+        // 1. Hợp nhất kết quả kỳ hiện tại: DayResults (bao gồm duyệt tay ở Tab Giải trình & Bảng chấm công) + đơn phép được duyệt
+        var mergedCurrentDayResults = LeaveService.MergePeriodDayResultsWithApprovedLeaves(
+            period.Id, period.FromDate, period.ToDate, employees, dayResults, approvedLeaves, calMap, codes);
+
+        foreach (var r in mergedCurrentDayResults)
         {
             if (!r.OutOfEmployment && !string.IsNullOrEmpty(r.Code) && codes.TryGetValue(r.Code, out var cd) && cd.AnnualLeaveValue > 0)
             {
                 if (yearlyLeaveByMonth.TryGetValue(r.EmployeeId, out var mDict))
                 {
-                    mDict[r.Date.Month] += cd.AnnualLeaveValue;
+                    mDict[period.Month] += cd.AnnualLeaveValue;
+                }
+            }
+        }
+
+        // 2. Hợp nhất kết quả của các kỳ khác trong cùng năm (cộng vào đúng tháng p.Month của kỳ đó)
+        var otherYearPeriods = allYearPeriods.Where(p => p.Id != id).ToList();
+        var otherPeriodIds = otherYearPeriods.Select(p => p.Id).ToList();
+        if (otherPeriodIds.Count > 0)
+        {
+            var otherDayResults = await _db.DayResults.AsNoTracking()
+                .Where(r => otherPeriodIds.Contains(r.PeriodId) && empIds.Contains(r.EmployeeId))
+                .ToListAsync(ct);
+            var otherResultsByPeriod = otherDayResults.GroupBy(r => r.PeriodId).ToDictionary(g => g.Key, g => g.ToList());
+
+            foreach (var op in otherYearPeriods)
+            {
+                otherResultsByPeriod.TryGetValue(op.Id, out var opRawResults);
+                var opMerged = LeaveService.MergePeriodDayResultsWithApprovedLeaves(
+                    op.Id, op.FromDate, op.ToDate, employees, opRawResults ?? new List<DayResult>(), approvedLeaves, calMap, codes);
+
+                foreach (var r in opMerged)
+                {
+                    if (!r.OutOfEmployment && !string.IsNullOrEmpty(r.Code) && codes.TryGetValue(r.Code, out var cd) && cd.AnnualLeaveValue > 0)
+                    {
+                        if (yearlyLeaveByMonth.TryGetValue(r.EmployeeId, out var mDict))
+                        {
+                            mDict[op.Month] += cd.AnnualLeaveValue;
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Bổ sung các đơn phép được duyệt trong năm (tới tháng hiện tại) nằm ở tháng chưa tạo kỳ công nào
+        var empMapForYear = employees.ToDictionary(e => e.Id);
+        foreach (var ((empId, date), rawLeaveCode) in approvedLeaves)
+        {
+            if (date.Year != period.Year || date.Month > period.Month) continue;
+            if (allYearPeriods.Any(p => date >= p.FromDate.Date && date <= p.ToDate.Date)) continue;
+            if (!empMapForYear.TryGetValue(empId, out var emp)) continue;
+            if (date < emp.StartDate.Date || (emp.EndDate.HasValue && date > emp.EndDate.Value.Date)) continue;
+            if (LeaveService.IsNonLeaveCalendarDay(date, calMap)) continue;
+
+            if (codes.TryGetValue(rawLeaveCode, out var cd) && cd.AnnualLeaveValue > 0)
+            {
+                if (yearlyLeaveByMonth.TryGetValue(empId, out var mDict))
+                {
+                    mDict[date.Month] += cd.AnnualLeaveValue;
                 }
             }
         }
@@ -1196,7 +1324,7 @@ public class PeriodsController : ControllerBase
         bool isDraft = period.Status != PeriodStatus.Closed;
         var leaveFundsList = await _leaveService.GetCompanyLeaveFundsAsync(company.Id, period.Year, period.Month, ct);
         var leaveBalances = leaveFundsList.ToDictionary(f => f.EmployeeId);
-        var bytes = _exportService.ExportAttendanceSheet(company, period, employees, depts, dayResults, notes, codes, isDraft, yearlyLeaveByMonth, leaveBalances);
+        var bytes = _exportService.ExportAttendanceSheet(company, period, employees, depts, mergedCurrentDayResults, notes, codes, isDraft, yearlyLeaveByMonth, leaveBalances);
 
         var fileName = $"BCC_{company.Code}_{period.Year}_{period.Month:00}.xlsx";
 

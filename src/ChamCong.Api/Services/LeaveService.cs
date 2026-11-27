@@ -1,5 +1,6 @@
 using ChamCong.Api.Data;
 using ChamCong.Api.Infrastructure;
+using ChamCong.Engine;
 using Microsoft.EntityFrameworkCore;
 
 namespace ChamCong.Api.Services;
@@ -49,6 +50,8 @@ public interface ILeaveService
     Task<List<LeaveLedgerItemDto>> GetEmployeeLedgerAsync(int employeeId, int year, CancellationToken ct = default);
     Task<int> RecalculateAndAccrueLeaveForPeriodAsync(int periodId, CancellationToken ct = default);
     Task RevertLeaveAccrualForPeriodAsync(int periodId, CancellationToken ct = default);
+    Task SyncPeriodLeaveDeductionsAsync(int periodId, int? onlyEmployeeId = null, CancellationToken ct = default);
+    Task SyncCompanyLeaveLedgerForYearAsync(int companyId, short year, CancellationToken ct = default);
     Task ValidateLeaveRequestAllowedAsync(int employeeId, string leaveCode, decimal daysRequested, DateTime fromDate, int? companyId = null, CancellationToken ct = default);
 }
 
@@ -79,22 +82,32 @@ public class LeaveService : ILeaveService
             .AsNoTracking()
             .Where(l => l.EmployeeId == employeeId && l.Year == year);
 
+        List<Period> allYearPeriods = new();
         List<Period> closedPeriods = new();
         HashSet<int> closedPeriodIds = new();
+        Dictionary<int, int> periodMonthById = new();
+        Period? targetClosedPeriod = null;
+        Period? targetPeriod = null;
         DateTime? cutoffDate = null;
+
+        allYearPeriods = await _db.Periods
+            .AsNoTracking()
+            .Where(p => p.CompanyId == emp.CompanyId && p.Year == year)
+            .OrderBy(p => p.Month)
+            .ToListAsync(ct);
+
+        periodMonthById = allYearPeriods.ToDictionary(p => p.Id, p => (int)p.Month);
+        closedPeriods = allYearPeriods.Where(p => p.Status == PeriodStatus.Closed).ToList();
+        closedPeriodIds = closedPeriods.Select(p => p.Id).ToHashSet();
 
         if (month.HasValue && month.Value >= 1 && month.Value <= 12)
         {
-            // Chỉ khi lọc theo một tháng cụ thể thì mới áp dụng mốc chốt kỳ công
-            closedPeriods = await _db.Periods
-                .AsNoTracking()
-                .Where(p => p.CompanyId == emp.CompanyId && p.Year == year && p.Status == PeriodStatus.Closed)
-                .OrderBy(p => p.Month)
-                .ToListAsync(ct);
-            closedPeriodIds = closedPeriods.Select(p => p.Id).ToHashSet();
-
-            var targetPeriod = closedPeriods.FirstOrDefault(p => p.Month == month.Value);
-            cutoffDate = targetPeriod != null ? targetPeriod.ToDate : new DateTime(year, month.Value, DateTime.DaysInMonth(year, month.Value), 23, 59, 59);
+            targetClosedPeriod = closedPeriods.FirstOrDefault(p => p.Month == month.Value);
+            targetPeriod = allYearPeriods.FirstOrDefault(p => p.Month == month.Value);
+            var fallbackCutoff = new DateTime(year, month.Value, DateTime.DaysInMonth(year, month.Value), 23, 59, 59);
+            cutoffDate = targetClosedPeriod != null
+                ? targetClosedPeriod.ToDate
+                : (targetPeriod != null && targetPeriod.ToDate > fallbackCutoff ? targetPeriod.ToDate : fallbackCutoff);
             ledgerQuery = ledgerQuery.Where(l => l.Date <= cutoffDate.Value);
         }
 
@@ -110,25 +123,24 @@ public class LeaveService : ILeaveService
         decimal priorUsed = 0m;
         decimal priorAccrued = 0m;
 
-        // Tìm danh sách PeriodId thuộc tháng đó (chỉ xét kỳ đã chốt)
-        List<int> monthPeriodIds = month.HasValue
-            ? closedPeriods.Where(p => p.Month == month.Value).Select(p => p.Id).ToList()
-            : new List<int>();
-
         DateTime? priorCutoff = (month.HasValue && month.Value > 1)
             ? new DateTime(year, month.Value - 1, DateTime.DaysInMonth(year, month.Value - 1), 23, 59, 59)
             : null;
 
         foreach (var l in ledger)
         {
-            // Khi xem theo tháng cụ thể, bỏ qua các giao dịch phát sinh từ kỳ công chưa được chốt
-            if (month.HasValue && l.PeriodId.HasValue && !closedPeriodIds.Contains(l.PeriodId.Value))
+            // Khi xem theo tháng cụ thể, bỏ qua các giao dịch từ kỳ công chưa chốt.
+            // Khi xem tổng hợp cả năm (month == null), chỉ tính tích lũy (+1) từ kỳ đã chốt nhưng vẫn tính đủ các ngày phép đã sử dụng (từ kỳ đã chốt, kỳ đang chấm công và đơn phép đã duyệt).
+            if (l.PeriodId.HasValue && !closedPeriodIds.Contains(l.PeriodId.Value))
             {
-                continue;
+                if (month.HasValue || l.Amount > 0)
+                {
+                    continue;
+                }
             }
 
-            bool isInSelectedMonth = month.HasValue && ((l.PeriodId.HasValue && monthPeriodIds.Contains(l.PeriodId.Value)) || (l.Date.Year == year && l.Date.Month == month.Value));
-            bool isPriorToMonth = month.HasValue && (month.Value > 1) && (priorCutoff.HasValue && l.Date <= priorCutoff.Value) && !isInSelectedMonth;
+            var (isInSelectedMonth, isPriorToMonth) = ClassifyLedgerMonth(
+                l, year, month, periodMonthById, allYearPeriods, targetPeriod, priorCutoff);
 
             if (l.Amount > 0)
             {
@@ -224,7 +236,7 @@ public class LeaveService : ILeaveService
             annualUsed,
             carryUsed,
             compUsed,
-            priorUsed + monthUsed,
+            month.HasValue ? (priorUsed + monthUsed) : (annualUsed + carryUsed + compUsed),
             pendingDays,
             availableBalance,
             isExhausted,
@@ -253,24 +265,25 @@ public class LeaveService : ILeaveService
             .Where(f => f.Year == year && empIds.Contains(f.EmployeeId))
             .ToDictionaryAsync(f => f.EmployeeId, ct);
 
-        // 1. Tải danh sách tất cả các kỳ công ĐÃ CHỐT trong năm của hội sở
-        var closedPeriods = await _db.Periods
+        // 1. Tải danh sách tất cả các kỳ công trong năm của hội sở (để xác định đúng ranh giới 26..25 của từng kỳ)
+        var allYearPeriods = await _db.Periods
             .AsNoTracking()
-            .Where(p => p.CompanyId == companyId && p.Year == year && p.Status == PeriodStatus.Closed)
+            .Where(p => p.CompanyId == companyId && p.Year == year)
             .OrderBy(p => p.Month)
             .ToListAsync(ct);
+        var periodMonthById = allYearPeriods.ToDictionary(p => p.Id, p => (int)p.Month);
+        var closedPeriods = allYearPeriods.Where(p => p.Status == PeriodStatus.Closed).ToList();
         var closedPeriodIds = closedPeriods.Select(p => p.Id).ToHashSet();
 
+        var targetPeriod = month.HasValue ? allYearPeriods.FirstOrDefault(p => p.Month == month.Value) : null;
         DateTime? cutoffDate = null;
         if (month.HasValue && month.Value >= 1 && month.Value <= 12)
         {
-            var targetPeriod = closedPeriods.FirstOrDefault(p => p.Month == month.Value);
-            cutoffDate = targetPeriod != null ? targetPeriod.ToDate : new DateTime(year, month.Value, DateTime.DaysInMonth(year, month.Value), 23, 59, 59);
-        }
-        else if (closedPeriods.Any())
-        {
-            // Nếu xem cả năm, chỉ lấy số dư tích lũy tới kỳ công đã chốt mới nhất
-            cutoffDate = closedPeriods.Last().ToDate;
+            var closedTarget = closedPeriods.FirstOrDefault(p => p.Month == month.Value);
+            var fallbackCutoff = new DateTime(year, month.Value, DateTime.DaysInMonth(year, month.Value), 23, 59, 59);
+            cutoffDate = closedTarget != null
+                ? closedTarget.ToDate
+                : (targetPeriod != null && targetPeriod.ToDate > fallbackCutoff ? targetPeriod.ToDate : fallbackCutoff);
         }
 
         var ledgerQuery = _db.LeaveLedger
@@ -303,11 +316,6 @@ public class LeaveService : ILeaveService
             .Select(g => new { EmployeeCode = g.Key, Pending = g.Sum(x => x.DaysRequested) })
             .ToDictionaryAsync(x => x.EmployeeCode, x => x.Pending, ct);
 
-        // Tìm danh sách PeriodId thuộc tháng đó (chỉ xét kỳ đã chốt)
-        List<int> monthPeriodIds = month.HasValue
-            ? closedPeriods.Where(p => p.Month == month.Value).Select(p => p.Id).ToList()
-            : new List<int>();
-
         DateTime? priorCutoff = (month.HasValue && month.Value > 1)
             ? new DateTime(year, month.Value - 1, DateTime.DaysInMonth(year, month.Value - 1), 23, 59, 59)
             : null;
@@ -338,14 +346,18 @@ public class LeaveService : ILeaveService
             {
                 foreach (var l in empLedger)
                 {
-                    // Bỏ qua các giao dịch phát sinh từ kỳ công chưa được chốt
+                    // Khi lọc theo tháng cụ thể, bỏ qua giao dịch từ kỳ chưa chốt.
+                    // Khi xem tổng hợp cả năm (month == null), chỉ bỏ qua giao dịch CỘNG phép (+1) từ kỳ chưa chốt, còn giao dịch TRỪ phép đã sử dụng vẫn tính đủ.
                     if (l.PeriodId.HasValue && !closedPeriodIds.Contains(l.PeriodId.Value))
                     {
-                        continue;
+                        if (month.HasValue || l.Amount > 0)
+                        {
+                            continue;
+                        }
                     }
 
-                    bool isInSelectedMonth = month.HasValue && ((l.PeriodId.HasValue && monthPeriodIds.Contains(l.PeriodId.Value)) || (l.Date.Year == year && l.Date.Month == month.Value));
-                    bool isPriorToMonth = month.HasValue && (month.Value > 1) && (priorCutoff.HasValue && l.Date <= priorCutoff.Value) && !isInSelectedMonth;
+                    var (isInSelectedMonth, isPriorToMonth) = ClassifyLedgerMonth(
+                        l, year, month, periodMonthById, allYearPeriods, targetPeriod, priorCutoff);
 
                     if (l.Amount > 0)
                     {
@@ -424,7 +436,7 @@ public class LeaveService : ILeaveService
                 annualUsed,
                 carryUsed,
                 compUsed,
-                priorUsed + monthUsed,
+                month.HasValue ? (priorUsed + monthUsed) : (annualUsed + carryUsed + compUsed),
                 pending,
                 availableBalance,
                 availableBalance <= 0m,
@@ -583,6 +595,691 @@ public class LeaveService : ILeaveService
             _db.LeaveLedger.RemoveRange(accruals);
             await _db.SaveChangesAsync(ct);
         }
+    }
+
+    public async Task SyncPeriodLeaveDeductionsAsync(int periodId, int? onlyEmployeeId = null, CancellationToken ct = default)
+    {
+        var period = await _db.Periods.AsNoTracking().FirstOrDefaultAsync(p => p.Id == periodId, ct);
+        if (period == null) return;
+
+        var codesList = await _db.AttendanceCodes
+            .AsNoTracking()
+            .Where(c => c.CompanyId == period.CompanyId)
+            .ToListAsync(ct);
+
+        var codesMap = codesList
+            .GroupBy(c => c.Code, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g =>
+            {
+                var c = g.First();
+                return new CodeDef
+                {
+                    Code = c.Code,
+                    Name = c.Name,
+                    WorkValue = c.WorkValue,
+                    HolidayValue = c.HolidayValue,
+                    AnnualLeaveValue = c.AnnualLeaveValue,
+                    PaidLeaveValue = c.PaidLeaveValue,
+                    FundType = (FundType)c.FundType,
+                    FundDeduct = c.FundDeduct,
+                    IsHalfLeave = c.IsHalfLeave,
+                    Color = c.Color,
+                    SortOrder = c.SortOrder,
+                    IsSystem = c.IsSystem,
+                    Condition = c.Condition
+                };
+            }, StringComparer.OrdinalIgnoreCase);
+
+        var empQuery = _db.Employees.AsNoTracking().Where(e => e.CompanyId == period.CompanyId);
+        if (onlyEmployeeId.HasValue)
+        {
+            empQuery = empQuery.Where(e => e.Id == onlyEmployeeId.Value);
+        }
+        var employees = await empQuery.ToListAsync(ct);
+        if (employees.Count == 0) return;
+
+        var empIds = employees.Select(e => e.Id).ToList();
+
+        var dayResultsQuery = _db.DayResults.AsNoTracking().Where(r => r.PeriodId == periodId);
+        if (onlyEmployeeId.HasValue)
+        {
+            dayResultsQuery = dayResultsQuery.Where(r => r.EmployeeId == onlyEmployeeId.Value);
+        }
+        var dayResults = await dayResultsQuery.ToListAsync(ct);
+
+        var approvedLeaves = await BuildApprovedLeaveMapAsync(
+            _db, period.CompanyId, employees, period.FromDate.Date, period.ToDate.Date, ct);
+
+        var calDays = await _db.CalendarDays
+            .AsNoTracking()
+            .Where(c => c.CompanyId == period.CompanyId && c.Date >= period.FromDate.Date && c.Date <= period.ToDate.Date)
+            .ToListAsync(ct);
+        var calMap = calDays
+            .GroupBy(c => c.Date.Date)
+            .ToDictionary(g => g.Key, g => (DayType)g.First().DayType);
+
+        var mergedResults = MergePeriodDayResultsWithApprovedLeaves(
+            period.Id, period.FromDate, period.ToDate, employees, dayResults, approvedLeaves, calMap, codesMap);
+
+        var oldLedgers = await _db.LeaveLedger
+            .Where(l =>
+                ((l.PeriodId == period.Id && l.Amount < 0) ||
+                 (l.PeriodId == null && l.Amount < 0 && l.Date >= period.FromDate.Date && l.Date <= period.ToDate.Date)) &&
+                empIds.Contains(l.EmployeeId))
+            .ToListAsync(ct);
+        if (oldLedgers.Count > 0)
+        {
+            _db.LeaveLedger.RemoveRange(oldLedgers);
+        }
+
+        var currentFunds = await _db.LeaveFunds
+            .AsNoTracking()
+            .Where(f => f.Year == period.Year && empIds.Contains(f.EmployeeId))
+            .ToDictionaryAsync(f => f.EmployeeId, ct);
+
+        var otherLedgers = await _db.LeaveLedger
+            .AsNoTracking()
+            .Where(l => l.Year == period.Year && empIds.Contains(l.EmployeeId) &&
+                        !(l.PeriodId == period.Id && l.Amount < 0) &&
+                        !(l.PeriodId == null && l.Amount < 0 && l.Date >= period.FromDate.Date && l.Date <= period.ToDate.Date))
+            .ToListAsync(ct);
+        var otherLedgerMap = otherLedgers.GroupBy(l => l.EmployeeId).ToDictionary(g => g.Key, g => g.ToList());
+
+        foreach (var emp in employees)
+        {
+            currentFunds.TryGetValue(emp.Id, out var fund);
+            var empDays = mergedResults
+                .Where(r => r.EmployeeId == emp.Id && !r.OutOfEmployment && !string.IsNullOrEmpty(r.Code))
+                .OrderBy(r => r.Date)
+                .Select(r => (r.Date, r.Code!))
+                .ToList();
+
+            decimal otherCarryUsed = 0m;
+            decimal otherCompUsed = 0m;
+            if (otherLedgerMap.TryGetValue(emp.Id, out var oList))
+            {
+                foreach (var ol in oList)
+                {
+                    if (ol.Amount < 0)
+                    {
+                        var d = Math.Abs(ol.Amount);
+                        if (string.Equals(ol.Fund, "CARRY", StringComparison.OrdinalIgnoreCase)) otherCarryUsed += d;
+                        else if (string.Equals(ol.Fund, "COMP", StringComparison.OrdinalIgnoreCase)) otherCompUsed += d;
+                    }
+                }
+            }
+
+            decimal remCarry = Math.Max(0m, (fund?.CarryOpening ?? 0m) - otherCarryUsed);
+            decimal remComp = Math.Max(0m, (fund?.CompOpening ?? 0m) - otherCompUsed);
+
+            foreach (var (dDate, dCode) in empDays)
+            {
+                if (!codesMap.TryGetValue(dCode, out var def) || def.FundType == FundType.None || def.FundDeduct <= 0)
+                    continue;
+
+                decimal need = def.FundDeduct;
+                if (def.FundType == FundType.Comp)
+                {
+                    var takeComp = Math.Min(need, remComp);
+                    if (takeComp > 0)
+                    {
+                        remComp -= takeComp;
+                        need -= takeComp;
+                        _db.LeaveLedger.Add(new LeaveLedgerEntry
+                        {
+                            EmployeeId = emp.Id,
+                            Year = period.Year,
+                            Fund = LeaveLedgerCalculator.FundComp,
+                            PeriodId = period.Id,
+                            Date = dDate,
+                            Code = def.Code,
+                            Amount = -takeComp,
+                            Note = $"Khấu trừ phép bù kỳ {period.Month:00}/{period.Year}"
+                        });
+                    }
+                    if (need > 0)
+                    {
+                        _db.LeaveLedger.Add(new LeaveLedgerEntry
+                        {
+                            EmployeeId = emp.Id,
+                            Year = period.Year,
+                            Fund = LeaveLedgerCalculator.FundAnnual,
+                            PeriodId = period.Id,
+                            Date = dDate,
+                            Code = def.Code,
+                            Amount = -need,
+                            Note = $"Khấu trừ phép kỳ {period.Month:00}/{period.Year}"
+                        });
+                    }
+                }
+                else
+                {
+                    var takeCarry = Math.Min(need, remCarry);
+                    if (takeCarry > 0)
+                    {
+                        remCarry -= takeCarry;
+                        need -= takeCarry;
+                        _db.LeaveLedger.Add(new LeaveLedgerEntry
+                        {
+                            EmployeeId = emp.Id,
+                            Year = period.Year,
+                            Fund = LeaveLedgerCalculator.FundCarry,
+                            PeriodId = period.Id,
+                            Date = dDate,
+                            Code = def.Code,
+                            Amount = -takeCarry,
+                            Note = $"Khấu trừ phép tồn kỳ {period.Month:00}/{period.Year}"
+                        });
+                    }
+                    if (need > 0)
+                    {
+                        _db.LeaveLedger.Add(new LeaveLedgerEntry
+                        {
+                            EmployeeId = emp.Id,
+                            Year = period.Year,
+                            Fund = LeaveLedgerCalculator.FundAnnual,
+                            PeriodId = period.Id,
+                            Date = dDate,
+                            Code = def.Code,
+                            Amount = -need,
+                            Note = $"Khấu trừ phép kỳ {period.Month:00}/{period.Year}"
+                        });
+                    }
+                }
+            }
+        }
+
+        await _db.SaveChangesAsync(ct);
+    }
+
+    public async Task SyncCompanyLeaveLedgerForYearAsync(int companyId, short year, CancellationToken ct = default)
+    {
+        var yearPeriods = await _db.Periods
+            .AsNoTracking()
+            .Where(p => p.CompanyId == companyId && p.Year == year)
+            .OrderBy(p => p.Month)
+            .ToListAsync(ct);
+
+        var periodIdsWithResults = await _db.DayResults
+            .AsNoTracking()
+            .Where(r => yearPeriods.Select(p => p.Id).Contains(r.PeriodId))
+            .Select(r => r.PeriodId)
+            .Distinct()
+            .ToListAsync(ct);
+        var hasResultSet = periodIdsWithResults.ToHashSet();
+
+        var syncedPeriods = yearPeriods
+            .Where(p => p.Status == PeriodStatus.Closed || p.Status == PeriodStatus.Calculated || hasResultSet.Contains(p.Id))
+            .ToList();
+
+        foreach (var p in syncedPeriods)
+        {
+            await SyncPeriodLeaveDeductionsAsync(p.Id, null, ct);
+        }
+
+        // Bổ sung các đơn nghỉ phép đã duyệt nằm ngoài khoảng ngày của các kỳ đã đồng bộ (vd: tháng chưa tạo/chưa tính kỳ công)
+        var employees = await _db.Employees
+            .AsNoTracking()
+            .Where(e => e.CompanyId == companyId)
+            .ToListAsync(ct);
+        if (employees.Count == 0) return;
+
+        var empIds = employees.Select(e => e.Id).ToList();
+        var empMap = employees.ToDictionary(e => e.Id);
+        var yearStart = new DateTime(year, 1, 1);
+        var yearEnd = new DateTime(year, 12, 31);
+
+        var approvedLeaves = await BuildApprovedLeaveMapAsync(_db, companyId, employees, yearStart, yearEnd, ct);
+        if (approvedLeaves.Count == 0) return;
+
+        var codesList = await _db.AttendanceCodes
+            .AsNoTracking()
+            .Where(c => c.CompanyId == companyId)
+            .ToListAsync(ct);
+        var codesMap = codesList
+            .GroupBy(c => c.Code, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => new CodeDef
+            {
+                Code = g.First().Code,
+                FundType = (FundType)g.First().FundType,
+                FundDeduct = g.First().FundDeduct,
+                IsHalfLeave = g.First().IsHalfLeave
+            }, StringComparer.OrdinalIgnoreCase);
+
+        var calDays = await _db.CalendarDays
+            .AsNoTracking()
+            .Where(c => c.CompanyId == companyId && c.Date >= yearStart && c.Date <= yearEnd)
+            .ToListAsync(ct);
+        var calMap = calDays.GroupBy(c => c.Date.Date).ToDictionary(g => g.Key, g => (DayType)g.First().DayType);
+
+        var existingUnlinkedLedgers = await _db.LeaveLedger
+            .AsNoTracking()
+            .Where(l => l.Year == year && empIds.Contains(l.EmployeeId) && l.PeriodId == null && l.Amount < 0)
+            .ToListAsync(ct);
+        var ledgersByEmp = existingUnlinkedLedgers.GroupBy(l => l.EmployeeId).ToDictionary(g => g.Key, g => g.ToList());
+
+        var approvedEmpReqs = await _db.EmployeeRequests
+            .AsNoTracking()
+            .Where(r => (r.CompanyId == companyId || r.CompanyId == null) &&
+                        r.RequestType == "LEAVE" &&
+                        r.Status == "APPROVED" &&
+                        r.FromDate <= yearEnd &&
+                        r.ToDate >= yearStart)
+            .ToListAsync(ct);
+        var empReqsByCode = approvedEmpReqs
+            .GroupBy(r => r.EmployeeCode, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+
+        bool addedAny = false;
+        foreach (var ((empId, date), rawCode) in approvedLeaves.OrderBy(kv => kv.Key.Date))
+        {
+            if (date.Year != year) continue;
+            if (syncedPeriods.Any(p => date >= p.FromDate.Date && date <= p.ToDate.Date)) continue;
+            if (!empMap.TryGetValue(empId, out var emp)) continue;
+            if (date < emp.StartDate.Date || (emp.EndDate.HasValue && date > emp.EndDate.Value.Date)) continue;
+            if (IsNonLeaveCalendarDay(date, calMap)) continue;
+            if (!codesMap.TryGetValue(rawCode, out var def) || def.FundType == FundType.None || def.FundDeduct <= 0) continue;
+
+            ledgersByEmp.TryGetValue(empId, out var empLedgers);
+            bool alreadyCovered = empLedgers != null && empLedgers.Any(l => l.Date.Date == date.Date);
+            if (!alreadyCovered && empLedgers != null && empReqsByCode.TryGetValue(emp.EmployeeCode, out var reqs))
+            {
+                var matchingReq = reqs.FirstOrDefault(r => r.FromDate.Date <= date && date <= r.ToDate.Date);
+                if (matchingReq != null)
+                {
+                    alreadyCovered = empLedgers.Any(l => l.Note != null && l.Note.Contains($"#{matchingReq.RequestId}"));
+                }
+            }
+
+            if (!alreadyCovered)
+            {
+                var entry = new LeaveLedgerEntry
+                {
+                    EmployeeId = empId,
+                    Year = year,
+                    Fund = def.FundType == FundType.Comp ? LeaveLedgerCalculator.FundComp : LeaveLedgerCalculator.FundAnnual,
+                    PeriodId = null,
+                    Date = date,
+                    Code = def.Code,
+                    Amount = -Math.Abs(def.FundDeduct),
+                    Note = $"Đơn nghỉ phép ngày {date:dd/MM/yyyy} ({def.Code})",
+                    CreatedAt = DateTime.Now
+                };
+                _db.LeaveLedger.Add(entry);
+                if (!ledgersByEmp.TryGetValue(empId, out var list))
+                {
+                    list = new List<LeaveLedgerEntry>();
+                    ledgersByEmp[empId] = list;
+                }
+                list.Add(entry);
+                addedAny = true;
+            }
+        }
+
+        if (addedAny)
+        {
+            await _db.SaveChangesAsync(ct);
+        }
+    }
+
+    public static string NormalizeLeaveCode(string? code)
+    {
+        var c = (code ?? "").Trim();
+        if (string.Equals(c, "1/2P", StringComparison.OrdinalIgnoreCase)) return "P/2";
+        if (string.Equals(c, "1P", StringComparison.OrdinalIgnoreCase)) return "P";
+        return c;
+    }
+
+    public static async Task<Dictionary<(int EmployeeId, DateTime Date), string>> BuildApprovedLeaveMapAsync(
+        AppDbContext db,
+        int companyId,
+        List<Employee> employees,
+        DateTime fromDate,
+        DateTime toDate,
+        CancellationToken ct)
+    {
+        var empIds = employees.Select(e => e.Id).ToList();
+        var empByCode = employees
+            .GroupBy(e => e.EmployeeCode, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        var result = new Dictionary<(int EmployeeId, DateTime Date), string>();
+
+        // 1. Nguồn LeaveRequests (đơn duyệt từ ESS, HR tạo trực tiếp, hoặc import Excel)
+        var leaveReqs = await db.LeaveRequests
+            .AsNoTracking()
+            .Where(l => l.CompanyId == companyId && empIds.Contains(l.EmployeeId) && l.Date >= fromDate.Date && l.Date <= toDate.Date)
+            .ToListAsync(ct);
+
+        foreach (var l in leaveReqs)
+        {
+            var norm = NormalizeLeaveCode(l.Code);
+            if (!string.IsNullOrEmpty(norm))
+            {
+                result[(l.EmployeeId, l.Date.Date)] = norm;
+            }
+        }
+
+        // 2. Bổ sung từ EmployeeRequests (LEAVE, APPROVED) phòng trường hợp chưa có bản ghi LeaveRequests
+        var approvedEmpReqs = await db.EmployeeRequests
+            .AsNoTracking()
+            .Where(r => (r.CompanyId == companyId || r.CompanyId == null) &&
+                        r.RequestType == "LEAVE" &&
+                        r.Status == "APPROVED" &&
+                        r.FromDate <= toDate.Date &&
+                        r.ToDate >= fromDate.Date)
+            .ToListAsync(ct);
+
+        foreach (var req in approvedEmpReqs)
+        {
+            if (!empByCode.TryGetValue(req.EmployeeCode, out var emp)) continue;
+
+            var reqCode = NormalizeLeaveCode(req.LeaveCode);
+            var effectiveCode = (req.DayPart == "MORNING" || req.DayPart == "AFTERNOON") &&
+                                (string.Equals(reqCode, "P", StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(reqCode))
+                ? "P/2"
+                : (string.IsNullOrEmpty(reqCode) ? "P" : reqCode);
+
+            var start = req.FromDate.Date < fromDate.Date ? fromDate.Date : req.FromDate.Date;
+            var end = req.ToDate.Date > toDate.Date ? toDate.Date : req.ToDate.Date;
+            for (var d = start; d <= end; d = d.AddDays(1))
+            {
+                result.TryAdd((emp.Id, d), effectiveCode);
+            }
+        }
+
+        return result;
+    }
+
+    public static bool IsNonLeaveCalendarDay(DateTime date, IReadOnlyDictionary<DateTime, DayType> calMap)
+    {
+        if (calMap.TryGetValue(date.Date, out var dt))
+        {
+            return dt == DayType.WeeklyOff || dt == DayType.Holiday || dt == DayType.CompanyOff;
+        }
+        return date.DayOfWeek == DayOfWeek.Sunday;
+    }
+
+    public static List<DayResult> MergePeriodDayResultsWithApprovedLeaves(
+        int periodId,
+        DateTime fromDate,
+        DateTime toDate,
+        List<Employee> employees,
+        List<DayResult> rawDayResults,
+        IReadOnlyDictionary<(int EmployeeId, DateTime Date), string> approvedLeaves,
+        IReadOnlyDictionary<DateTime, DayType> calMap,
+        IReadOnlyDictionary<string, CodeDef> codes)
+    {
+        var merged = rawDayResults
+            .Select(r => new DayResult
+            {
+                Id = r.Id,
+                PeriodId = r.PeriodId,
+                EmployeeId = r.EmployeeId,
+                Date = r.Date,
+                Code = string.IsNullOrEmpty(r.Code) ? r.Code : CanonicalizeCode(r.Code, codes),
+                AutoCode = r.AutoCode,
+                PaidValue = r.PaidValue,
+                WorkedMinutes = r.WorkedMinutes,
+                LateMinutes = r.LateMinutes,
+                EarlyMinutes = r.EarlyMinutes,
+                OtMinutes = r.OtMinutes,
+                InMin = r.InMin,
+                OutMin = r.OutMin,
+                InTime = r.InTime,
+                OutTime = r.OutTime,
+                Warnings = r.Warnings,
+                IsManual = r.IsManual,
+                ManualReason = r.ManualReason,
+                ManualBy = r.ManualBy,
+                ManualAt = r.ManualAt,
+                OutOfEmployment = r.OutOfEmployment
+            })
+            .ToList();
+
+        var empMap = employees.ToDictionary(e => e.Id);
+        var resultMap = merged
+            .GroupBy(r => (r.EmployeeId, r.Date.Date))
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var from = fromDate.Date;
+        var to = toDate.Date;
+
+        foreach (var ((empId, date), rawLeaveCode) in approvedLeaves)
+        {
+            if (date < from || date > to) continue;
+            if (!empMap.TryGetValue(empId, out var emp)) continue;
+            if (date < emp.StartDate.Date || (emp.EndDate.HasValue && date > emp.EndDate.Value.Date)) continue;
+            if (IsNonLeaveCalendarDay(date, calMap)) continue;
+
+            var canonicalLeave = CanonicalizeCode(rawLeaveCode, codes);
+
+            if (resultMap.TryGetValue((empId, date), out var existing))
+            {
+                // Nếu nhân sự đã chấm công duyệt/sửa tay tại tab "Kiểm tra & Giải trình" hoặc "Bảng chấm công", giữ nguyên lựa chọn đó
+                if (existing.IsManual || existing.OutOfEmployment) continue;
+
+                // Giữ mã P/2K nếu tính công tự động đã xác định nghỉ P/2 nhưng không đi làm nửa buổi còn lại
+                if (string.Equals(canonicalLeave, Codes.AnnualHalf, StringComparison.OrdinalIgnoreCase) &&
+                    string.Equals(existing.Code, Codes.AnnualHalfUnpaid, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (!string.Equals(existing.Code, canonicalLeave, StringComparison.OrdinalIgnoreCase))
+                {
+                    existing.Code = canonicalLeave;
+                }
+            }
+            else
+            {
+                var synthetic = new DayResult
+                {
+                    PeriodId = periodId,
+                    EmployeeId = empId,
+                    Date = date,
+                    Code = canonicalLeave,
+                    OutOfEmployment = false,
+                    IsManual = false
+                };
+                merged.Add(synthetic);
+                resultMap[(empId, date)] = synthetic;
+            }
+        }
+
+        return merged;
+    }
+
+    private static string CanonicalizeCode(string rawCode, IReadOnlyDictionary<string, CodeDef> codes)
+    {
+        var norm = NormalizeLeaveCode(rawCode);
+        if (codes.TryGetValue(norm, out var def))
+        {
+            return def.Code;
+        }
+        return norm;
+    }
+
+    public static async Task<Dictionary<int, EngineParams>> ResolveEmployeeEngineParamsMapAsync(
+        AppDbContext db,
+        int companyId,
+        IEnumerable<Employee> employees,
+        DateTime effectiveDate,
+        CancellationToken ct)
+    {
+        var paramValues = await db.ParameterValues
+            .AsNoTracking()
+            .Where(p => (p.CompanyId == null || p.CompanyId == companyId) && p.EffectiveFrom <= effectiveDate)
+            .OrderBy(p => p.EffectiveFrom)
+            .ToListAsync(ct);
+
+        var sysParams = paramValues.Where(p => p.CompanyId == null && p.GroupId == null)
+            .GroupBy(p => p.Code).ToDictionary(g => g.Key, g => g.Last().Value);
+        var comParams = paramValues.Where(p => p.CompanyId == companyId && p.GroupId == null)
+            .GroupBy(p => p.Code).ToDictionary(g => g.Key, g => g.Last().Value);
+        var grpParams = paramValues.Where(p => p.CompanyId == companyId && p.GroupId != null)
+            .GroupBy(p => (p.GroupId!.Value, p.Code)).ToDictionary(g => g.Key, g => g.Last().Value);
+
+        var map = new Dictionary<int, EngineParams>();
+        foreach (var emp in employees)
+        {
+            var resolved = new Dictionary<string, string>(sysParams);
+            foreach (var kvp in comParams) resolved[kvp.Key] = kvp.Value;
+            foreach (var pDef in ParamCatalog.All)
+            {
+                if (grpParams.TryGetValue((emp.GroupId, pDef.Code), out var gv))
+                {
+                    resolved[pDef.Code] = gv;
+                }
+            }
+            map[emp.Id] = EngineParams.FromValues(resolved);
+        }
+        return map;
+    }
+
+    public static CalendarDay ToEngineCalendarDay(DateTime date, IReadOnlyDictionary<DateTime, CalendarDayEntity> calEntities)
+    {
+        var dt = date.Date;
+        if (calEntities.TryGetValue(dt, out var calEnt))
+        {
+            return new CalendarDay
+            {
+                Date = dt,
+                Type = (DayType)calEnt.DayType,
+                HalfSession = calEnt.HalfSession,
+                ShiftStart = calEnt.ShiftStart,
+                ShiftEnd = calEnt.ShiftEnd,
+                CompanyOffCode = calEnt.CompanyOffCode,
+                Note = calEnt.Note
+            };
+        }
+
+        return new CalendarDay
+        {
+            Date = dt,
+            Type = dt.DayOfWeek == DayOfWeek.Sunday ? DayType.WeeklyOff
+                 : dt.DayOfWeek == DayOfWeek.Saturday ? DayType.HalfWork
+                 : DayType.Work
+        };
+    }
+
+    public static (int LateMinutes, int EarlyMinutes) ComputeSessionAdjustedLateEarly(
+        DayResult r,
+        string? rawCode,
+        CodeDef? codeDef,
+        Employee emp,
+        EngineParams engParams,
+        CalendarDay cal,
+        IReadOnlyDictionary<string, CodeDef> codes,
+        bool preserveZeroGraceOnLate)
+    {
+        if (r.OutOfEmployment) return (0, 0);
+
+        // Ngày nghỉ cả ngày (không làm việc): không tính đi trễ về sớm
+        if (codeDef != null && codeDef.WorkValue == 0 &&
+            (codeDef.PaidValue > 0 || string.Equals(codeDef.Code, Codes.UnpaidLeave, StringComparison.OrdinalIgnoreCase) ||
+             string.Equals(codeDef.Code, Codes.Absent, StringComparison.OrdinalIgnoreCase) || string.Equals(codeDef.Code, Codes.OldVacant, StringComparison.OrdinalIgnoreCase)))
+        {
+            return (0, 0);
+        }
+
+        int? inMin = r.InMin ?? ParseClockMinutes(r.InTime);
+        int? outMin = r.OutMin ?? ParseClockMinutes(r.OutTime);
+        if (!inMin.HasValue || !outMin.HasValue || outMin.Value <= inMin.Value)
+        {
+            return (r.LateMinutes, r.EarlyMinutes);
+        }
+
+        bool isHalfLeaveCode = codeDef?.IsHalfLeave == true ||
+            string.Equals(rawCode, Codes.AnnualHalf, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(rawCode, Codes.AnnualHalfUnpaid, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(rawCode, Codes.CompHalf, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(rawCode, Codes.HalfHoliday, StringComparison.OrdinalIgnoreCase);
+
+        bool isHalfWorkCode = string.Equals(rawCode, Codes.Half, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(rawCode, "1/2", StringComparison.OrdinalIgnoreCase) ||
+            (codeDef != null && codeDef.WorkValue == 0.5m && !isHalfLeaveCode);
+
+        if (!isHalfLeaveCode && !isHalfWorkCode)
+        {
+            return (r.LateMinutes, r.EarlyMinutes);
+        }
+
+        var empInfo = new EmployeeInfo
+        {
+            Id = emp.Id,
+            StartDate = emp.StartDate,
+            EndDate = emp.EndDate,
+            ExemptPunch = emp.ExemptPunch,
+            Params = engParams
+        };
+
+        string? leaveParam = isHalfLeaveCode
+            ? (string.Equals(rawCode, Codes.AnnualHalfUnpaid, StringComparison.OrdinalIgnoreCase) ? Codes.AnnualHalf : (codeDef?.Code ?? rawCode))
+            : null;
+
+        // Xác định ân hạn (nếu trước đó DB đã miễn trễ và chỉ trễ trong ngưỡng GraceMinutes thì giữ nguyên 0)
+        bool gracePardoned = preserveZeroGraceOnLate && r.LateMinutes == 0;
+        var outcome = DayCalculator.Calculate(empInfo, cal, new Punch { In = inMin, Out = outMin }, leaveParam, codes, gracePardoned);
+
+        int late = outcome.LateMinutes;
+        if (preserveZeroGraceOnLate && r.LateMinutes == 0 && late > 0 && late <= engParams.GraceMinutes)
+        {
+            late = 0;
+        }
+        return (late, outcome.EarlyMinutes);
+    }
+
+    private static int? ParseClockMinutes(string? timeStr)
+    {
+        if (string.IsNullOrWhiteSpace(timeStr)) return null;
+        var parts = timeStr.Trim().Split(':');
+        if (parts.Length >= 2 && int.TryParse(parts[0], out var hh) && int.TryParse(parts[1], out var mm))
+        {
+            if (hh >= 0 && hh < 24 && mm >= 0 && mm < 60) return hh * 60 + mm;
+        }
+        return null;
+    }
+
+    private static (bool IsInSelectedMonth, bool IsPriorToMonth) ClassifyLedgerMonth(
+        LeaveLedgerEntry l,
+        int year,
+        int? month,
+        IReadOnlyDictionary<int, int> periodMonthById,
+        List<Period> allYearPeriods,
+        Period? targetPeriod,
+        DateTime? priorCutoff)
+    {
+        if (!month.HasValue) return (false, false);
+
+        if (l.PeriodId.HasValue && periodMonthById.TryGetValue(l.PeriodId.Value, out var pMonth))
+        {
+            return (pMonth == month.Value, pMonth < month.Value);
+        }
+
+        var d = l.Date.Date;
+        if (targetPeriod != null)
+        {
+            if (d >= targetPeriod.FromDate.Date && d <= targetPeriod.ToDate.Date)
+            {
+                return (true, false);
+            }
+            if (d < targetPeriod.FromDate.Date)
+            {
+                return (false, true);
+            }
+            return (false, false);
+        }
+
+        var matchingPeriod = allYearPeriods.FirstOrDefault(p => d >= p.FromDate.Date && d <= p.ToDate.Date);
+        if (matchingPeriod != null)
+        {
+            return (matchingPeriod.Month == month.Value, matchingPeriod.Month < month.Value);
+        }
+
+        bool inCalMonth = l.Date.Year == year && l.Date.Month == month.Value;
+        bool priorCalMonth = month.Value > 1 && priorCutoff.HasValue && l.Date <= priorCutoff.Value && !inCalMonth;
+        return (inCalMonth, priorCalMonth);
     }
 
     public async Task ValidateLeaveRequestAllowedAsync(

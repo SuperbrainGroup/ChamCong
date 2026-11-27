@@ -10,6 +10,14 @@ public static class DayCalculator
         CalendarDay day,
         Punch? punch,
         string? leaveCode,
+        IReadOnlyDictionary<string, CodeDef> codes)
+        => Calculate(emp, day, punch, leaveCode, codes, null);
+
+    public static DayOutcome Calculate(
+        EmployeeInfo emp,
+        CalendarDay day,
+        Punch? punch,
+        string? leaveCode,
         IReadOnlyDictionary<string, CodeDef> codes,
         bool? isGracePardoned = null)
     {
@@ -126,17 +134,19 @@ public static class DayCalculator
             int amOverlap = Overlap(i, x, p.ShiftStart, p.LunchStart);
             int pmOverlap = Overlap(i, x, p.LunchEnd, p.ShiftEnd);
             int halfMinThreshold = (int)Math.Round(p.MinHoursHalf * 60m);
+            int rawWorked = WorkedMinutes(p, i, x, null, null);
 
-            // Ca chiều: check-in từ giờ nghỉ trưa trở đi (ví dụ 12h-13h) và làm ca chiều
-            // Nhân viên check-in lúc 12:30 là đến sớm so với ca chiều (13h) -> không tính đi trễ sáng, nhận 0.5 công
-            if ((i >= p.LunchStart || amOverlap < 30) && pmOverlap >= halfMinThreshold && x > p.LunchEnd)
+            // Ca chiều: check-in từ giờ nghỉ trưa trở đi (hoặc làm buổi sáng < 30p) và làm buổi chiều
+            // Nhân viên check-in lúc 12:30 là đến sớm so với ca chiều (13h) -> chỉ tính đi trễ theo ca chiều, nhận 0.5 công
+            if ((i >= p.LunchStart || amOverlap < 30) && (pmOverlap >= halfMinThreshold || (rawWorked >= halfMinThreshold && pmOverlap >= 60)) && x > p.LunchEnd)
             {
                 isActualPmHalf = true;
                 sStart = p.LunchEnd;
                 sEnd = p.ShiftEnd;
             }
-            // Ca sáng: check-in buổi sáng và check-out trong/trước giờ nghỉ trưa, chiều không làm
-            else if (pmOverlap == 0 && amOverlap >= halfMinThreshold && x <= p.LunchEnd + 30)
+            // Ca sáng: check-in buổi sáng và check-out vào trưa (không làm ca chiều: pmOverlap < 60, checkout <= LunchEnd + 60)
+            // Ví dụ: 07:46 -> 13:23 (checkout vào trưa) -> chỉ tính theo ca sáng (08:00-12:00), nhận 0.5 công và không bị tính về sớm 217p
+            else if (i < p.LunchStart && pmOverlap < 60 && x <= p.LunchEnd + 60 && (amOverlap >= halfMinThreshold || rawWorked >= halfMinThreshold))
             {
                 isActualAmHalf = true;
                 sStart = p.ShiftStart;
@@ -224,6 +234,11 @@ public static class DayCalculator
     }
 
     public readonly record struct LateEarlyResult(int Late, int Early, int RequiredOut, bool Compensated, int RawLate);
+
+    /// <summary>Flexitime &amp; ân hạn (Tính năng 3.2.2) - Overload tương thích ngược.</summary>
+    public static LateEarlyResult LateEarly(EngineParams p, int sStart, int sEnd, int i, int x,
+        bool flexAllowed, int flexInEnd, int flexOutEnd)
+        => LateEarly(p, sStart, sEnd, i, x, flexAllowed, flexInEnd, flexOutEnd, false);
 
     /// <summary>Flexitime &amp; ân hạn (Tính năng 3.2.2).</summary>
     public static LateEarlyResult LateEarly(EngineParams p, int sStart, int sEnd, int i, int x,

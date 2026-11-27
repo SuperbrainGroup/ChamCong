@@ -1,6 +1,7 @@
 using ChamCong.Api.Data;
 using ChamCong.Api.Infrastructure;
 using ChamCong.Api.Services;
+using ChamCong.Engine;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -140,151 +141,12 @@ public class TimesheetController : ControllerBase
             .AsNoTracking()
             .FirstOrDefaultAsync(p => p.PeriodId == targetPeriod.Id && p.IsCurrent && p.RetractedAtUtc == null, ct);
 
-        // 4. Lấy toàn bộ kết quả chấm công theo ngày (DayResults)
-        var dayResults = await _db.DayResults
-            .AsNoTracking()
-            .Where(r => r.PeriodId == targetPeriod.Id && r.EmployeeId == emp.Id)
-            .OrderBy(r => r.Date)
-            .ToListAsync(ct);
-
-        // 5. Lấy danh sách mã chấm công của hội sở
-        var codes = await _db.AttendanceCodes
-            .AsNoTracking()
-            .Where(c => c.CompanyId == emp.CompanyId)
-            .ToDictionaryAsync(c => c.Code, c => c, ct);
-
-        // 6. Tính toán quỹ phép năm còn lại của nhân viên cho năm và tháng của kỳ công
+        // 4-7. Đồng bộ sổ cái phép năm và hợp nhất kết quả chấm công, đơn phép được duyệt
         int targetYear = targetPeriod.Year;
+        await _leaveService.SyncCompanyLeaveLedgerForYearAsync(emp.CompanyId, (short)targetYear, ct);
         var balance = await _leaveService.GetEmployeeLeaveBalanceAsync(emp.Id, targetYear, targetPeriod.Month, ct);
-        decimal leaveAvailable = balance.AvailableBalance;
+        var computed = await HrTimesheetController.BuildTimesheetDaysAndSummaryAsync(_db, emp, targetPeriod, disputes: null, ct);
 
-        // 7. Xây dựng danh sách chi tiết từng ngày và tổng hợp số liệu
-        decimal workDays = 0m;
-        decimal holidayDays = 0m;
-        decimal annualLeaveDays = 0m;
-        decimal paidLeaveDays = 0m;
-        decimal unpaidLeaveDays = 0m;
-        int lateArrivalCount = 0;
-        int earlyDepartureCount = 0;
-        int totalLateMinutes = 0;
-        int totalEarlyMinutes = 0;
-        int lateEarlyDaysCount = 0;
-
-        var dayItems = dayResults.Select(r =>
-        {
-            var rawCode = string.IsNullOrEmpty(r.Code) ? (r.AutoCode ?? "-") : r.Code;
-            codes.TryGetValue(rawCode, out var ac);
-
-            string dayOfWeekVi = r.Date.DayOfWeek switch
-            {
-                DayOfWeek.Monday => "Thứ Hai",
-                DayOfWeek.Tuesday => "Thứ Ba",
-                DayOfWeek.Wednesday => "Thứ Tư",
-                DayOfWeek.Thursday => "Thứ Năm",
-                DayOfWeek.Friday => "Thứ Sáu",
-                DayOfWeek.Saturday => "Thứ Bảy",
-                DayOfWeek.Sunday => "Chủ Nhật",
-                _ => ""
-            };
-
-            bool isLate = r.LateMinutes > 0;
-            bool isEarly = r.EarlyMinutes > 0;
-            if (isLate || isEarly)
-            {
-                lateEarlyDaysCount++;
-            }
-            if (isLate)
-            {
-                lateArrivalCount++;
-                totalLateMinutes += r.LateMinutes;
-            }
-            if (isEarly)
-            {
-                earlyDepartureCount++;
-                totalEarlyMinutes += r.EarlyMinutes;
-            }
-
-            // Phân loại ngày phép
-            bool isAnnualLeave = rawCode == "P" || rawCode == "P/2" || rawCode == "P/2K" || (ac != null && ac.AnnualLeaveValue > 0);
-            bool isPaidLeave = (ac != null && ac.PaidLeaveValue > 0) || rawCode == "B" || rawCode == "CD" || rawCode == "Ro" || rawCode == "K";
-            bool isUnpaidLeave = rawCode == "KP" || rawCode == "V" || rawCode == "N" || (ac != null && ac.FundType == 0 && ac.WorkValue == 0 && ac.HolidayValue == 0 && ac.PaidLeaveValue == 0 && rawCode != "OFF" && rawCode != "L" && rawCode != "?");
-            bool isHoliday = rawCode == "L" || (ac != null && ac.HolidayValue > 0);
-            bool isWeekendOff = rawCode == "OFF" || (!r.OutOfEmployment && r.Date.DayOfWeek == DayOfWeek.Sunday && rawCode == "-");
-
-            // Cộng dồn thống kê kỳ công (bỏ qua ngày ngoài thời gian làm việc)
-            if (!r.OutOfEmployment)
-            {
-                if (ac != null)
-                {
-                    workDays += ac.WorkValue;
-                    holidayDays += ac.HolidayValue;
-                    annualLeaveDays += ac.AnnualLeaveValue;
-                    paidLeaveDays += ac.PaidLeaveValue;
-                    if (ac.FundType == 0 && ac.WorkValue == 0 && ac.HolidayValue == 0 && ac.PaidLeaveValue == 0 && rawCode != "OFF" && rawCode != "?")
-                    {
-                        unpaidLeaveDays += 1m;
-                    }
-                }
-                else
-                {
-                    if (rawCode == "1") workDays += 1m;
-                    else if (rawCode == "0.5" || rawCode == "1/2") workDays += 0.5m;
-                    else if (rawCode == "P") annualLeaveDays += 1m;
-                    else if (rawCode == "P/2" || rawCode == "1/2P" || rawCode == "P/2K") { annualLeaveDays += 0.5m; workDays += 0.5m; }
-                    else if (rawCode == "KP" || rawCode == "V" || rawCode == "N") unpaidLeaveDays += 1m;
-                    else if (rawCode == "L") holidayDays += 1m;
-                    else if (rawCode == "CD" || rawCode == "B" || rawCode == "Ro" || rawCode == "K") paidLeaveDays += 1m;
-                    else if (r.PaidValue > 0) workDays += r.PaidValue;
-                }
-            }
-
-            string leaveCategory = isAnnualLeave ? "ANNUAL_LEAVE"
-                                 : isPaidLeave ? "PAID_LEAVE"
-                                 : isUnpaidLeave ? "UNPAID_LEAVE"
-                                 : isHoliday ? "HOLIDAY"
-                                 : isWeekendOff ? "WEEKEND_OFF"
-                                 : "WORK";
-
-            string categoryLabel = r.OutOfEmployment ? "Ngoài kỳ làm việc"
-                                 : isAnnualLeave ? (rawCode == "P/2" || rawCode == "P/2K" ? "Nửa ngày phép" : "Phép năm")
-                                 : isPaidLeave ? (ac?.Name ?? "Nghỉ hưởng lương")
-                                 : isUnpaidLeave ? "Không phép"
-                                 : isHoliday ? "Nghỉ lễ"
-                                 : isWeekendOff ? "Nghỉ tuần"
-                                 : rawCode == "?" ? "Thiếu quẹt (?)"
-                                 : isLate ? $"Đi trễ ({r.LateMinutes}p)"
-                                 : isEarly ? $"Về sớm ({r.EarlyMinutes}p)"
-                                 : (ac?.Name ?? "Đi làm đủ");
-
-            return new
-            {
-                date = r.Date.ToString("yyyy-MM-dd"),
-                dateDisplay = r.Date.ToString("dd/MM/yyyy"),
-                day = r.Date.Day,
-                dayOfWeek = dayOfWeekVi,
-                code = rawCode,
-                codeName = ac?.Name ?? rawCode,
-                color = ac?.Color ?? (isLate ? "#DC2626" : isAnnualLeave ? "#D97706" : isUnpaidLeave ? "#991B1B" : "#16A34A"),
-                inTime = r.InTime ?? (r.InMin.HasValue ? $"{r.InMin / 60:D2}:{r.InMin % 60:D2}" : null),
-                outTime = r.OutTime ?? (r.OutMin.HasValue ? $"{r.OutMin / 60:D2}:{r.OutMin % 60:D2}" : null),
-                workedMinutes = r.WorkedMinutes ?? 0,
-                lateMinutes = (int)r.LateMinutes,
-                earlyMinutes = (int)r.EarlyMinutes,
-                isLate,
-                isEarly,
-                isLeave = isAnnualLeave || isPaidLeave || isUnpaidLeave,
-                leaveCategory,
-                categoryLabel,
-                paidValue = r.PaidValue,
-                isManual = r.IsManual,
-                manualReason = r.ManualReason,
-                isOutOfEmployment = r.OutOfEmployment
-            };
-        }).ToList();
-
-        decimal totalPaidDays = workDays + holidayDays + annualLeaveDays + paidLeaveDays;
-        decimal totalLeaveDays = annualLeaveDays + paidLeaveDays;
-        int totalLateEarlyOccurrences = lateArrivalCount + earlyDepartureCount;
         bool isClosedOrPublished = targetPeriod.Status == PeriodStatus.Closed || pub != null;
 
         string? departmentName = null;
@@ -322,41 +184,24 @@ public class TimesheetController : ControllerBase
                 departmentName,
                 startDate = emp.StartDate.ToString("dd/MM/yyyy")
             },
-            leaveBalance = new
-            {
-                year = targetYear,
-                month = targetPeriod.Month,
-                annualOpening = balance.AnnualOpening,
-                carryOpening = balance.CarryOpening,
-                compOpening = balance.CompOpening,
-                opening = balance.AnnualOpening + balance.CarryOpening,
-                accrued = balance.Accrued,
-                totalOpening = balance.TotalAnnualEarned,
-                totalEarned = balance.TotalAnnualEarned,
-                monthUsed = balance.MonthUsed > 0 ? balance.MonthUsed : annualLeaveDays,
-                monthAnnualUsed = balance.MonthAnnualUsed,
-                used = balance.TotalUsed > 0 ? balance.TotalUsed : annualLeaveDays,
-                held = balance.PendingDays,
-                available = (balance.MonthUsed == 0 && annualLeaveDays > 0) ? Math.Max(0, balance.AvailableBalance - annualLeaveDays) : balance.AvailableBalance,
-                isExhausted = balance.IsExhausted
-            },
+            leaveBalance = HrTimesheetController.BuildLeaveBalancePayload(balance, targetPeriod, computed),
             summary = new
             {
-                workDays,
-                holidayDays,
-                annualLeaveDays,
-                paidLeaveDays,
-                unpaidLeaveDays,
-                totalLeaveDays,
-                paidDays = totalPaidDays,
-                lateArrivalCount,
-                earlyDepartureCount,
-                lateEarlyDaysCount,
-                totalLateEarlyOccurrences,
-                totalLateMinutes,
-                totalEarlyMinutes
+                workDays = computed.WorkDays,
+                holidayDays = computed.HolidayDays,
+                annualLeaveDays = computed.AnnualLeaveDays,
+                paidLeaveDays = computed.PaidLeaveDays,
+                unpaidLeaveDays = computed.UnpaidLeaveDays,
+                totalLeaveDays = computed.TotalLeaveDays,
+                paidDays = computed.TotalPaidDays,
+                lateArrivalCount = computed.LateArrivalCount,
+                earlyDepartureCount = computed.EarlyDepartureCount,
+                lateEarlyDaysCount = computed.LateEarlyDaysCount,
+                totalLateEarlyOccurrences = computed.TotalLateEarlyOccurrences,
+                totalLateMinutes = computed.TotalLateMinutes,
+                totalEarlyMinutes = computed.TotalEarlyMinutes
             },
-            days = dayItems
+            days = computed.Days
         });
     }
 
@@ -621,7 +466,7 @@ public class HrTimesheetController : ControllerBase
             .AsNoTracking()
             .FirstOrDefaultAsync(p => p.PeriodId == targetPeriod.Id && p.IsCurrent && p.RetractedAtUtc == null, ct);
 
-        // 6. Tính thâm niên và Quỹ phép năm
+        // 6. Tính thâm niên và Quỹ phép năm (đồng bộ sổ cái từ đơn phép + chấm công duyệt)
         int targetYear = targetPeriod.Year;
         int tenureYears = 0;
         if (targetEmp.StartDate != default)
@@ -631,157 +476,19 @@ public class HrTimesheetController : ControllerBase
             if (targetEmp.StartDate > endOfPeriod.AddYears(-tenureYears)) tenureYears--;
             if (tenureYears < 0) tenureYears = 0;
         }
+        await _leaveService.SyncCompanyLeaveLedgerForYearAsync(targetEmp.CompanyId, (short)targetYear, ct);
         var balance = await _leaveService.GetEmployeeLeaveBalanceAsync(targetEmp.Id, targetYear, targetPeriod.Month, ct);
         decimal leaveAvailable = balance.AvailableBalance;
 
-        // 7. Lấy DayResults, AttendanceCodes, và Disputes
-        var dayResults = await _db.DayResults
-            .AsNoTracking()
-            .Where(r => r.PeriodId == targetPeriod.Id && r.EmployeeId == targetEmp.Id)
-            .OrderBy(r => r.Date)
-            .ToListAsync(ct);
-
-        var codes = await _db.AttendanceCodes
-            .AsNoTracking()
-            .Where(c => c.CompanyId == targetEmp.CompanyId)
-            .ToDictionaryAsync(c => c.Code, c => c, ct);
+        // 7-8. Tải Disputes và hợp nhất kết quả chấm công, đơn phép được duyệt và tính lại đi trễ/về sớm theo buổi
+        var empEntity = await _db.Employees.AsNoTracking().FirstAsync(e => e.Id == targetEmp.Id, ct);
 
         var disputes = await _db.TimesheetDisputes
             .AsNoTracking()
             .Where(d => d.EmployeeCode == targetEmp.EmployeeCode && (pub == null || d.PublicationId == pub.PublicationId))
             .ToListAsync(ct);
 
-        // 8. Tổng hợp số liệu và chi tiết từng ngày
-        decimal workDays = 0m;
-        decimal holidayDays = 0m;
-        decimal annualLeaveDays = 0m;
-        decimal paidLeaveDays = 0m;
-        decimal unpaidLeaveDays = 0m;
-        int lateArrivalCount = 0;
-        int earlyDepartureCount = 0;
-        int totalLateMinutes = 0;
-        int totalEarlyMinutes = 0;
-        int lateEarlyDaysCount = 0;
-
-        var dayItems = dayResults.Select(r =>
-        {
-            var rawCode = string.IsNullOrEmpty(r.Code) ? (r.AutoCode ?? "-") : r.Code;
-            codes.TryGetValue(rawCode, out var ac);
-
-            string dayOfWeekVi = r.Date.DayOfWeek switch
-            {
-                DayOfWeek.Monday => "Thứ Hai",
-                DayOfWeek.Tuesday => "Thứ Ba",
-                DayOfWeek.Wednesday => "Thứ Tư",
-                DayOfWeek.Thursday => "Thứ Năm",
-                DayOfWeek.Friday => "Thứ Sáu",
-                DayOfWeek.Saturday => "Thứ Bảy",
-                DayOfWeek.Sunday => "Chủ Nhật",
-                _ => ""
-            };
-
-            bool isLate = r.LateMinutes > 0;
-            bool isEarly = r.EarlyMinutes > 0;
-            if (isLate || isEarly)
-            {
-                lateEarlyDaysCount++;
-            }
-            if (isLate)
-            {
-                lateArrivalCount++;
-                totalLateMinutes += r.LateMinutes;
-            }
-            if (isEarly)
-            {
-                earlyDepartureCount++;
-                totalEarlyMinutes += r.EarlyMinutes;
-            }
-
-            bool isAnnualLeave = rawCode == "P" || rawCode == "P/2" || rawCode == "P/2K" || (ac != null && ac.AnnualLeaveValue > 0);
-            bool isPaidLeave = (ac != null && ac.PaidLeaveValue > 0) || rawCode == "B" || rawCode == "CD" || rawCode == "Ro" || rawCode == "K";
-            bool isUnpaidLeave = rawCode == "KP" || rawCode == "V" || rawCode == "N" || (ac != null && ac.FundType == 0 && ac.WorkValue == 0 && ac.HolidayValue == 0 && ac.PaidLeaveValue == 0 && rawCode != "OFF" && rawCode != "L" && rawCode != "?");
-            bool isHoliday = rawCode == "L" || (ac != null && ac.HolidayValue > 0);
-            bool isWeekendOff = rawCode == "OFF" || (!r.OutOfEmployment && r.Date.DayOfWeek == DayOfWeek.Sunday && rawCode == "-");
-
-            if (!r.OutOfEmployment)
-            {
-                if (ac != null)
-                {
-                    workDays += ac.WorkValue;
-                    holidayDays += ac.HolidayValue;
-                    annualLeaveDays += ac.AnnualLeaveValue;
-                    paidLeaveDays += ac.PaidLeaveValue;
-                    if (ac.FundType == 0 && ac.WorkValue == 0 && ac.HolidayValue == 0 && ac.PaidLeaveValue == 0 && rawCode != "OFF" && rawCode != "?")
-                    {
-                        unpaidLeaveDays += 1m;
-                    }
-                }
-                else
-                {
-                    if (rawCode == "1") workDays += 1m;
-                    else if (rawCode == "0.5" || rawCode == "1/2") workDays += 0.5m;
-                    else if (rawCode == "P") annualLeaveDays += 1m;
-                    else if (rawCode == "P/2" || rawCode == "1/2P" || rawCode == "P/2K") { annualLeaveDays += 0.5m; workDays += 0.5m; }
-                    else if (rawCode == "KP" || rawCode == "V" || rawCode == "N") unpaidLeaveDays += 1m;
-                    else if (rawCode == "L") holidayDays += 1m;
-                    else if (rawCode == "CD" || rawCode == "B" || rawCode == "Ro" || rawCode == "K") paidLeaveDays += 1m;
-                    else if (r.PaidValue > 0) workDays += r.PaidValue;
-                }
-            }
-
-            string leaveCategory = isAnnualLeave ? "ANNUAL_LEAVE"
-                                 : isPaidLeave ? "PAID_LEAVE"
-                                 : isUnpaidLeave ? "UNPAID_LEAVE"
-                                 : isHoliday ? "HOLIDAY"
-                                 : isWeekendOff ? "WEEKEND_OFF"
-                                 : "WORK";
-
-            string categoryLabel = r.OutOfEmployment ? "Ngoài kỳ làm việc"
-                                 : isAnnualLeave ? (rawCode == "P/2" || rawCode == "P/2K" ? "Nửa ngày phép" : "Phép năm")
-                                 : isPaidLeave ? (ac?.Name ?? "Nghỉ hưởng lương")
-                                 : isUnpaidLeave ? "Không phép"
-                                 : isHoliday ? "Nghỉ lễ"
-                                 : isWeekendOff ? "Nghỉ tuần"
-                                 : rawCode == "?" ? "Thiếu quẹt (?)"
-                                 : isLate ? $"Đi trễ ({r.LateMinutes}p)"
-                                 : isEarly ? $"Về sớm ({r.EarlyMinutes}p)"
-                                 : (ac?.Name ?? "Đi làm đủ");
-
-            var dayDispute = disputes.FirstOrDefault(d => d.WorkDate.HasValue && d.WorkDate.Value.Date == r.Date.Date);
-
-            return new
-            {
-                date = r.Date.ToString("yyyy-MM-dd"),
-                dateDisplay = r.Date.ToString("dd/MM/yyyy"),
-                day = r.Date.Day,
-                dayOfWeek = dayOfWeekVi,
-                code = rawCode,
-                codeName = ac?.Name ?? rawCode,
-                color = ac?.Color ?? (isLate ? "#DC2626" : isAnnualLeave ? "#D97706" : isUnpaidLeave ? "#991B1B" : "#16A34A"),
-                inTime = r.InTime ?? (r.InMin.HasValue ? $"{r.InMin / 60:D2}:{r.InMin % 60:D2}" : null),
-                outTime = r.OutTime ?? (r.OutMin.HasValue ? $"{r.OutMin / 60:D2}:{r.OutMin % 60:D2}" : null),
-                workedMinutes = r.WorkedMinutes ?? 0,
-                lateMinutes = (int)r.LateMinutes,
-                earlyMinutes = (int)r.EarlyMinutes,
-                isLate,
-                isEarly,
-                isLeave = isAnnualLeave || isPaidLeave || isUnpaidLeave,
-                leaveCategory,
-                categoryLabel,
-                paidValue = r.PaidValue,
-                isManual = r.IsManual,
-                manualReason = r.ManualReason,
-                isOutOfEmployment = r.OutOfEmployment,
-                hasDispute = dayDispute != null,
-                disputeStatus = dayDispute?.Status,
-                disputeContent = dayDispute?.Content,
-                disputeResponse = dayDispute?.HRResponse
-            };
-        }).ToList();
-
-        decimal totalPaidDays = workDays + holidayDays + annualLeaveDays + paidLeaveDays;
-        decimal totalLeaveDays = annualLeaveDays + paidLeaveDays;
-        int totalLateEarlyOccurrences = lateArrivalCount + earlyDepartureCount;
+        var computed = await BuildTimesheetDaysAndSummaryAsync(_db, empEntity, targetPeriod, disputes, ct);
         bool isClosedOrPublished = targetPeriod.Status == PeriodStatus.Closed || pub != null;
 
         return Ok(new
@@ -815,41 +522,24 @@ public class HrTimesheetController : ControllerBase
                 tenureDisplay = $"{tenureYears} năm"
             },
             employeesList,
-            leaveBalance = new
-            {
-                year = targetYear,
-                month = targetPeriod.Month,
-                annualOpening = balance.AnnualOpening,
-                carryOpening = balance.CarryOpening,
-                compOpening = balance.CompOpening,
-                opening = balance.AnnualOpening + balance.CarryOpening,
-                accrued = balance.Accrued,
-                totalOpening = balance.TotalAnnualEarned,
-                totalEarned = balance.TotalAnnualEarned,
-                monthUsed = balance.MonthUsed > 0 ? balance.MonthUsed : annualLeaveDays,
-                monthAnnualUsed = balance.MonthAnnualUsed,
-                used = balance.TotalUsed > 0 ? balance.TotalUsed : annualLeaveDays,
-                held = balance.PendingDays,
-                available = (balance.MonthUsed == 0 && annualLeaveDays > 0) ? Math.Max(0, balance.AvailableBalance - annualLeaveDays) : balance.AvailableBalance,
-                isExhausted = balance.IsExhausted
-            },
+            leaveBalance = BuildLeaveBalancePayload(balance, targetPeriod, computed),
             summary = new
             {
-                workDays,
-                holidayDays,
-                annualLeaveDays,
-                paidLeaveDays,
-                unpaidLeaveDays,
-                totalLeaveDays,
-                paidDays = totalPaidDays,
-                lateArrivalCount,
-                earlyDepartureCount,
-                lateEarlyDaysCount,
-                totalLateEarlyOccurrences,
-                totalLateMinutes,
-                totalEarlyMinutes
+                workDays = computed.WorkDays,
+                holidayDays = computed.HolidayDays,
+                annualLeaveDays = computed.AnnualLeaveDays,
+                paidLeaveDays = computed.PaidLeaveDays,
+                unpaidLeaveDays = computed.UnpaidLeaveDays,
+                totalLeaveDays = computed.TotalLeaveDays,
+                paidDays = computed.TotalPaidDays,
+                lateArrivalCount = computed.LateArrivalCount,
+                earlyDepartureCount = computed.EarlyDepartureCount,
+                lateEarlyDaysCount = computed.LateEarlyDaysCount,
+                totalLateEarlyOccurrences = computed.TotalLateEarlyOccurrences,
+                totalLateMinutes = computed.TotalLateMinutes,
+                totalEarlyMinutes = computed.TotalEarlyMinutes
             },
-            days = dayItems,
+            days = computed.Days,
             disputes = disputes.Select(d => new
             {
                 d.DisputeId,
@@ -860,5 +550,327 @@ public class HrTimesheetController : ControllerBase
                 createdAt = d.CreatedAtUtc.ToString("dd/MM/yyyy HH:mm")
             }).ToList()
         });
+    }
+
+    internal static object BuildLeaveBalancePayload(
+        LeaveBalanceDetailDto balance,
+        Period targetPeriod,
+        TimesheetComputedData computed)
+    {
+        bool isClosed = targetPeriod.Status == PeriodStatus.Closed;
+        decimal effectiveMonthUsed = isClosed
+            ? Math.Max(balance.MonthUsed, computed.AnnualLeaveDays)
+            : computed.AnnualLeaveDays;
+        decimal effectiveMonthAnnualUsed = isClosed
+            ? Math.Max(balance.MonthAnnualUsed, computed.AnnualLeaveDays)
+            : computed.AnnualLeaveDays;
+        decimal effectiveUsed = isClosed
+            ? Math.Max(balance.TotalUsed, effectiveMonthUsed)
+            : (balance.TotalUsed - balance.MonthUsed + effectiveMonthUsed);
+        decimal effectiveAvailable = Math.Max(0m, balance.TotalAnnualEarned - effectiveMonthUsed - balance.PendingDays);
+
+        return new
+        {
+            year = targetPeriod.Year,
+            month = targetPeriod.Month,
+            annualOpening = balance.AnnualOpening,
+            carryOpening = balance.CarryOpening,
+            compOpening = balance.CompOpening,
+            opening = balance.AnnualOpening,
+            accrued = balance.Accrued,
+            totalOpening = balance.TotalAnnualEarned,
+            totalEarned = balance.TotalAnnualEarned,
+            monthUsed = effectiveMonthUsed,
+            monthAnnualUsed = effectiveMonthAnnualUsed,
+            used = effectiveUsed,
+            held = balance.PendingDays,
+            available = effectiveAvailable,
+            isExhausted = effectiveAvailable <= 0m
+        };
+    }
+
+    internal sealed record TimesheetComputedData(
+        decimal WorkDays,
+        decimal HolidayDays,
+        decimal AnnualLeaveDays,
+        decimal PaidLeaveDays,
+        decimal UnpaidLeaveDays,
+        decimal TotalLeaveDays,
+        decimal TotalPaidDays,
+        int LateArrivalCount,
+        int EarlyDepartureCount,
+        int LateEarlyDaysCount,
+        int TotalLateEarlyOccurrences,
+        int TotalLateMinutes,
+        int TotalEarlyMinutes,
+        List<object> Days);
+
+    internal static async Task<TimesheetComputedData> BuildTimesheetDaysAndSummaryAsync(
+        AppDbContext db,
+        Employee emp,
+        Period targetPeriod,
+        List<TimesheetDispute>? disputes,
+        CancellationToken ct)
+    {
+        var rawDayResults = await db.DayResults
+            .AsNoTracking()
+            .Where(r => r.PeriodId == targetPeriod.Id && r.EmployeeId == emp.Id)
+            .OrderBy(r => r.Date)
+            .ToListAsync(ct);
+
+        var codesList = await db.AttendanceCodes
+            .AsNoTracking()
+            .Where(c => c.CompanyId == emp.CompanyId)
+            .ToListAsync(ct);
+
+        var codes = codesList
+            .GroupBy(c => c.Code, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+
+        var codeDefs = codesList
+            .GroupBy(c => c.Code, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g =>
+            {
+                var c = g.First();
+                return new CodeDef
+                {
+                    Code = c.Code,
+                    Name = c.Name,
+                    WorkValue = c.WorkValue,
+                    HolidayValue = c.HolidayValue,
+                    AnnualLeaveValue = c.AnnualLeaveValue,
+                    PaidLeaveValue = c.PaidLeaveValue,
+                    FundType = (FundType)c.FundType,
+                    FundDeduct = c.FundDeduct,
+                    IsHalfLeave = c.IsHalfLeave,
+                    Color = c.Color,
+                    SortOrder = c.SortOrder,
+                    IsSystem = c.IsSystem
+                };
+            }, StringComparer.OrdinalIgnoreCase);
+
+        var approvedLeaves = await LeaveService.BuildApprovedLeaveMapAsync(
+            db, emp.CompanyId, new List<Employee> { emp }, targetPeriod.FromDate.Date, targetPeriod.ToDate.Date, ct);
+
+        var calEntities = await db.CalendarDays
+            .AsNoTracking()
+            .Where(c => c.CompanyId == emp.CompanyId && c.Date >= targetPeriod.FromDate.Date && c.Date <= targetPeriod.ToDate.Date)
+            .ToListAsync(ct);
+        var calEntityMap = calEntities.GroupBy(c => c.Date.Date).ToDictionary(g => g.Key, g => g.First());
+        var calTypeMap = calEntityMap.ToDictionary(kv => kv.Key, kv => (DayType)kv.Value.DayType);
+
+        var dayResults = LeaveService.MergePeriodDayResultsWithApprovedLeaves(
+            targetPeriod.Id, targetPeriod.FromDate, targetPeriod.ToDate, new List<Employee> { emp },
+            rawDayResults, approvedLeaves, calTypeMap, codeDefs)
+            .OrderBy(r => r.Date)
+            .ToList();
+
+        var engParamsMap = await LeaveService.ResolveEmployeeEngineParamsMapAsync(
+            db, emp.CompanyId, new[] { emp }, targetPeriod.ToDate, ct);
+        var engParams = engParamsMap[emp.Id];
+
+        decimal workDays = 0m;
+        decimal holidayDays = 0m;
+        decimal annualLeaveDays = 0m;
+        decimal paidLeaveDays = 0m;
+        decimal unpaidLeaveDays = 0m;
+        int lateArrivalCount = 0;
+        int earlyDepartureCount = 0;
+        int totalLateMinutes = 0;
+        int totalEarlyMinutes = 0;
+        int lateEarlyDaysCount = 0;
+
+        var dayItems = new List<object>();
+
+        foreach (var r in dayResults)
+        {
+            var rawCode = string.IsNullOrEmpty(r.Code) ? (r.AutoCode ?? "-") : r.Code;
+            codes.TryGetValue(rawCode, out var ac);
+            codeDefs.TryGetValue(rawCode, out var codeDef);
+
+            var (effLate, effEarly) = LeaveService.ComputeSessionAdjustedLateEarly(
+                r,
+                rawCode,
+                codeDef,
+                emp,
+                engParams,
+                LeaveService.ToEngineCalendarDay(r.Date, calEntityMap),
+                codeDefs,
+                preserveZeroGraceOnLate: true);
+
+            string dayOfWeekVi = r.Date.DayOfWeek switch
+            {
+                DayOfWeek.Monday => "Thứ Hai",
+                DayOfWeek.Tuesday => "Thứ Ba",
+                DayOfWeek.Wednesday => "Thứ Tư",
+                DayOfWeek.Thursday => "Thứ Năm",
+                DayOfWeek.Friday => "Thứ Sáu",
+                DayOfWeek.Saturday => "Thứ Bảy",
+                DayOfWeek.Sunday => "Chủ Nhật",
+                _ => ""
+            };
+
+            bool isLate = effLate > 0;
+            bool isEarly = effEarly > 0;
+            if (isLate || isEarly) lateEarlyDaysCount++;
+            if (isLate)
+            {
+                lateArrivalCount++;
+                totalLateMinutes += effLate;
+            }
+            if (isEarly)
+            {
+                earlyDepartureCount++;
+                totalEarlyMinutes += effEarly;
+            }
+
+            bool isAnnualLeave = string.Equals(rawCode, "P", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(rawCode, "P/2", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(rawCode, "P/2K", StringComparison.OrdinalIgnoreCase) ||
+                                 (ac != null && ac.AnnualLeaveValue > 0);
+            bool isPaidLeave = (ac != null && ac.PaidLeaveValue > 0) ||
+                               string.Equals(rawCode, "B", StringComparison.OrdinalIgnoreCase) ||
+                               string.Equals(rawCode, "CD", StringComparison.OrdinalIgnoreCase) ||
+                               string.Equals(rawCode, "Ro", StringComparison.OrdinalIgnoreCase) ||
+                               string.Equals(rawCode, "K", StringComparison.OrdinalIgnoreCase);
+            bool isUnpaidLeave = string.Equals(rawCode, "KP", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(rawCode, "V", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(rawCode, "N", StringComparison.OrdinalIgnoreCase) ||
+                                 (ac != null && ac.FundType == 0 && ac.WorkValue == 0 && ac.HolidayValue == 0 && ac.PaidLeaveValue == 0 &&
+                                  !string.Equals(rawCode, "OFF", StringComparison.OrdinalIgnoreCase) &&
+                                  !string.Equals(rawCode, "L", StringComparison.OrdinalIgnoreCase) &&
+                                  rawCode != "?");
+            bool isHoliday = string.Equals(rawCode, "L", StringComparison.OrdinalIgnoreCase) || (ac != null && ac.HolidayValue > 0);
+            bool isWeekendOff = string.Equals(rawCode, "OFF", StringComparison.OrdinalIgnoreCase) ||
+                                (!r.OutOfEmployment && r.Date.DayOfWeek == DayOfWeek.Sunday && rawCode == "-");
+
+            decimal effPaidValue = ac != null ? (ac.WorkValue + ac.HolidayValue + ac.AnnualLeaveValue + ac.PaidLeaveValue) : r.PaidValue;
+
+            if (!r.OutOfEmployment)
+            {
+                if (ac != null)
+                {
+                    workDays += ac.WorkValue;
+                    holidayDays += ac.HolidayValue;
+                    annualLeaveDays += ac.AnnualLeaveValue;
+                    paidLeaveDays += ac.PaidLeaveValue;
+                    if (ac.FundType == 0 && ac.WorkValue == 0 && ac.HolidayValue == 0 && ac.PaidLeaveValue == 0 &&
+                        !string.Equals(rawCode, "OFF", StringComparison.OrdinalIgnoreCase) && rawCode != "?")
+                    {
+                        unpaidLeaveDays += 1m;
+                    }
+                }
+                else
+                {
+                    if (rawCode == "1") { workDays += 1m; effPaidValue = 1m; }
+                    else if (rawCode == "0.5" || rawCode == "1/2") { workDays += 0.5m; effPaidValue = 0.5m; }
+                    else if (string.Equals(rawCode, "P", StringComparison.OrdinalIgnoreCase)) { annualLeaveDays += 1m; effPaidValue = 1m; }
+                    else if (string.Equals(rawCode, "P/2", StringComparison.OrdinalIgnoreCase) || string.Equals(rawCode, "1/2P", StringComparison.OrdinalIgnoreCase)) { annualLeaveDays += 0.5m; workDays += 0.5m; effPaidValue = 1m; }
+                    else if (string.Equals(rawCode, "P/2K", StringComparison.OrdinalIgnoreCase)) { annualLeaveDays += 0.5m; effPaidValue = 0.5m; }
+                    else if (string.Equals(rawCode, "KP", StringComparison.OrdinalIgnoreCase) || string.Equals(rawCode, "V", StringComparison.OrdinalIgnoreCase) || string.Equals(rawCode, "N", StringComparison.OrdinalIgnoreCase)) unpaidLeaveDays += 1m;
+                    else if (string.Equals(rawCode, "L", StringComparison.OrdinalIgnoreCase)) { holidayDays += 1m; effPaidValue = 1m; }
+                    else if (string.Equals(rawCode, "CD", StringComparison.OrdinalIgnoreCase) || string.Equals(rawCode, "B", StringComparison.OrdinalIgnoreCase) || string.Equals(rawCode, "Ro", StringComparison.OrdinalIgnoreCase) || string.Equals(rawCode, "K", StringComparison.OrdinalIgnoreCase)) { paidLeaveDays += 1m; effPaidValue = 1m; }
+                    else if (r.PaidValue > 0) workDays += r.PaidValue;
+                }
+            }
+
+            string leaveCategory = isAnnualLeave ? "ANNUAL_LEAVE"
+                                 : isPaidLeave ? "PAID_LEAVE"
+                                 : isUnpaidLeave ? "UNPAID_LEAVE"
+                                 : isHoliday ? "HOLIDAY"
+                                 : isWeekendOff ? "WEEKEND_OFF"
+                                 : "WORK";
+
+            string categoryLabel = r.OutOfEmployment ? "Ngoài kỳ làm việc"
+                                 : isAnnualLeave ? (string.Equals(rawCode, "P/2", StringComparison.OrdinalIgnoreCase) || string.Equals(rawCode, "P/2K", StringComparison.OrdinalIgnoreCase) ? "Nửa ngày phép" : "Phép năm")
+                                 : isPaidLeave ? (ac?.Name ?? "Nghỉ hưởng lương")
+                                 : isUnpaidLeave ? "Không phép"
+                                 : isHoliday ? "Nghỉ lễ"
+                                 : isWeekendOff ? "Nghỉ tuần"
+                                 : rawCode == "?" ? "Thiếu quẹt (?)"
+                                 : isLate ? $"Đi trễ ({effLate}p)"
+                                 : isEarly ? $"Về sớm ({effEarly}p)"
+                                 : (ac?.Name ?? "Đi làm đủ");
+
+            if (disputes == null)
+            {
+                dayItems.Add(new
+                {
+                    date = r.Date.ToString("yyyy-MM-dd"),
+                    dateDisplay = r.Date.ToString("dd/MM/yyyy"),
+                    day = r.Date.Day,
+                    dayOfWeek = dayOfWeekVi,
+                    code = rawCode,
+                    codeName = ac?.Name ?? rawCode,
+                    color = ac?.Color ?? (isLate ? "#DC2626" : isAnnualLeave ? "#D97706" : isUnpaidLeave ? "#991B1B" : "#16A34A"),
+                    inTime = r.InTime ?? (r.InMin.HasValue ? $"{r.InMin / 60:D2}:{r.InMin % 60:D2}" : null),
+                    outTime = r.OutTime ?? (r.OutMin.HasValue ? $"{r.OutMin / 60:D2}:{r.OutMin % 60:D2}" : null),
+                    workedMinutes = r.WorkedMinutes ?? 0,
+                    lateMinutes = effLate,
+                    earlyMinutes = effEarly,
+                    isLate,
+                    isEarly,
+                    isLeave = isAnnualLeave || isPaidLeave || isUnpaidLeave,
+                    leaveCategory,
+                    categoryLabel,
+                    paidValue = effPaidValue,
+                    isManual = r.IsManual,
+                    manualReason = r.ManualReason,
+                    isOutOfEmployment = r.OutOfEmployment
+                });
+            }
+            else
+            {
+                var dayDispute = disputes.FirstOrDefault(d => d.WorkDate.HasValue && d.WorkDate.Value.Date == r.Date.Date);
+                dayItems.Add(new
+                {
+                    date = r.Date.ToString("yyyy-MM-dd"),
+                    dateDisplay = r.Date.ToString("dd/MM/yyyy"),
+                    day = r.Date.Day,
+                    dayOfWeek = dayOfWeekVi,
+                    code = rawCode,
+                    codeName = ac?.Name ?? rawCode,
+                    color = ac?.Color ?? (isLate ? "#DC2626" : isAnnualLeave ? "#D97706" : isUnpaidLeave ? "#991B1B" : "#16A34A"),
+                    inTime = r.InTime ?? (r.InMin.HasValue ? $"{r.InMin / 60:D2}:{r.InMin % 60:D2}" : null),
+                    outTime = r.OutTime ?? (r.OutMin.HasValue ? $"{r.OutMin / 60:D2}:{r.OutMin % 60:D2}" : null),
+                    workedMinutes = r.WorkedMinutes ?? 0,
+                    lateMinutes = effLate,
+                    earlyMinutes = effEarly,
+                    isLate,
+                    isEarly,
+                    isLeave = isAnnualLeave || isPaidLeave || isUnpaidLeave,
+                    leaveCategory,
+                    categoryLabel,
+                    paidValue = effPaidValue,
+                    isManual = r.IsManual,
+                    manualReason = r.ManualReason,
+                    isOutOfEmployment = r.OutOfEmployment,
+                    hasDispute = dayDispute != null,
+                    disputeStatus = dayDispute?.Status,
+                    disputeContent = dayDispute?.Content,
+                    disputeResponse = dayDispute?.HRResponse
+                });
+            }
+        }
+
+        decimal totalPaidDays = workDays + holidayDays + annualLeaveDays + paidLeaveDays;
+        decimal totalLeaveDays = annualLeaveDays + paidLeaveDays;
+        int totalLateEarlyOccurrences = lateArrivalCount + earlyDepartureCount;
+
+        return new TimesheetComputedData(
+            workDays,
+            holidayDays,
+            annualLeaveDays,
+            paidLeaveDays,
+            unpaidLeaveDays,
+            totalLeaveDays,
+            totalPaidDays,
+            lateArrivalCount,
+            earlyDepartureCount,
+            lateEarlyDaysCount,
+            totalLateEarlyOccurrences,
+            totalLateMinutes,
+            totalEarlyMinutes,
+            dayItems);
     }
 }

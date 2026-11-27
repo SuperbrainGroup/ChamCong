@@ -57,7 +57,10 @@ public class ExcelExportService : IExcelExportService
 
         // Map kết quả theo (EmployeeId, Date)
         var resultMap = dayResults
-            .ToDictionary(r => (r.EmployeeId, r.Date.Date));
+            .GroupBy(r => (r.EmployeeId, r.Date.Date))
+            .ToDictionary(g => g.Key, g => g.First());
+
+        var codesIgnoreCase = new Dictionary<string, CodeDef>(codes, StringComparer.OrdinalIgnoreCase);
 
         // -------------------------------------------------------------
         // KHỐI 1: BẢNG CHẤM CÔNG
@@ -205,7 +208,7 @@ public class ExcelExportService : IExcelExportService
                     }
 
                     // Tô màu mã ký hiệu theo định nghĩa
-                    if (codes.TryGetValue(res.Code, out var cDef) && !string.IsNullOrEmpty(cDef.Color))
+                    if (codesIgnoreCase.TryGetValue(res.Code, out var cDef) && !string.IsNullOrEmpty(cDef.Color))
                     {
                         try
                         {
@@ -235,8 +238,22 @@ public class ExcelExportService : IExcelExportService
             ws1.Cell(row, 10).FormulaA1 = $"H{row}";
             ws1.Cell(row, 10).Style.NumberFormat.Format = "0.0";
 
-            // K (col 11) Nghỉ phép năm = COUNTIF(P) + COUNTIF(BL) + 0.5 * (COUNTIF(P/2) + COUNTIF(P/2K) + COUNTIF(BL/2))
-            ws1.Cell(row, 11).FormulaA1 = $"COUNTIF({dateRangeStr}, \"P\") + COUNTIF({dateRangeStr}, \"BL\") + 0.5 * (COUNTIF({dateRangeStr}, \"P/2\") + COUNTIF({dateRangeStr}, \"P/2K\") + COUNTIF({dateRangeStr}, \"BL/2\"))";
+            // K (col 11) Nghỉ phép năm = COUNTIF(P) + COUNTIF(BL) + 0.5 * (COUNTIF(P/2) + COUNTIF(P/2K) + COUNTIF(BL/2)) + các mã phép năm tùy chỉnh khác
+            var extraAnnualTerms = codesIgnoreCase.Values
+                .Where(c => c.AnnualLeaveValue > 0 &&
+                            !string.Equals(c.Code, "P", StringComparison.OrdinalIgnoreCase) &&
+                            !string.Equals(c.Code, "BL", StringComparison.OrdinalIgnoreCase) &&
+                            !string.Equals(c.Code, "P/2", StringComparison.OrdinalIgnoreCase) &&
+                            !string.Equals(c.Code, "P/2K", StringComparison.OrdinalIgnoreCase) &&
+                            !string.Equals(c.Code, "BL/2", StringComparison.OrdinalIgnoreCase))
+                .Select(c => $"{c.AnnualLeaveValue.ToString(CultureInfo.InvariantCulture)} * COUNTIF({dateRangeStr}, \"{c.Code}\")")
+                .ToList();
+            var annualLeaveFormula = $"COUNTIF({dateRangeStr}, \"P\") + COUNTIF({dateRangeStr}, \"BL\") + 0.5 * (COUNTIF({dateRangeStr}, \"P/2\") + COUNTIF({dateRangeStr}, \"P/2K\") + COUNTIF({dateRangeStr}, \"BL/2\"))";
+            if (extraAnnualTerms.Count > 0)
+            {
+                annualLeaveFormula += " + " + string.Join(" + ", extraAnnualTerms);
+            }
+            ws1.Cell(row, 11).FormulaA1 = annualLeaveFormula;
             ws1.Cell(row, 11).Style.NumberFormat.Format = "0.0";
 
             // L (col 12) Phép năm còn lại = liên kết tới cột Y (Tồn phép tại T{period.Month}) trong Sheet "Phép năm"
@@ -688,8 +705,8 @@ public class ExcelExportService : IExcelExportService
             ws3.Cell(row3, 24).Style.Font.Bold = true;
             ws3.Cell(row3, 24).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
 
-            // Y: Tồn phép (Tại T{period.Month}) = IF((J - X) < 0, 0, J - X)
-            ws3.Cell(row3, 25).FormulaA1 = $"IF((J{row3}-X{row3})<0, 0, J{row3}-X{row3})";
+            // Y: Tồn phép (Tại T{period.Month}) = IF((J - W) < 0, 0, J - W)
+            ws3.Cell(row3, 25).FormulaA1 = $"IF((J{row3}-W{row3})<0, 0, J{row3}-W{row3})";
             ws3.Cell(row3, 25).Style.NumberFormat.Format = "0.#";
             ws3.Cell(row3, 25).Style.Font.Bold = true;
             ws3.Cell(row3, 25).Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;

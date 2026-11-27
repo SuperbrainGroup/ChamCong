@@ -36,6 +36,7 @@ public interface IEmployeeRequestService
     Task CancelRequestAsync(int requestId, string employeeCode, CancellationToken ct = default);
     Task DeleteRequestByHrAsync(int requestId, int hrUserId, CancellationToken ct = default);
     Task<decimal> GetAvailableLeaveBalanceAsync(string employeeCode, int year, int? companyId = null, CancellationToken ct = default);
+    Task SaveAttachmentsAsync(int requestId, List<IFormFile> files, CancellationToken ct = default);
 }
 
 public class EmployeeRequestService : IEmployeeRequestService
@@ -546,7 +547,7 @@ public class EmployeeRequestService : IEmployeeRequestService
         return req;
     }
 
-    private async Task SaveAttachmentsAsync(int requestId, List<IFormFile> files, CancellationToken ct)
+    public async Task SaveAttachmentsAsync(int requestId, List<IFormFile> files, CancellationToken ct = default)
     {
         var storageDir = GetEvidenceStoragePath();
         foreach (var file in files.Take(10))

@@ -74,12 +74,17 @@ const allowedEmployeeViews = [
   'ess-devices'
 ];
 
-const resolveValidView = (candidateView: string | null | undefined, role?: string): string => {
+const resolveValidView = (candidateView: string | null | undefined, role?: string, employeeType?: string): string => {
   const defaultView = role === 'Employee' ? 'ess-portal' : role === 'Admin' ? 'admin-dashboard' : 'operator';
   if (!candidateView) return defaultView;
 
   const clean = candidateView.trim().replace(/^#\/?/, '').replace(/\/$/, '');
   if (!clean) return defaultView;
+
+  const isScheduleEligible = employeeType === 'PARTTIME' || employeeType === 'REMOTE';
+  if (clean === 'ess-schedules' && !isScheduleEligible) {
+    return defaultView;
+  }
 
   if (role === 'Employee') {
     return allowedEmployeeViews.includes(clean) ? clean : 'ess-portal';
@@ -98,25 +103,38 @@ const MainLayout: React.FC = () => {
     const savedView = localStorage.getItem('chamcong_current_view');
     const savedUser = localStorage.getItem('user');
     let role = 'HR';
+    let empType: string | undefined;
     if (savedUser) {
       try {
-        role = JSON.parse(savedUser).role;
+        const parsed = JSON.parse(savedUser);
+        role = parsed.role;
+        empType = parsed.employeeType;
       } catch { }
     }
-    return resolveValidView(hash || savedView, role);
+    return resolveValidView(hash || savedView, role, empType);
   });
   const [showManualChangePwd, setShowManualChangePwd] = useState<boolean>(false);
   const [isMobileScreen, setIsMobileScreen] = useState<boolean>(() => window.innerWidth <= 768);
   const [forceMobileView, setForceMobileView] = useState<boolean>(false);
 
   const navigateToView = (v: string) => {
-    const valid = resolveValidView(v, user?.role);
+    const valid = resolveValidView(v, user?.role, user?.employeeType);
     setCurrentView(valid);
     localStorage.setItem('chamcong_current_view', valid);
     if (window.location.hash !== `#/${valid}`) {
       window.location.hash = `#/${valid}`;
     }
   };
+
+  // Chặn truy cập ess-schedules nếu người dùng không phải PARTTIME hoặc REMOTE (kể cả HR full time)
+  React.useEffect(() => {
+    if (user) {
+      const isScheduleEligible = user.employeeType === 'PARTTIME' || user.employeeType === 'REMOTE';
+      if (currentView === 'ess-schedules' && !isScheduleEligible) {
+        navigateToView(user.role === 'Admin' ? 'admin-dashboard' : user.role === 'Employee' ? 'ess-portal' : 'operator');
+      }
+    }
+  }, [user?.employeeType, currentView]);
 
   React.useEffect(() => {
     const handleResize = () => {
@@ -288,42 +306,6 @@ const MainLayout: React.FC = () => {
         }}
         onOpenChangePassword={() => setShowManualChangePwd(true)}
       >
-        {/* Banner nhỏ hỗ trợ Admin / Quản lý khi xem thử Cổng Tự Chấm Công */}
-        {currentView === 'ess-portal' && (
-          <div
-            style={{
-              backgroundColor: '#0056B3',
-              color: '#ffffff',
-              padding: '8px 16px',
-              marginBottom: '16px',
-              borderRadius: '8px',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              fontSize: '13px',
-              fontWeight: 600,
-              boxShadow: '0 2px 4px rgba(0,0,0,0.06)'
-            }}
-          >
-            <div>💻 Cổng tự chấm công cá nhân trên PC (Xác thực MAC Address).</div>
-            <button
-              onClick={handleBack}
-              style={{
-                backgroundColor: '#FFC72C',
-                color: '#0F172A',
-                border: 'none',
-                borderRadius: '6px',
-                padding: '4px 12px',
-                fontSize: '12px',
-                fontWeight: 700,
-                cursor: 'pointer'
-              }}
-            >
-              ← Quay lại Bảng Quản Trị
-            </button>
-          </div>
-        )}
-
         <Suspense fallback={<ViewLoadingFallback />}>
           {renderView()}
         </Suspense>

@@ -22,7 +22,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\ChamCong.Engine\ChamCong.Engine.csproj" />
     <ProjectReference Include="..\..\src\ChamCong.Api\ChamCong.Api.csproj" />
   </ItemGroup>
 

@@ -440,5 +440,562 @@ public class EngineTests
         // Kiểm tra sheet Chấm công: Cột 12 tham chiếu Sheet Phép năm cột Y7 (Tồn phép Tại T8)
         var wsChamCong = wb.Worksheet("Chấm công");
         Assert.Equal("'Phép năm'!Y7", wsChamCong.Cell(6, 12).FormulaA1);
+
+        // Kiểm tra công thức Tồn phép (cột Y) = Tổng phép hưởng (J) - Đã dùng trong tháng (W)
+        Assert.Equal("IF((J7-W7)<0, 0, J7-W7)", wsPhepNam.Cell(7, 25).FormulaA1);
+    }
+
+    [Fact]
+    public void ExportAttendanceSheet_PhepNam_TonPhep_SubtractsCurrentMonthUsedNotCumulative()
+    {
+        var exportService = new ChamCong.Api.Services.ExcelExportService();
+        var company = new ChamCong.Api.Data.Company { Id = 1, Code = "SB", Name = "Superbrain Headquarters" };
+        var period = new ChamCong.Api.Data.Period
+        {
+            Id = 1,
+            CompanyId = 1,
+            Month = 2,
+            Year = 2026,
+            FromDate = new DateTime(2026, 2, 1),
+            ToDate = new DateTime(2026, 2, 28),
+            StandardDays = 24
+        };
+        var employees = new List<ChamCong.Api.Data.Employee>
+        {
+            new ChamCong.Api.Data.Employee { Id = 10, EmployeeCode = "SB010", FullName = "Trần Thị B", CompanyId = 1, StartDate = new DateTime(2020, 1, 1) }
+        };
+        var departments = new Dictionary<int, ChamCong.Api.Data.Department>();
+        var dayResults = new List<ChamCong.Api.Data.DayResult>();
+        var notes = new Dictionary<int, string>();
+        var codes = new Dictionary<string, ChamCong.Engine.CodeDef>();
+
+        // T1 nghỉ 1 ngày, T2 nghỉ 1 ngày => Dùng lũy kế = 2, Đã dùng trong T2 = 1
+        var yearlyLeave = new Dictionary<int, Dictionary<int, decimal>>
+        {
+            [10] = new Dictionary<int, decimal> { [1] = 1m, [2] = 1m }
+        };
+        var leaveBalances = new Dictionary<int, ChamCong.Api.Services.LeaveBalanceDetailDto>
+        {
+            [10] = new ChamCong.Api.Services.LeaveBalanceDetailDto(
+                EmployeeId: 10,
+                EmployeeCode: "SB010",
+                FullName: "Trần Thị B",
+                Year: 2026,
+                AnnualOpening: 2m,
+                CarryOpening: 0m,
+                CompOpening: 0m,
+                Accrued: 0m,
+                TotalAnnualEarned: 2m,
+                AnnualUsed: 2m,
+                CarryUsed: 0m,
+                CompUsed: 0m,
+                TotalUsed: 2m,
+                PendingDays: 0m,
+                AvailableBalance: 1m,
+                IsExhausted: false,
+                Month: 2,
+                MonthUsed: 1m,
+                MonthAnnualUsed: 1m)
+        };
+
+        var bytes = exportService.ExportAttendanceSheet(company, period, employees, departments, dayResults, notes, codes, isDraft: false, yearlyLeave, leaveBalances);
+        using var ms = new MemoryStream(bytes);
+        using var wb = new ClosedXML.Excel.XLWorkbook(ms);
+
+        var wsPhepNam = wb.Worksheet("Phép năm");
+        Assert.Equal("IF((J7-W7)<0, 0, J7-W7)", wsPhepNam.Cell(7, 25).FormulaA1);
+        Assert.Equal(2.0, wsPhepNam.Cell(7, 10).GetDouble()); // Tổng phép hưởng (J7) = 2
+        Assert.Equal(1.0, wsPhepNam.Cell(7, 23).GetDouble()); // Đã dùng trong T2 (W7) = 1
+        Assert.Equal(2.0, wsPhepNam.Cell(7, 24).GetDouble()); // Dùng lũy kế (X7) = 2
+        Assert.Equal(1.0, wsPhepNam.Cell(7, 25).GetDouble()); // Tồn phép (Y7) = J7 - W7 = 2 - 1 = 1
+    }
+
+    [Fact]
+    public async Task ExportExcel_Period11_IncludesApprovedLeaveAndManualOverrides_IncludingPrevMonth26To31()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase("ExportExcelLeaveTest_" + Guid.NewGuid())
+            .Options;
+        using var db = new AppDbContext(options);
+
+        var httpContext = new DefaultHttpContext();
+        httpContext.User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, "1"),
+            new Claim(ClaimTypes.Name, "hr"),
+            new Claim(ClaimTypes.Role, "HR")
+        }, "TestAuth"));
+        var httpAccessor = new HttpContextAccessor { HttpContext = httpContext };
+        var accessService = new AccessService(db, httpAccessor);
+        var auditService = new AuditService(db, httpAccessor);
+        var leaveService = new LeaveService(db);
+        var exportService = new ExcelExportService();
+        var pubService = new TimesheetPublicationService(db, Microsoft.Extensions.Logging.Abstractions.NullLogger<TimesheetPublicationService>.Instance);
+
+        var controller = new ChamCong.Api.Controllers.PeriodsController(
+            db, accessService, auditService, null!, null!, exportService, pubService, leaveService);
+
+        db.Companies.Add(new Company { Id = 1, Code = "SB", Name = "Superbrain" });
+        db.UserCompanies.Add(new UserCompany { UserId = 1, CompanyId = 1 });
+        db.Employees.Add(new Employee
+        {
+            Id = 101,
+            CompanyId = 1,
+            EmployeeCode = "SB101",
+            FullName = "Nguyễn Văn Test",
+            StartDate = new DateTime(2025, 1, 1)
+        });
+        db.LeaveFunds.Add(new LeaveFund { EmployeeId = 101, Year = 2026, AnnualOpening = 12m, CarryOpening = 0m, CompOpening = 0m });
+
+        foreach (var cd in Codes.Defaults())
+        {
+            db.AttendanceCodes.Add(new AttendanceCode
+            {
+                CompanyId = 1,
+                Code = cd.Code,
+                Name = cd.Name,
+                WorkValue = cd.WorkValue,
+                HolidayValue = cd.HolidayValue,
+                AnnualLeaveValue = cd.AnnualLeaveValue,
+                PaidLeaveValue = cd.PaidLeaveValue,
+                FundType = (byte)cd.FundType,
+                FundDeduct = cd.FundDeduct,
+                IsHalfLeave = cd.IsHalfLeave,
+                Color = cd.Color,
+                SortOrder = cd.SortOrder,
+                IsSystem = cd.IsSystem
+            });
+        }
+
+        // Kỳ công Tháng 11/2026 chạy từ 26/10/2026 đến 25/11/2026
+        var period11 = new Period
+        {
+            Id = 11,
+            CompanyId = 1,
+            Year = 2026,
+            Month = 11,
+            FromDate = new DateTime(2026, 10, 26),
+            ToDate = new DateTime(2026, 11, 25),
+            StandardDays = 26,
+            Status = PeriodStatus.Calculated,
+            CreatedBy = "hr"
+        };
+        db.Periods.Add(period11);
+
+        // 1. Đơn phép được duyệt (28/10/2026 - Thứ 4) chưa kịp chạy CalculatePeriodAsync lại (DayResult vẫn là KP)
+        db.DayResults.Add(new DayResult
+        {
+            Id = 1,
+            PeriodId = 11,
+            EmployeeId = 101,
+            Date = new DateTime(2026, 10, 28),
+            Code = "KP",
+            IsManual = false
+        });
+        db.LeaveRequests.Add(new LeaveRequest
+        {
+            Id = 1,
+            CompanyId = 1,
+            EmployeeId = 101,
+            Date = new DateTime(2026, 10, 28),
+            Code = "P",
+            Source = "APP",
+            CreatedBy = "hr"
+        });
+
+        // 2. Nhân sự duyệt/chỉnh sửa tại tab "Kiểm tra & Giải trình" hoặc "Bảng chấm công" (03/11 -> P/2, 10/11 -> P)
+        db.DayResults.Add(new DayResult
+        {
+            Id = 2,
+            PeriodId = 11,
+            EmployeeId = 101,
+            Date = new DateTime(2026, 11, 3),
+            Code = "?",
+            IsManual = false
+        });
+        db.DayResults.Add(new DayResult
+        {
+            Id = 3,
+            PeriodId = 11,
+            EmployeeId = 101,
+            Date = new DateTime(2026, 11, 10),
+            Code = "1",
+            IsManual = false
+        });
+        await db.SaveChangesAsync();
+
+        await controller.OverrideCell(11, new ChamCong.Api.Controllers.PeriodsController.OverrideCellDto(101, new DateTime(2026, 11, 3), "P/2", "Duyệt phép nửa ngày"), CancellationToken.None);
+        await controller.OverrideCell(11, new ChamCong.Api.Controllers.PeriodsController.OverrideCellDto(101, new DateTime(2026, 11, 10), "P", "Duyệt phép cả ngày"), CancellationToken.None);
+
+        // Kiểm tra LeaveLedger đã được đồng bộ đủ 2.5 ngày phép cho kỳ 11
+        var periodLedgers = await db.LeaveLedger.Where(l => l.PeriodId == 11 && l.EmployeeId == 101 && l.Amount < 0).ToListAsync();
+        Assert.Equal(-2.5m, periodLedgers.Sum(l => l.Amount));
+
+        // Xuất Excel và kiểm tra
+        var actionResult = await controller.ExportExcel(11, CancellationToken.None);
+        var fileResult = Assert.IsType<Microsoft.AspNetCore.Mvc.FileContentResult>(actionResult);
+
+        using var ms = new MemoryStream(fileResult.FileContents);
+        using var wb = new ClosedXML.Excel.XLWorkbook(ms);
+
+        var ws1 = wb.Worksheet("Chấm công");
+        var ws3 = wb.Worksheet("Phép năm");
+
+        // Sheet 1: Cột K (Nghỉ phép năm) = 2.5 (1.0 ngày 28/10 + 0.5 ngày 03/11 + 1.0 ngày 10/11)
+        Assert.Equal(2.5, ws1.Cell(6, 11).GetDouble());
+
+        // Sheet 3: T10 (col 20) phải rỗng vì 28/10 thuộc kỳ T11; T11 (col 21) = 2.5; W7 (Đã dùng trong T11) = 2.5; Y7 (Tồn phép) = 12 - 2.5 = 9.5
+        Assert.True(ws3.Cell(7, 20).IsEmpty());
+        Assert.Equal(2.5, ws3.Cell(7, 21).GetDouble());
+        Assert.Equal(2.5, ws3.Cell(7, 23).GetDouble());
+        Assert.Equal(9.5, ws3.Cell(7, 25).GetDouble());
+    }
+
+    [Fact]
+    public void HalfDay_NoonCheckout_07h46_13h23_And_AfternoonCheckin_13h15_17h00_SessionLateOnly()
+    {
+        // 1. Check-in sáng 07:46, check-out trưa 13:23 (không phép) => 0.5 công, 0 đi trễ, 0 về sớm (không bị tính 217p)
+        var amNoLeave = Calc(T(7, 46), T(13, 23));
+        Assert.Equal("0.5", amNoLeave.Code);
+        Assert.Equal(0.5m, amNoLeave.PaidValue);
+        Assert.Equal(0, amNoLeave.LateMinutes);
+        Assert.Equal(0, amNoLeave.EarlyMinutes);
+
+        // 2. Check-in sáng 07:46, check-out trưa 13:23 (có phép P/2) => 1.0 công (0.5 làm + 0.5 phép), 0 đi trễ, 0 về sớm
+        var amWithLeave = Calc(T(7, 46), T(13, 23), leave: "P/2");
+        Assert.Equal("P/2", amWithLeave.Code);
+        Assert.Equal(1.0m, amWithLeave.PaidValue);
+        Assert.Equal(0, amWithLeave.LateMinutes);
+        Assert.Equal(0, amWithLeave.EarlyMinutes);
+
+        // 3. Check-in chiều 13:15, check-out 17:00 (không phép) => 0.5 công, chỉ tính trễ ca chiều 15p (không tính 315p từ 08:00)
+        var pmNoLeave = Calc(T(13, 15), T(17, 0));
+        Assert.Equal("0.5", pmNoLeave.Code);
+        Assert.Equal(0.5m, pmNoLeave.PaidValue);
+        Assert.Equal(15, pmNoLeave.LateMinutes);
+        Assert.Equal(0, pmNoLeave.EarlyMinutes);
+
+        // 4. Check-in chiều 13:15, check-out 17:00 (có phép P/2) => 1.0 công, chỉ tính trễ ca chiều 15p
+        var pmWithLeave = Calc(T(13, 15), T(17, 0), leave: "P/2");
+        Assert.Equal("P/2", pmWithLeave.Code);
+        Assert.Equal(1.0m, pmWithLeave.PaidValue);
+        Assert.Equal(15, pmWithLeave.LateMinutes);
+        Assert.Equal(0, pmWithLeave.EarlyMinutes);
+    }
+
+    [Fact]
+    public async Task TimesheetEndpoints_HalfDayNoonCheckout_ClearsStale217EarlyMinutes_AndAppliesApprovedLeave()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase("TimesheetHalfDayTest_" + Guid.NewGuid())
+            .Options;
+        using var db = new AppDbContext(options);
+
+        db.Companies.Add(new Company { Id = 1, Code = "SB", Name = "Superbrain" });
+        db.Users.Add(new User { Id = 10, Username = "nv01", PasswordHash = "x", Role = "Employee", EmployeeCode = "SB010", FullName = "NV Test" });
+        db.UserCompanies.Add(new UserCompany { UserId = 10, CompanyId = 1 });
+        db.Employees.Add(new Employee
+        {
+            Id = 10,
+            CompanyId = 1,
+            EmployeeCode = "SB010",
+            FullName = "NV Test",
+            StartDate = new DateTime(2025, 1, 1)
+        });
+        db.LeaveFunds.Add(new LeaveFund { EmployeeId = 10, Year = 2026, AnnualOpening = 12m });
+
+        foreach (var cd in Codes.Defaults())
+        {
+            db.AttendanceCodes.Add(new AttendanceCode
+            {
+                CompanyId = 1,
+                Code = cd.Code,
+                Name = cd.Name,
+                WorkValue = cd.WorkValue,
+                HolidayValue = cd.HolidayValue,
+                AnnualLeaveValue = cd.AnnualLeaveValue,
+                PaidLeaveValue = cd.PaidLeaveValue,
+                FundType = (byte)cd.FundType,
+                FundDeduct = cd.FundDeduct,
+                IsHalfLeave = cd.IsHalfLeave,
+                Color = cd.Color,
+                SortOrder = cd.SortOrder,
+                IsSystem = cd.IsSystem
+            });
+        }
+
+        db.Periods.Add(new Period
+        {
+            Id = 5,
+            CompanyId = 1,
+            Year = 2026,
+            Month = 11,
+            FromDate = new DateTime(2026, 11, 1),
+            ToDate = new DateTime(2026, 11, 30),
+            StandardDays = 25,
+            Status = PeriodStatus.Closed,
+            CreatedBy = "hr"
+        });
+
+        // Ngày 10/11: 07:46 -> 13:23 (không phép), DB cũ bị lưu nhầm EarlyMinutes = 217
+        db.DayResults.Add(new DayResult
+        {
+            Id = 1,
+            PeriodId = 5,
+            EmployeeId = 10,
+            Date = new DateTime(2026, 11, 10),
+            Code = "0.5",
+            PaidValue = 0.5m,
+            InMin = 7 * 60 + 46,
+            OutMin = 13 * 60 + 23,
+            InTime = "07:46",
+            OutTime = "13:23",
+            LateMinutes = 0,
+            EarlyMinutes = 217
+        });
+
+        // Ngày 11/11: 07:46 -> 13:23, có đơn phép P/2 được duyệt, DB cũ vẫn ghi 0.5 và EarlyMinutes = 217
+        db.DayResults.Add(new DayResult
+        {
+            Id = 2,
+            PeriodId = 5,
+            EmployeeId = 10,
+            Date = new DateTime(2026, 11, 11),
+            Code = "0.5",
+            PaidValue = 0.5m,
+            InMin = 7 * 60 + 46,
+            OutMin = 13 * 60 + 23,
+            InTime = "07:46",
+            OutTime = "13:23",
+            LateMinutes = 0,
+            EarlyMinutes = 217
+        });
+        db.LeaveRequests.Add(new LeaveRequest
+        {
+            Id = 1,
+            CompanyId = 1,
+            EmployeeId = 10,
+            Date = new DateTime(2026, 11, 11),
+            Code = "P/2",
+            Source = "APP",
+            CreatedBy = "hr"
+        });
+
+        await db.SaveChangesAsync();
+
+        var httpContext = new DefaultHttpContext();
+        httpContext.User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, "10"),
+            new Claim(ClaimTypes.Name, "nv01"),
+            new Claim(ClaimTypes.Role, "Admin")
+        }, "TestAuth"));
+        var httpAccessor = new HttpContextAccessor { HttpContext = httpContext };
+        var accessService = new AccessService(db, httpAccessor);
+        var auditService = new AuditService(db, httpAccessor);
+        var leaveService = new LeaveService(db);
+        var pubService = new TimesheetPublicationService(db, Microsoft.Extensions.Logging.Abstractions.NullLogger<TimesheetPublicationService>.Instance);
+
+        var tsController = new ChamCong.Api.Controllers.TimesheetController(pubService, db, auditService, leaveService)
+        {
+            ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = httpContext }
+        };
+        var hrTsController = new ChamCong.Api.Controllers.HrTimesheetController(pubService, db, accessService, auditService, leaveService)
+        {
+            ControllerContext = new Microsoft.AspNetCore.Mvc.ControllerContext { HttpContext = httpContext }
+        };
+
+        // Kiểm tra Bảng chấm công cá nhân (GetMyTimesheet)
+        var mineResult = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(await tsController.GetMyTimesheet(5, CancellationToken.None));
+        var mineJson = System.Text.Json.JsonSerializer.Serialize(mineResult.Value);
+        using (var doc = System.Text.Json.JsonDocument.Parse(mineJson))
+        {
+            var summary = doc.RootElement.GetProperty("summary");
+            Assert.Equal(1.0m, summary.GetProperty("workDays").GetDecimal());
+            Assert.Equal(0.5m, summary.GetProperty("annualLeaveDays").GetDecimal());
+            Assert.Equal(1.5m, summary.GetProperty("paidDays").GetDecimal());
+            Assert.Equal(0, summary.GetProperty("totalLateMinutes").GetInt32());
+            Assert.Equal(0, summary.GetProperty("totalEarlyMinutes").GetInt32());
+
+            var lb = doc.RootElement.GetProperty("leaveBalance");
+            Assert.Equal(12.0m, lb.GetProperty("opening").GetDecimal());
+            Assert.Equal(0.5m, lb.GetProperty("monthUsed").GetDecimal());
+            Assert.Equal(11.5m, lb.GetProperty("available").GetDecimal());
+        }
+
+        // Kiểm tra Bảng chấm công nhân viên (GetEmployeeTimesheet)
+        var empResult = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(await hrTsController.GetEmployeeTimesheet(10, null, 5, 1, CancellationToken.None));
+        var empJson = System.Text.Json.JsonSerializer.Serialize(empResult.Value);
+        using (var doc = System.Text.Json.JsonDocument.Parse(empJson))
+        {
+            var summary = doc.RootElement.GetProperty("summary");
+            Assert.Equal(1.0m, summary.GetProperty("workDays").GetDecimal());
+            Assert.Equal(0.5m, summary.GetProperty("annualLeaveDays").GetDecimal());
+            Assert.Equal(1.5m, summary.GetProperty("paidDays").GetDecimal());
+            Assert.Equal(0, summary.GetProperty("totalLateMinutes").GetInt32());
+            Assert.Equal(0, summary.GetProperty("totalEarlyMinutes").GetInt32());
+
+            var lb = doc.RootElement.GetProperty("leaveBalance");
+            Assert.Equal(12.0m, lb.GetProperty("opening").GetDecimal());
+            Assert.Equal(0.5m, lb.GetProperty("monthUsed").GetDecimal());
+            Assert.Equal(11.5m, lb.GetProperty("available").GetDecimal());
+        }
+    }
+
+    [Fact]
+    public async Task LeaveController_GetFunds_SyncsApprovedLeavesAndAttendanceApprovals_ReturnsCorrectUsedAndAvailable()
+    {
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase("LeaveFundsSyncTest_" + Guid.NewGuid())
+            .Options;
+        using var db = new AppDbContext(options);
+
+        db.Companies.Add(new Company { Id = 1, Code = "SB", Name = "Superbrain" });
+        db.UserCompanies.Add(new UserCompany { UserId = 1, CompanyId = 1 });
+        db.Employees.Add(new Employee
+        {
+            Id = 50,
+            CompanyId = 1,
+            EmployeeCode = "SB050",
+            FullName = "Phạm Văn Quỹ Phép",
+            StartDate = new DateTime(2025, 1, 1)
+        });
+        db.LeaveFunds.Add(new LeaveFund { EmployeeId = 50, Year = 2026, AnnualOpening = 10m, CarryOpening = 0m, CompOpening = 0m });
+
+        foreach (var cd in Codes.Defaults())
+        {
+            db.AttendanceCodes.Add(new AttendanceCode
+            {
+                CompanyId = 1,
+                Code = cd.Code,
+                Name = cd.Name,
+                WorkValue = cd.WorkValue,
+                HolidayValue = cd.HolidayValue,
+                AnnualLeaveValue = cd.AnnualLeaveValue,
+                PaidLeaveValue = cd.PaidLeaveValue,
+                FundType = (byte)cd.FundType,
+                FundDeduct = cd.FundDeduct,
+                IsHalfLeave = cd.IsHalfLeave,
+                Color = cd.Color,
+                SortOrder = cd.SortOrder,
+                IsSystem = cd.IsSystem
+            });
+        }
+
+        // Kỳ T10 đã chốt: có 1 ngày P do nhân sự duyệt tay khi chấm công (chưa từng ghi LeaveLedger) + 1 ngày tích lũy (+1)
+        db.Periods.Add(new Period
+        {
+            Id = 10,
+            CompanyId = 1,
+            Year = 2026,
+            Month = 10,
+            FromDate = new DateTime(2026, 9, 26),
+            ToDate = new DateTime(2026, 10, 25),
+            StandardDays = 26,
+            Status = PeriodStatus.Closed,
+            CreatedBy = "hr"
+        });
+        db.DayResults.Add(new DayResult
+        {
+            Id = 1,
+            PeriodId = 10,
+            EmployeeId = 50,
+            Date = new DateTime(2026, 10, 12),
+            Code = "P",
+            IsManual = true,
+            ManualReason = "Nhân sự duyệt khi chấm công"
+        });
+        db.LeaveLedger.Add(new LeaveLedgerEntry
+        {
+            EmployeeId = 50,
+            Year = 2026,
+            PeriodId = 10,
+            Date = new DateTime(2026, 10, 25),
+            Fund = "ANNUAL",
+            Code = "ACCRUAL",
+            Amount = 1.0m,
+            Note = "Cộng 1 ngày phép T10"
+        });
+
+        // Kỳ T11 chưa chốt: có 1 ngày P/2 duyệt khi chấm công
+        db.Periods.Add(new Period
+        {
+            Id = 11,
+            CompanyId = 1,
+            Year = 2026,
+            Month = 11,
+            FromDate = new DateTime(2026, 10, 26),
+            ToDate = new DateTime(2026, 11, 25),
+            StandardDays = 26,
+            Status = PeriodStatus.Calculated,
+            CreatedBy = "hr"
+        });
+        db.DayResults.Add(new DayResult
+        {
+            Id = 2,
+            PeriodId = 11,
+            EmployeeId = 50,
+            Date = new DateTime(2026, 11, 5),
+            Code = "P/2",
+            IsManual = true
+        });
+
+        // Đơn phép năm được duyệt ngoài kỳ (T12 - 2 ngày: Thứ 3 & Thứ 4) qua LeaveRequests (chưa có LeaveLedger)
+        db.LeaveRequests.Add(new LeaveRequest
+        {
+            Id = 10,
+            CompanyId = 1,
+            EmployeeId = 50,
+            Date = new DateTime(2026, 12, 1),
+            Code = "P",
+            Source = "MANUAL",
+            CreatedBy = "hr"
+        });
+        db.LeaveRequests.Add(new LeaveRequest
+        {
+            Id = 11,
+            CompanyId = 1,
+            EmployeeId = 50,
+            Date = new DateTime(2026, 12, 2),
+            Code = "P",
+            Source = "MANUAL",
+            CreatedBy = "hr"
+        });
+
+        await db.SaveChangesAsync();
+
+        var httpContext = new DefaultHttpContext();
+        httpContext.User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, "1"),
+            new Claim(ClaimTypes.Name, "hr"),
+            new Claim(ClaimTypes.Role, "HR")
+        }, "TestAuth"));
+        var httpAccessor = new HttpContextAccessor { HttpContext = httpContext };
+        var accessService = new AccessService(db, httpAccessor);
+        var auditService = new AuditService(db, httpAccessor);
+        var leaveService = new LeaveService(db);
+        var reqService = new EmployeeRequestService(db, leaveService: leaveService);
+        var leaveController = new ChamCong.Api.Controllers.LeaveController(db, accessService, auditService, leaveService, reqService);
+
+        // 1. Xem tất cả năm 2026 (month = null):
+        // Đầu kỳ 10 + Tích lũy 1 (chỉ từ kỳ đã chốt T10) = 11.
+        // Đã sử dụng = 1 (T10) + 0.5 (T11) + 2 (T12) = 3.5.
+        // Khả dụng = 11 - 3.5 = 7.5.
+        var allResult = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(await leaveController.GetFunds(1, 2026, null, CancellationToken.None));
+        var allList = Assert.IsAssignableFrom<IEnumerable<ChamCong.Api.Controllers.LeaveController.LeaveFundDto>>(allResult.Value);
+        var dtoAll = Assert.Single(allList);
+        Assert.Equal(1.0m, dtoAll.Accrued);
+        Assert.Equal(3.5m, dtoAll.TotalUsed);
+        Assert.Equal(7.5m, dtoAll.AvailableBalance);
+
+        // 2. Xem tại kỳ đã chốt Tháng 10/2026:
+        // Đầu kỳ 10 + Tích lũy 1 = 11; Đã dùng T10 = 1; Tồn tại T10 = 10.
+        var octResult = Assert.IsType<Microsoft.AspNetCore.Mvc.OkObjectResult>(await leaveController.GetFunds(1, 2026, 10, CancellationToken.None));
+        var octList = Assert.IsAssignableFrom<IEnumerable<ChamCong.Api.Controllers.LeaveController.LeaveFundDto>>(octResult.Value);
+        var dtoOct = Assert.Single(octList);
+        Assert.Equal(1.0m, dtoOct.MonthUsed);
+        Assert.Equal(1.0m, dtoOct.TotalUsed);
+        Assert.Equal(10.0m, dtoOct.AvailableBalance);
     }
 }

@@ -15,6 +15,9 @@ import {
   Shield,
   Palette,
   Monitor,
+  CalendarDays,
+  History,
+  Laptop,
   LucideIcon
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -40,6 +43,7 @@ interface NavMainProps {
 export const NavMain: React.FC<NavMainProps> = ({ currentView, onNavigate, isCollapsed }) => {
   const { user } = useAuth();
   const isAdmin = user?.role === 'Admin';
+  const isEligibleForSchedule = user?.employeeType === 'PARTTIME' || user?.employeeType === 'REMOTE';
   const [hoveredItem, setHoveredItem] = useState<{ id: string; label: string; group: string; top: number } | null>(null);
 
   const groups: NavGroup[] = [
@@ -75,7 +79,11 @@ export const NavMain: React.FC<NavMainProps> = ({ currentView, onNavigate, isCol
     {
       label: 'Cá Nhân',
       items: [
-        { id: 'ess-portal', label: 'Chấm Công Cá Nhân', icon: Monitor },
+        { id: 'ess-portal', label: 'Điểm Danh & Chấm Công', icon: Monitor },
+        ...(isEligibleForSchedule ? [{ id: 'ess-schedules', label: 'Đăng Ký Chỗ Làm & Lịch', icon: CalendarDays }] : []),
+        { id: 'ess-history', label: 'Lịch Sử & Bảng Công', icon: History },
+        { id: 'ess-requests', label: 'Đơn Nghỉ Phép & Giải Trình', icon: Wallet },
+        { id: 'ess-devices', label: 'Thiết Bị & Địa Chỉ MAC', icon: Laptop },
       ]
     }
   ];

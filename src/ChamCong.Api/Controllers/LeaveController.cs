@@ -17,13 +17,20 @@ public class LeaveController : ControllerBase
     private readonly AccessService _access;
     private readonly AuditService _audit;
     private readonly ILeaveService _leaveService;
+    private readonly IEmployeeRequestService _requestService;
 
-    public LeaveController(AppDbContext db, AccessService access, AuditService audit, ILeaveService leaveService)
+    public LeaveController(
+        AppDbContext db,
+        AccessService access,
+        AuditService audit,
+        ILeaveService leaveService,
+        IEmployeeRequestService requestService)
     {
         _db = db;
         _access = access;
         _audit = audit;
         _leaveService = leaveService;
+        _requestService = requestService;
     }
 
     // ===============================================
@@ -108,13 +115,46 @@ public class LeaveController : ControllerBase
     }
 
     [HttpPost("requests")]
-    public async Task<IActionResult> CreateRequest(int companyId, [FromBody] SaveLeaveRequestDto dto, CancellationToken ct)
+    [Consumes("multipart/form-data", "application/json")]
+    public async Task<IActionResult> CreateRequest(int companyId, CancellationToken ct)
     {
         _access.EnsureHR();
         await _access.EnsureCompanyAsync(companyId, ct);
-        var emp = await _access.GetEmployeeAsync(dto.EmployeeId, ct);
-        var date = dto.Date.Date;
-        var code = Text.Required(dto.Code, "Mã nghỉ phép", 10).ToUpperInvariant();
+
+        int employeeId;
+        DateTime date;
+        string code;
+        string? reason;
+        List<IFormFile> files = new();
+
+        if (Request.HasFormContentType)
+        {
+            var form = await Request.ReadFormAsync(ct);
+            if (!int.TryParse(form["employeeId"], out employeeId))
+            {
+                return BadRequest(new { message = "Vui lòng chọn nhân viên." });
+            }
+            if (!DateTime.TryParse(form["date"], out date))
+            {
+                return BadRequest(new { message = "Ngày nghỉ không hợp lệ." });
+            }
+            code = form["code"].ToString();
+            reason = form["reason"].ToString();
+            files = form.Files.ToList();
+        }
+        else
+        {
+            var dto = await Request.ReadFromJsonAsync<SaveLeaveRequestDto>(cancellationToken: ct);
+            if (dto == null) return BadRequest(new { message = "Dữ liệu không hợp lệ." });
+            employeeId = dto.EmployeeId;
+            date = dto.Date;
+            code = dto.Code;
+            reason = dto.Reason;
+        }
+
+        var emp = await _access.GetEmployeeAsync(employeeId, ct);
+        date = date.Date;
+        code = Text.Required(code, "Mã nghỉ phép", 10).ToUpperInvariant();
         if (code == "1/2P") code = "P/2";
         if (code == "1P") code = "P";
 
@@ -123,17 +163,17 @@ public class LeaveController : ControllerBase
             return BadRequest(new { message = $"Mã nghỉ phép '{code}' không có trong Bảng quy chuẩn của hội sở." });
         }
 
+        decimal days = (code == "P/2" || code.EndsWith("/2")) ? 0.5m : 1.0m;
         if (code.StartsWith("P", StringComparison.OrdinalIgnoreCase))
         {
-            decimal days = code == "P/2" ? 0.5m : 1.0m;
             await _leaveService.ValidateLeaveRequestAllowedAsync(emp.Id, code, days, date, companyId, ct);
         }
 
-        var existing = await _db.LeaveRequests.FirstOrDefaultAsync(l => l.EmployeeId == dto.EmployeeId && l.Date == date, ct);
+        var existing = await _db.LeaveRequests.FirstOrDefaultAsync(l => l.EmployeeId == employeeId && l.Date == date, ct);
         if (existing != null)
         {
             existing.Code = code;
-            existing.Reason = Text.Clean(dto.Reason, 500);
+            existing.Reason = Text.Clean(reason, 500);
             existing.Source = "MANUAL";
         }
         else
@@ -141,17 +181,63 @@ public class LeaveController : ControllerBase
             _db.LeaveRequests.Add(new LeaveRequest
             {
                 CompanyId = companyId,
-                EmployeeId = dto.EmployeeId,
+                EmployeeId = employeeId,
                 Date = date,
                 Code = code,
-                Reason = Text.Clean(dto.Reason, 500),
+                Reason = Text.Clean(reason, 500),
                 Source = "MANUAL",
                 CreatedBy = _access.Username,
                 CreatedAt = DateTime.Now
             });
         }
 
-        _audit.Log("LeaveRequest", dto.EmployeeId, "SaveRequest", new { emp = emp.EmployeeCode, date, code }, companyId: companyId);
+        // Tạo hoặc cập nhật EmployeeRequest tương ứng để lưu minh chứng và hiển thị đồng bộ
+        var empReq = await _db.EmployeeRequests
+            .Include(r => r.Attachments)
+            .FirstOrDefaultAsync(r =>
+                r.CompanyId == companyId &&
+                r.EmployeeCode == emp.EmployeeCode &&
+                r.RequestType == "LEAVE" &&
+                r.FromDate <= date && date <= r.ToDate, ct);
+
+        if (empReq == null)
+        {
+            empReq = new EmployeeRequest
+            {
+                CompanyId = companyId,
+                RequestType = "LEAVE",
+                EmployeeCode = emp.EmployeeCode,
+                LeaveCode = code,
+                FromDate = date,
+                ToDate = date,
+                DayPart = (code == "P/2" || code.EndsWith("/2")) ? "MORNING" : "FULL",
+                DaysRequested = days,
+                Reason = Text.Clean(reason, 500) ?? "HR tạo trực tiếp",
+                Status = "APPROVED",
+                HRNote = "Tạo trực tiếp bởi HCNS",
+                HRDecidedAtUtc = DateTime.UtcNow,
+                HRUserId = User.UserId(),
+                CreatedAtUtc = DateTime.UtcNow,
+                UpdatedAtUtc = DateTime.UtcNow
+            };
+            _db.EmployeeRequests.Add(empReq);
+            await _db.SaveChangesAsync(ct);
+        }
+        else
+        {
+            empReq.LeaveCode = code;
+            empReq.Reason = Text.Clean(reason, 500) ?? empReq.Reason;
+            empReq.Status = "APPROVED";
+            empReq.UpdatedAtUtc = DateTime.UtcNow;
+            await _db.SaveChangesAsync(ct);
+        }
+
+        if (files.Count > 0)
+        {
+            await _requestService.SaveAttachmentsAsync(empReq.RequestId, files, ct);
+        }
+
+        _audit.Log("LeaveRequest", employeeId, "SaveRequest", new { emp = emp.EmployeeCode, date, code, attachments = files.Count }, companyId: companyId);
         await _db.SaveChangesAsync(ct);
 
         return Ok(new { message = "Lưu đơn nghỉ phép thành công." });
@@ -335,6 +421,9 @@ public class LeaveController : ControllerBase
                 month = closedPeriods.FirstOrDefault()?.Month;
             }
         }
+
+        // Đồng bộ lại khấu trừ phép từ toàn bộ đơn phép được duyệt & dữ liệu chấm công duyệt trong năm trước khi tổng hợp
+        await _leaveService.SyncCompanyLeaveLedgerForYearAsync(companyId, year, ct);
 
         var list = await _leaveService.GetCompanyLeaveFundsAsync(companyId, year, month, ct);
         var dtos = list.Select(f => new LeaveFundDto(

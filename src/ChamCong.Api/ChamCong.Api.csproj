@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <ItemGroup>
-    <ProjectReference Include="..\ChamCong.Engine\ChamCong.Engine.csproj" />
+    <Compile Include="..\ChamCong.Engine\*.cs" Link="Engine\%(FileName).cs" />
   </ItemGroup>
 
   <ItemGroup>

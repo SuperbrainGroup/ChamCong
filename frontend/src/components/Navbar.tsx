@@ -241,6 +241,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
   };
 
   const isAdmin = user?.role === 'Admin';
+  const isEligibleForSchedule = user?.employeeType === 'PARTTIME' || user?.employeeType === 'REMOTE';
 
   const adminNavItems = [
     { id: 'admin-dashboard', label: 'Trang Tổng Quan', icon: LayoutDashboard },
@@ -257,6 +258,11 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
     { id: 'admin-leave', label: 'Quản lý nghỉ phép', icon: Wallet },
     { id: 'admin-audit', label: 'Nhật Ký Thao tác', icon: Shield },
     { id: 'admin-platform', label: 'Cấu hình Nền tảng', icon: Palette },
+    { id: 'ess-portal', label: 'Điểm Danh & Chấm Công (PC)', icon: Monitor },
+    ...(isEligibleForSchedule ? [{ id: 'ess-schedules', label: 'Đăng Ký Chỗ Làm & Lịch', icon: Calendar }] : []),
+    { id: 'ess-history', label: 'Lịch Sử Chấm Công', icon: Clock },
+    { id: 'ess-requests', label: 'Đơn Nghỉ Phép & Giải Trình', icon: Wallet },
+    { id: 'ess-devices', label: 'Thiết Bị & Địa Chỉ MAC', icon: ShieldCheck },
   ];
 
   const hrNavItems = [
@@ -271,10 +277,12 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
     { id: 'admin-leave', label: 'Quản lý nghỉ phép', icon: Wallet },
     { id: 'admin-codes', label: 'Mã Ký Hiệu Chấm Công', icon: FileText },
     { id: 'admin-parameters', label: 'Cấu Hình Tham Số', icon: Sliders },
-    { id: 'ess-portal', label: 'Chấm Công Cá Nhân', icon: Monitor },
+    { id: 'ess-portal', label: 'Điểm Danh & Chấm Công (PC)', icon: Monitor },
+    ...(isEligibleForSchedule ? [{ id: 'ess-schedules', label: 'Đăng Ký Chỗ Làm & Lịch', icon: Calendar }] : []),
+    { id: 'ess-history', label: 'Lịch Sử Chấm Công', icon: Clock },
+    { id: 'ess-requests', label: 'Đơn Nghỉ Phép & Giải Trình', icon: Wallet },
+    { id: 'ess-devices', label: 'Thiết Bị & Địa Chỉ MAC', icon: ShieldCheck },
   ];
-
-  const isEligibleForSchedule = user?.employeeType === 'PARTTIME' || user?.employeeType === 'REMOTE' || user?.role !== 'Employee';
 
   const employeeNavItems = [
     { id: 'ess-portal', label: 'Điểm Danh & Chấm Công (PC)', icon: Monitor },
