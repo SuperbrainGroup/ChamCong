@@ -190,9 +190,10 @@ export const CompaniesManager: React.FC<CompaniesManagerProps> = ({ onBack }) =>
   };
 
   return (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="admin-page-shell" style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* Top Header */}
       <PageHeader
+        className="admin-page-header"
         icon={Building2}
         title="Quản Lý Hội Sở & Đơn Vị"
         subtitle="Danh sách các đơn vị thành viên, hội sở trong hệ thống Superbrain"

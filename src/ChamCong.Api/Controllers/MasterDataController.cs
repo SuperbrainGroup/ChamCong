@@ -30,13 +30,26 @@ public class MasterDataController : ControllerBase
     public record SaveDepartmentDto(string Name, int SortOrder);
 
     [HttpGet("departments")]
-    public async Task<IActionResult> GetDepartments(int companyId, CancellationToken ct)
+    [HttpGet("/api/departments")]
+    [HttpGet("/api/v1/departments")]
+    public async Task<IActionResult> GetDepartments([FromRoute] int? companyId, [FromQuery(Name = "companyId")] int? queryCompanyId, CancellationToken ct)
     {
         _access.EnsureStaffOrAbove();
-        await _access.EnsureCompanyAsync(companyId, ct);
-        var list = await _db.Departments
-            .AsNoTracking()
-            .Where(d => d.CompanyId == companyId)
+        var compId = companyId ?? queryCompanyId;
+        var allowedCompanies = await _access.AllowedCompanyIdsAsync(ct);
+
+        var q = _db.Departments.AsNoTracking();
+        if (compId.HasValue && compId.Value > 0)
+        {
+            await _access.EnsureCompanyAsync(compId.Value, ct);
+            q = q.Where(d => d.CompanyId == compId.Value);
+        }
+        else if (allowedCompanies != null)
+        {
+            q = q.Where(d => allowedCompanies.Contains(d.CompanyId));
+        }
+
+        var list = await q
             .OrderBy(d => d.SortOrder)
             .ThenBy(d => d.Name)
             .Select(d => new DepartmentDto(d.Id, d.CompanyId, d.Name, d.SortOrder))
@@ -105,6 +118,14 @@ public class MasterDataController : ControllerBase
         if (await _db.Employees.AnyAsync(e => e.DepartmentId == id, ct))
         {
             return BadRequest(new { message = "Không thể xóa bộ phận đang có nhân viên trực thuộc." });
+        }
+        if (await _db.JobPositions.AnyAsync(p => p.DepartmentId == id, ct))
+        {
+            return BadRequest(new { message = "Không thể xóa bộ phận đang có vị trí trong danh mục. Hãy xóa hoặc gộp các vị trí trước." });
+        }
+        if (await _db.PositionRequirementProfiles.AnyAsync(profile => profile.DepartmentId == id, ct))
+        {
+            return BadRequest(new { message = "Không thể xóa bộ phận đang có khung yêu cầu công việc." });
         }
 
         _db.Departments.Remove(dept);

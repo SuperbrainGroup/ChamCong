@@ -4,16 +4,18 @@ using ChamCong.Api.Infrastructure;
 using ChamCong.Engine;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 
 namespace ChamCong.Api.Data;
 
 public static class DbSeeder
 {
-    public static async Task EnsureDatabaseAndSchemaAsync(AppDbContext db, IConfiguration config, IPasswordService passwordService, ILogger logger)
+    public static async Task EnsureDatabaseAndSchemaAsync(AppDbContext db, IPasswordService passwordService, ILogger logger)
     {
-        var connStr = config.GetConnectionString("DefaultConnection") ?? db.Database.GetConnectionString();
-        if (string.IsNullOrWhiteSpace(connStr)) return;
+        var connStr = db.Database.GetConnectionString();
+        if (string.IsNullOrWhiteSpace(connStr))
+        {
+            throw new InvalidOperationException("The active database connection string is not configured.");
+        }
 
         // 1. Đảm bảo Database tồn tại bằng master connection (nếu có quyền)
         try
@@ -29,7 +31,8 @@ public static class DbSeeder
                 using var masterConn = new SqlConnection(masterCsb.ConnectionString);
                 await masterConn.OpenAsync();
                 using var cmd = masterConn.CreateCommand();
-                cmd.CommandText = $"IF DB_ID(N'{targetDb}') IS NULL CREATE DATABASE [{targetDb}]";
+                cmd.CommandText = $"IF DB_ID(@databaseName) IS NULL CREATE DATABASE {new SqlCommandBuilder().QuoteIdentifier(targetDb)}";
+                cmd.Parameters.Add("@databaseName", SqlDbType.NVarChar, 128).Value = targetDb;
                 await cmd.ExecuteNonQueryAsync();
                 logger.LogInformation("Đã kiểm tra/khởi tạo Database: {Database}", targetDb);
             }
@@ -37,6 +40,35 @@ public static class DbSeeder
         catch (Exception ex)
         {
             logger.LogWarning("Không thể kiểm tra/tạo Database qua master (có thể user không có quyền trên master): {Message}", ex.Message);
+        }
+
+        var preflightConnection = db.Database.GetDbConnection();
+        if (preflightConnection.State != ConnectionState.Open)
+        {
+            await preflightConnection.OpenAsync();
+        }
+
+        using (var command = preflightConnection.CreateCommand())
+        {
+            command.CommandText = @"
+                SELECT TOP (1) name
+                FROM sys.tables
+                WHERE is_ms_shipped = 0
+                  AND (name LIKE N'tbl[_]%'
+                       OR (name LIKE N'hrm[_]%'
+                           AND name NOT IN (
+                               N'hrm_KpiEvaluationItems',
+                               N'hrm_KpiEvaluations',
+                               N'hrm_KpiTemplates',
+                               N'hrm_JobPositions'
+                           )))
+                ORDER BY name";
+            var legacyTable = await command.ExecuteScalarAsync() as string;
+            if (!string.IsNullOrWhiteSpace(legacyTable))
+            {
+                throw new InvalidOperationException(
+                    $"Legacy table '{legacyTable}' found. Back up the database and run Data/table_name_standardization.sql before starting this version.");
+            }
         }
 
         // 2. Thực thi schema.sql để khởi tạo bảng mới hoặc tự động bổ sung cột còn thiếu (Idempotent)
@@ -63,70 +95,55 @@ public static class DbSeeder
         // Nếu không tìm thấy file ngoài đĩa, nạp trực tiếp từ Embedded Resource được nhúng trong assembly
         if (string.IsNullOrWhiteSpace(schemaSql))
         {
+            var schemaAssembly = typeof(DbSeeder).Assembly;
+            var schemaResource = schemaAssembly.GetManifestResourceNames()
+                .FirstOrDefault(n => n.EndsWith("schema.sql", StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrEmpty(schemaResource))
+            {
+                using var stream = schemaAssembly.GetManifestResourceStream(schemaResource)
+                    ?? throw new InvalidOperationException($"Không thể đọc schema resource: {schemaResource}");
+                using var reader = new StreamReader(stream);
+                schemaSql = await reader.ReadToEndAsync();
+                logger.LogInformation("Đã nạp schema.sql từ Embedded Resource: {ResourceName}", schemaResource);
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(schemaSql))
+        {
+            throw new InvalidOperationException("Không tìm thấy schema.sql từ đĩa hoặc Embedded Resource.");
+        }
+
+        var schemaConnection = db.Database.GetDbConnection();
+        if (schemaConnection.State != ConnectionState.Open)
+        {
+            await schemaConnection.OpenAsync();
+        }
+
+        // Tách câu lệnh theo GO
+        var batches = Regex.Split(schemaSql, @"^\s*GO\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
+        int executedBatches = 0;
+        int batchNumber = 0;
+        foreach (var b in batches)
+        {
+            var sql = b.Trim();
+            if (string.IsNullOrWhiteSpace(sql)) continue;
+            batchNumber++;
+            using var cmd = schemaConnection.CreateCommand();
+            cmd.CommandText = sql;
+            cmd.CommandTimeout = 120;
             try
             {
-                var assembly = typeof(DbSeeder).Assembly;
-                var resName = assembly.GetManifestResourceNames()
-                    .FirstOrDefault(n => n.EndsWith("schema.sql", StringComparison.OrdinalIgnoreCase));
-                if (!string.IsNullOrEmpty(resName))
-                {
-                    using var stream = assembly.GetManifestResourceStream(resName);
-                    if (stream != null)
-                    {
-                        using var reader = new StreamReader(stream);
-                        schemaSql = await reader.ReadToEndAsync();
-                        logger.LogInformation("Đã nạp schema.sql từ Embedded Resource: {ResourceName}", resName);
-                    }
-                }
+                await cmd.ExecuteNonQueryAsync();
+                executedBatches++;
             }
             catch (Exception ex)
             {
-                logger.LogWarning("Không thể nạp schema.sql từ Embedded Resource: {Message}", ex.Message);
+                logger.LogError(ex, "Lỗi thực thi batch {BatchNumber} của schema.sql.", batchNumber);
+                throw;
             }
         }
 
-        if (!string.IsNullOrWhiteSpace(schemaSql))
-        {
-            try
-            {
-                var conn = db.Database.GetDbConnection();
-                if (conn.State != ConnectionState.Open)
-                {
-                    await conn.OpenAsync();
-                }
-
-                // Tách câu lệnh theo GO
-                var batches = Regex.Split(schemaSql, @"^\s*GO\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase);
-                int executedBatches = 0;
-                foreach (var b in batches)
-                {
-                    var sql = b.Trim();
-                    if (string.IsNullOrWhiteSpace(sql)) continue;
-                    using var cmd = conn.CreateCommand();
-                    cmd.CommandText = sql;
-                    cmd.CommandTimeout = 120;
-                    try
-                    {
-                        await cmd.ExecuteNonQueryAsync();
-                        executedBatches++;
-                    }
-                    catch (Exception ex)
-                    {
-                        logger.LogWarning("Chi tiết thực thi batch SQL: {Message}", ex.Message);
-                    }
-                }
-
-                logger.LogInformation("✅ [Auto-Migration] Đã tự động kiểm tra & cập nhật cấu trúc CSDL thành công ({Count} batch SQL đã thực thi)!", executedBatches);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Lỗi khi chạy schema.sql: {Message}", ex.Message);
-            }
-        }
-        else
-        {
-            logger.LogWarning("⚠️ Không tìm thấy schema.sql từ đĩa hoặc Embedded Resource để tự động đồng bộ CSDL.");
-        }
+        logger.LogInformation("Đã đồng bộ cấu trúc CSDL thành công ({Count} batch SQL đã thực thi).", executedBatches);
 
         // 3. Đảm bảo các cột InTime, OutTime, BatchId trong bảng RawPunches luôn tồn tại và phù hợp
         try
@@ -160,39 +177,39 @@ public static class DbSeeder
 
             var multiBranchMigrationSqls = new[]
             {
-                @"IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'tbl_EmployeeRequests' AND COLUMN_NAME = 'CompanyId')
+                @"IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'EmployeeRequests' AND COLUMN_NAME = 'CompanyId')
                   BEGIN
-                      ALTER TABLE dbo.tbl_EmployeeRequests ADD CompanyId INT NULL CONSTRAINT FK_Req_Company REFERENCES dbo.Companies(Id);
+                      ALTER TABLE dbo.EmployeeRequests ADD CompanyId INT NULL CONSTRAINT FK_Req_Company REFERENCES dbo.Companies(Id);
                   END",
 
                 @"UPDATE r SET r.CompanyId = e.CompanyId
-                  FROM dbo.tbl_EmployeeRequests r
+                  FROM dbo.EmployeeRequests r
                   JOIN dbo.Employees e ON r.EmployeeCode = e.EmployeeCode
                   WHERE r.CompanyId IS NULL",
 
                 @"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Req_Comp_Emp')
-                      CREATE NONCLUSTERED INDEX IX_Req_Comp_Emp ON dbo.tbl_EmployeeRequests(CompanyId, EmployeeCode)",
+                      CREATE NONCLUSTERED INDEX IX_Req_Comp_Emp ON dbo.EmployeeRequests(CompanyId, EmployeeCode)",
 
-                @"IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'tbl_EmployeeDevices' AND COLUMN_NAME = 'CompanyId')
+                @"IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'EmployeeDevices' AND COLUMN_NAME = 'CompanyId')
                   BEGIN
-                      ALTER TABLE dbo.tbl_EmployeeDevices ADD CompanyId INT NULL CONSTRAINT FK_Dev_Company REFERENCES dbo.Companies(Id);
+                      ALTER TABLE dbo.EmployeeDevices ADD CompanyId INT NULL CONSTRAINT FK_Dev_Company REFERENCES dbo.Companies(Id);
                   END",
 
                 @"UPDATE d SET d.CompanyId = e.CompanyId
-                  FROM dbo.tbl_EmployeeDevices d
+                  FROM dbo.EmployeeDevices d
                   JOIN dbo.Employees e ON d.EmployeeCode = e.EmployeeCode
                   WHERE d.CompanyId IS NULL",
 
-                @"IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Dev_ActiveSlot' AND object_id = OBJECT_ID('dbo.tbl_EmployeeDevices'))
-                      DROP INDEX UX_Dev_ActiveSlot ON dbo.tbl_EmployeeDevices",
+                @"IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Dev_ActiveSlot' AND object_id = OBJECT_ID('dbo.EmployeeDevices'))
+                      DROP INDEX UX_Dev_ActiveSlot ON dbo.EmployeeDevices",
 
                 @"SET QUOTED_IDENTIFIER ON; SET ANSI_NULLS ON;
-                  IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Dev_ActiveSlot_PC' AND object_id = OBJECT_ID('dbo.tbl_EmployeeDevices'))
-                      CREATE UNIQUE NONCLUSTERED INDEX UX_Dev_ActiveSlot_PC ON dbo.tbl_EmployeeDevices(CompanyId, EmployeeCode) WHERE IsActiveSlot = 1 AND DeviceType = 'PC'",
+                  IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Dev_ActiveSlot_PC' AND object_id = OBJECT_ID('dbo.EmployeeDevices'))
+                      CREATE UNIQUE NONCLUSTERED INDEX UX_Dev_ActiveSlot_PC ON dbo.EmployeeDevices(CompanyId, EmployeeCode) WHERE IsActiveSlot = 1 AND DeviceType = 'PC'",
 
                 @"SET QUOTED_IDENTIFIER ON; SET ANSI_NULLS ON;
-                  IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Dev_Active_Emp_Fp' AND object_id = OBJECT_ID('dbo.tbl_EmployeeDevices'))
-                      CREATE UNIQUE NONCLUSTERED INDEX UX_Dev_Active_Emp_Fp ON dbo.tbl_EmployeeDevices(CompanyId, EmployeeCode, FingerprintHash) WHERE FingerprintHash IS NOT NULL AND IsActiveSlot = 1",
+                  IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Dev_Active_Emp_Fp' AND object_id = OBJECT_ID('dbo.EmployeeDevices'))
+                      CREATE UNIQUE NONCLUSTERED INDEX UX_Dev_Active_Emp_Fp ON dbo.EmployeeDevices(CompanyId, EmployeeCode, FingerprintHash) WHERE FingerprintHash IS NOT NULL AND IsActiveSlot = 1",
 
                 @"IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UQ_EmployeeDevices_ActiveMac')
                   BEGIN
@@ -203,89 +220,89 @@ public static class DbSeeder
                           WHERE i.name = N'UQ_EmployeeDevices_ActiveMac' AND c.name = 'CompanyId'
                       )
                       BEGIN
-                          DROP INDEX UQ_EmployeeDevices_ActiveMac ON dbo.tbl_EmployeeDevices;
+                          DROP INDEX UQ_EmployeeDevices_ActiveMac ON dbo.EmployeeDevices;
                       END
                   END",
 
                 @"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UQ_EmployeeDevices_ActiveMac')
-                      CREATE UNIQUE NONCLUSTERED INDEX UQ_EmployeeDevices_ActiveMac ON dbo.tbl_EmployeeDevices(CompanyId, FingerprintHash) WHERE FingerprintHash IS NOT NULL AND IsActiveSlot = 1 AND DeviceType = 'PC'",
+                      CREATE UNIQUE NONCLUSTERED INDEX UQ_EmployeeDevices_ActiveMac ON dbo.EmployeeDevices(CompanyId, FingerprintHash) WHERE FingerprintHash IS NOT NULL AND IsActiveSlot = 1 AND DeviceType = 'PC'",
 
-                @"IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'tbl_DailyPunchSummary' AND COLUMN_NAME = 'CompanyId')
+                @"IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'DailyPunchSummary' AND COLUMN_NAME = 'CompanyId')
                   BEGIN
-                      ALTER TABLE dbo.tbl_DailyPunchSummary ADD CompanyId INT NOT NULL CONSTRAINT DF_DPS_Comp DEFAULT (1);
+                      ALTER TABLE dbo.DailyPunchSummary ADD CompanyId INT NOT NULL CONSTRAINT DF_DPS_Comp DEFAULT (1);
                   END",
 
                 @"UPDATE s SET s.CompanyId = ISNULL(e.CompanyId, 1)
-                  FROM dbo.tbl_DailyPunchSummary s
+                  FROM dbo.DailyPunchSummary s
                   JOIN dbo.Employees e ON s.EmployeeCode = e.EmployeeCode
                   WHERE s.CompanyId = 1",
 
                 @"IF NOT EXISTS (
                       SELECT 1 FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE 
-                      WHERE TABLE_NAME = 'tbl_DailyPunchSummary' AND CONSTRAINT_NAME = 'PK_DailyPunch' AND COLUMN_NAME = 'CompanyId'
+                      WHERE TABLE_NAME = 'DailyPunchSummary' AND CONSTRAINT_NAME = 'PK_DailyPunch' AND COLUMN_NAME = 'CompanyId'
                   )
                   BEGIN
-                      ALTER TABLE dbo.tbl_DailyPunchSummary DROP CONSTRAINT PK_DailyPunch;
-                      ALTER TABLE dbo.tbl_DailyPunchSummary ADD CONSTRAINT PK_DailyPunch PRIMARY KEY (CompanyId, EmployeeCode, WorkDate);
+                      ALTER TABLE dbo.DailyPunchSummary DROP CONSTRAINT PK_DailyPunch;
+                      ALTER TABLE dbo.DailyPunchSummary ADD CONSTRAINT PK_DailyPunch PRIMARY KEY (CompanyId, EmployeeCode, WorkDate);
                   END",
 
-                @"IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'tbl_TimeAdjustments' AND COLUMN_NAME = 'CompanyId')
+                @"IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'TimeAdjustments' AND COLUMN_NAME = 'CompanyId')
                   BEGIN
-                      ALTER TABLE dbo.tbl_TimeAdjustments ADD CompanyId INT NULL CONSTRAINT FK_Adj_Company REFERENCES dbo.Companies(Id);
+                      ALTER TABLE dbo.TimeAdjustments ADD CompanyId INT NULL CONSTRAINT FK_Adj_Company REFERENCES dbo.Companies(Id);
                   END",
 
                 @"UPDATE a SET a.CompanyId = e.CompanyId
-                  FROM dbo.tbl_TimeAdjustments a
+                  FROM dbo.TimeAdjustments a
                   JOIN dbo.Employees e ON a.EmployeeCode = e.EmployeeCode
                   WHERE a.CompanyId IS NULL",
 
                 @"IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Adj_Active')
-                      DROP INDEX UX_Adj_Active ON dbo.tbl_TimeAdjustments",
+                      DROP INDEX UX_Adj_Active ON dbo.TimeAdjustments",
 
                 @"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Adj_Active')
-                      CREATE UNIQUE NONCLUSTERED INDEX UX_Adj_Active ON dbo.tbl_TimeAdjustments(CompanyId, EmployeeCode, WorkDate) WHERE IsActive = 1",
+                      CREATE UNIQUE NONCLUSTERED INDEX UX_Adj_Active ON dbo.TimeAdjustments(CompanyId, EmployeeCode, WorkDate) WHERE IsActive = 1",
 
-                @"IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'tbl_EmployeeBranchAssignments' AND COLUMN_NAME = 'CompanyId')
+                @"IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'EmployeeBranchAssignments' AND COLUMN_NAME = 'CompanyId')
                   BEGIN
-                      ALTER TABLE dbo.tbl_EmployeeBranchAssignments ADD CompanyId INT NULL CONSTRAINT FK_EBA_Company REFERENCES dbo.Companies(Id);
+                      ALTER TABLE dbo.EmployeeBranchAssignments ADD CompanyId INT NULL CONSTRAINT FK_EBA_Company REFERENCES dbo.Companies(Id);
                   END",
 
                 @"UPDATE a SET a.CompanyId = e.CompanyId
-                  FROM dbo.tbl_EmployeeBranchAssignments a
+                  FROM dbo.EmployeeBranchAssignments a
                   JOIN dbo.Employees e ON a.EmployeeCode = e.EmployeeCode
                   WHERE a.CompanyId IS NULL",
 
                 @"IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_EBA_Primary')
-                      DROP INDEX UX_EBA_Primary ON dbo.tbl_EmployeeBranchAssignments",
+                      DROP INDEX UX_EBA_Primary ON dbo.EmployeeBranchAssignments",
 
                 @"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_EBA_Primary')
-                      CREATE UNIQUE NONCLUSTERED INDEX UX_EBA_Primary ON dbo.tbl_EmployeeBranchAssignments(CompanyId, EmployeeCode) WHERE IsPrimary = 1 AND ToDate IS NULL",
+                      CREATE UNIQUE NONCLUSTERED INDEX UX_EBA_Primary ON dbo.EmployeeBranchAssignments(CompanyId, EmployeeCode) WHERE IsPrimary = 1 AND ToDate IS NULL",
 
-                @"IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'tbl_WebAttendanceLogs' AND COLUMN_NAME = 'CompanyId')
+                @"IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'WebAttendanceLogs' AND COLUMN_NAME = 'CompanyId')
                   BEGIN
-                      ALTER TABLE dbo.tbl_WebAttendanceLogs ADD CompanyId INT NULL CONSTRAINT FK_Log_Company REFERENCES dbo.Companies(Id);
+                      ALTER TABLE dbo.WebAttendanceLogs ADD CompanyId INT NULL CONSTRAINT FK_Log_Company REFERENCES dbo.Companies(Id);
                   END",
 
                 @"UPDATE l SET l.CompanyId = e.CompanyId
-                  FROM dbo.tbl_WebAttendanceLogs l
+                  FROM dbo.WebAttendanceLogs l
                   JOIN dbo.Employees e ON l.EmployeeCode = e.EmployeeCode
                   WHERE l.CompanyId IS NULL",
 
                 @"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Log_Comp_Emp_Date')
-                      CREATE NONCLUSTERED INDEX IX_Log_Comp_Emp_Date ON dbo.tbl_WebAttendanceLogs(CompanyId, EmployeeCode, WorkDate, CheckTimeUtc)",
+                      CREATE NONCLUSTERED INDEX IX_Log_Comp_Emp_Date ON dbo.WebAttendanceLogs(CompanyId, EmployeeCode, WorkDate, CheckTimeUtc)",
 
-                @"IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'tbl_Notifications' AND COLUMN_NAME = 'CompanyId')
+                @"IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'Notifications' AND COLUMN_NAME = 'CompanyId')
                   BEGIN
-                      ALTER TABLE dbo.tbl_Notifications ADD CompanyId INT NULL CONSTRAINT FK_tbl_Notifications_CompanyId FOREIGN KEY REFERENCES dbo.Companies(Id);
+                      ALTER TABLE dbo.Notifications ADD CompanyId INT NULL CONSTRAINT FK_tbl_Notifications_CompanyId FOREIGN KEY REFERENCES dbo.Companies(Id);
                   END",
 
-                @"IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'tbl_Notifications' AND COLUMN_NAME = 'BranchCode')
+                @"IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'Notifications' AND COLUMN_NAME = 'BranchCode')
                   BEGIN
-                      ALTER TABLE dbo.tbl_Notifications ADD BranchCode NVARCHAR(50) NULL;
+                      ALTER TABLE dbo.Notifications ADD BranchCode NVARCHAR(50) NULL;
                   END",
 
                 @"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Noti_User_Company')
-                      CREATE NONCLUSTERED INDEX IX_Noti_User_Company ON dbo.tbl_Notifications(UserID, CompanyId, IsRead, CreatedAtUtc)",
+                      CREATE NONCLUSTERED INDEX IX_Noti_User_Company ON dbo.Notifications(UserID, CompanyId, IsRead, CreatedAtUtc)",
 
                 @"IF OBJECT_ID(N'dbo.Employees', N'U') IS NOT NULL
                   BEGIN
@@ -293,9 +310,9 @@ public static class DbSeeder
                           ALTER TABLE dbo.Employees ADD EmployeeType NVARCHAR(20) NOT NULL CONSTRAINT DF_Employees_EmployeeType DEFAULT (N'STANDARD');
                   END",
 
-                @"IF OBJECT_ID(N'dbo.tbl_WorkSchedules', N'U') IS NULL
+                @"IF OBJECT_ID(N'dbo.WorkSchedules', N'U') IS NULL
                   BEGIN
-                      CREATE TABLE dbo.tbl_WorkSchedules (
+                      CREATE TABLE dbo.WorkSchedules (
                           ScheduleId INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_tbl_WorkSchedules PRIMARY KEY,
                           CompanyId INT NOT NULL,
                           EmployeeId INT NULL,
@@ -308,7 +325,7 @@ public static class DbSeeder
                           RegisteredBy NVARCHAR(50) NULL,
                           CONSTRAINT UQ_tbl_WorkSchedules_EmpDate UNIQUE (CompanyId, EmployeeCode, WorkDate)
                       );
-                      CREATE NONCLUSTERED INDEX IX_tbl_WorkSchedules_CompDate ON dbo.tbl_WorkSchedules (CompanyId, WorkDate, EmployeeCode);
+                      CREATE NONCLUSTERED INDEX IX_tbl_WorkSchedules_CompDate ON dbo.WorkSchedules (CompanyId, WorkDate, EmployeeCode);
                   END",
 
                 @"IF OBJECT_ID(N'dbo.AttendanceCodes', N'U') IS NOT NULL
@@ -319,9 +336,9 @@ public static class DbSeeder
                       WHERE NOT EXISTS (SELECT 1 FROM dbo.AttendanceCodes a WHERE a.CompanyId = c.Id AND a.Code = N'KL');
                   END",
 
-                @"IF OBJECT_ID(N'dbo.tbl_HrAlerts', N'U') IS NULL
+                @"IF OBJECT_ID(N'dbo.HrAlerts', N'U') IS NULL
                   BEGIN
-                      CREATE TABLE dbo.tbl_HrAlerts (
+                      CREATE TABLE dbo.HrAlerts (
                           AlertId INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
                           AlertType VARCHAR(30) NOT NULL,
                           BranchCode NVARCHAR(50) NULL,
@@ -369,6 +386,31 @@ public static class DbSeeder
             db.Users.Add(admin);
             await db.SaveChangesAsync();
             logger.LogInformation("Đã khởi tạo tài khoản quản trị viên mặc định: admin / Admin@123");
+        }
+
+        // 1b. Seed Director nếu chưa có
+        if (!await db.Users.AnyAsync(u => u.Role == Roles.Director))
+        {
+            var director = new User
+            {
+                Username = "giamdoc",
+                FullName = "Ban Giám Đốc",
+                PasswordHash = passwordService.HashPassword("Gd@123456"),
+                Role = Roles.Director,
+                IsActive = true,
+                MustChangePassword = false,
+                CreatedAt = DateTime.Now
+            };
+            db.Users.Add(director);
+            await db.SaveChangesAsync();
+
+            var allCompanyIds = await db.Companies.Select(c => c.Id).ToListAsync();
+            foreach (var compId in allCompanyIds)
+            {
+                db.UserCompanies.Add(new UserCompany { UserId = director.Id, CompanyId = compId });
+            }
+            await db.SaveChangesAsync();
+            logger.LogInformation("Đã khởi tạo tài khoản Ban Giám Đốc mặc định: giamdoc / Gd@123456");
         }
 
         // 2. Seed System Parameter Defaults (nếu chưa có giá trị hệ thống)
@@ -690,7 +732,7 @@ public static class DbSeeder
         {
             // Tự động nâng cấp mã cũ: V -> KP, xóa NL, 1/2P -> P/2
             var oldV = await db.AttendanceCodes.FirstOrDefaultAsync(c => c.CompanyId == companyId && c.Code == "V");
-            if (oldV != null)
+            if (oldV != null && !await db.AttendanceCodes.AnyAsync(c => c.CompanyId == companyId && c.Code == Codes.Vacant))
             {
                 oldV.Code = Codes.Vacant;
                 oldV.Name = "Không Phép (KP)";
@@ -701,7 +743,7 @@ public static class DbSeeder
                 db.AttendanceCodes.Remove(oldNl);
             }
             var oldHalf = await db.AttendanceCodes.FirstOrDefaultAsync(c => c.CompanyId == companyId && c.Code == "1/2P");
-            if (oldHalf != null)
+            if (oldHalf != null && !await db.AttendanceCodes.AnyAsync(c => c.CompanyId == companyId && c.Code == "P/2"))
             {
                 oldHalf.Code = "P/2";
                 oldHalf.Name = "Nghỉ phép năm 1/2 ngày";

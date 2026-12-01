@@ -84,9 +84,10 @@ export const AuditLogsViewer: React.FC<AuditLogsViewerProps> = () => {
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+    <div className="admin-page-shell" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
       {/* Top Header */}
       <PageHeader
+        className="admin-page-header"
         icon={ShieldAlert}
         title="Nhật Ký Thao Tác (Audit Logs)"
         subtitle="Lưu vết tự động các thao tác quản trị: tính công, chốt kỳ, chỉnh sửa dữ liệu, phân quyền"

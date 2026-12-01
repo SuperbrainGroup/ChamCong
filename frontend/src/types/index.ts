@@ -2,9 +2,13 @@ export interface User {
   id: number;
   username: string;
   fullName: string;
-  role: 'Admin' | 'HR' | 'Employee';
+  role: 'Admin' | 'Director' | 'HR' | 'Employee';
   roles?: string[];
   employeeCode?: string;
+  companyId?: number;
+  departmentId?: number;
+  positionId?: number;
+  isDepartmentManager?: boolean;
   employeeType?: 'STANDARD' | 'PARTTIME' | 'REMOTE' | string;
   privacyConsentAtUtc?: string;
   isActive: boolean;
@@ -334,6 +338,38 @@ export interface EmployeeGroup {
   isDefault: boolean;
 }
 
+export interface JobPosition {
+  id: number;
+  companyId: number;
+  companyName: string;
+  departmentId: number;
+  departmentName: string;
+  parentPositionId?: number;
+  parentPositionTitle?: string;
+  code: string;
+  title: string;
+  headcountQuota: number;
+  currentCount: number;
+  requirementCount: number;
+  hasRequirementProfile: boolean;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface PositionRequirementItem {
+  id: number;
+  profileId: number;
+  sortOrder: number;
+  requirementTitle: string;
+  expectedOutcome?: string;
+  frequency: string;
+  priorityLevel: string;
+  requireDeliverableFile: boolean;
+  needDirectorApproval: boolean;
+  defaultChecklistJson?: string;
+  source?: 'DEPARTMENT_COMMON' | 'POSITION_SPECIFIC';
+}
+
 export interface Employee {
   id: number;
   companyId: number;
@@ -351,6 +387,13 @@ export interface Employee {
   sortOrder: number;
   hasAccount?: boolean;
   username?: string;
+  positionId?: number;
+  positionTitle?: string;
+  managerId?: number;
+  managerName?: string;
+  backupEmployeeId?: number;
+  backupEmployeeName?: string;
+  employmentStatus?: 'PROBATION' | 'OFFICIAL' | 'MATERNITY' | 'SUSPENDED' | 'RESIGNED';
 }
 
 export interface AttendanceCode {
@@ -632,5 +675,357 @@ export interface WorkSchedule {
   status: 'REGISTERED' | 'CANCELLED' | string;
   registeredAtUtc: string;
   registeredBy?: string;
+}
+
+export type CandidatePipelineStage =
+  | 'NEW'
+  | 'SCREENING'
+  | 'INTERVIEW_1'
+  | 'INTERVIEW_2'
+  | 'OFFER'
+  | 'HIRED'
+  | 'REJECTED'
+  | 'TALENT_POOL';
+
+export interface Candidate {
+  id: number;
+  companyId: number;
+  companyName: string;
+  positionId?: number;
+  positionTitle?: string;
+  fullName: string;
+  phone: string;
+  email?: string;
+  gender?: string;
+  dateOfBirth?: string;
+  source?: string;
+  cvFilePath?: string;
+  expectedSalary?: number;
+  pipelineStage: CandidatePipelineStage;
+  tags?: string;
+  convertedEmployeeId?: number;
+  convertedEmployeeCode?: string;
+  interviewCount: number;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface CandidateInterview {
+  id: number;
+  candidateId: number;
+  roundNumber: number;
+  interviewerUserId?: number;
+  interviewerName?: string;
+  scheduledAt: string;
+  score?: number;
+  feedback?: string;
+  result: 'PASS' | 'FAIL' | 'PENDING';
+  createdAt: string;
+  criteria?: CandidateInterviewCriterion[];
+}
+
+export interface CandidateInterviewCriterion {
+  requirementItemId?: number;
+  criterionTitle: string;
+  score: number;
+  feedback?: string;
+}
+
+export interface EmployeeProfileDetail {
+  employeeId: number;
+  avatarUrl?: string;
+  gender?: string;
+  dateOfBirth?: string;
+  placeOfBirth?: string;
+  identityNumber?: string;
+  identityIssueDate?: string;
+  identityIssuePlace?: string;
+  taxCode?: string;
+  permanentAddress?: string;
+  currentAddress?: string;
+  emergencyContactName?: string;
+  emergencyContactPhone?: string;
+  emergencyRelation?: string;
+  bankAccountNumber?: string;
+  bankName?: string;
+  bankBranch?: string;
+  educationLevel?: string;
+  major?: string;
+  university?: string;
+  certificatesJson?: string;
+  updatedAt?: string;
+}
+
+export interface EmployeeDependent {
+  id: number;
+  employeeId: number;
+  fullName: string;
+  relationship: string;
+  dateOfBirth?: string;
+  identityOrBirthCertNo?: string;
+  taxCode?: string;
+  effectiveFrom: string;
+  effectiveTo?: string;
+  attachmentUrl?: string;
+  createdAt: string;
+}
+
+export interface CertificateItem {
+  id: string;
+  name: string;
+  issuer?: string;
+  issueDate?: string;
+  expiryDate?: string;
+  fileUrl?: string;
+  fileName?: string;
+}
+
+export interface LaborContract {
+  id: number;
+  employeeId: number;
+  employeeCode?: string;
+  employeeName?: string;
+  companyId?: number;
+  companyName?: string;
+  parentContractId?: number;
+  contractNumber: string;
+  contractType: 'PROBATION' | 'FIXED_1Y' | 'FIXED_3Y' | 'INDEFINITE' | 'COLLABORATOR' | 'APPENDIX';
+  signDate: string;
+  effectiveDate: string;
+  expiryDate?: string;
+  baseSalary: number;
+  allowanceTotal: number;
+  allowancesJson?: string;
+  scanFileUrl?: string;
+  status: 'DRAFT' | 'ACTIVE' | 'EXPIRED' | 'TERMINATED';
+  daysRemaining?: number;
+  createdAt: string;
+}
+
+export interface SocialInsurance {
+  employeeId: number;
+  employeeCode?: string;
+  employeeName?: string;
+  companyId?: number;
+  companyName?: string;
+  employmentStatus?: string;
+  socialInsuranceNo?: string;
+  healthInsuranceNo?: string;
+  hospitalCode?: string;
+  hospitalName?: string;
+  bookStatus: 'COMPANY_HOLDING' | 'EMPLOYEE_HOLDING' | 'MERGING' | 'FINALIZED';
+  currentInsuredSalary: number;
+  isParticipating: boolean;
+  updatedAt?: string;
+}
+
+export interface InsuranceHistory {
+  id: number;
+  employeeId: number;
+  employeeCode?: string;
+  employeeName?: string;
+  companyId?: number;
+  companyName?: string;
+  changeType: 'INCREASE' | 'DECREASE' | 'SALARY_ADJUST' | 'SICK_LEAVE' | 'MATERNITY';
+  effectiveMonth: string;
+  salaryAmount: number;
+  reason?: string;
+  status: 'SUGGESTED' | 'SUBMITTED' | 'APPROVED';
+  createdAt: string;
+}
+
+export interface CareerHistory {
+  id: number;
+  employeeId: number;
+  eventType: 'ONBOARDING' | 'TRANSFER' | 'PROMOTION' | 'SALARY_CHANGE' | 'REWARD' | 'DISCIPLINE' | 'RESIGNATION';
+  effectiveDate: string;
+  fromCompanyId?: number;
+  fromCompanyName?: string;
+  toCompanyId?: number;
+  toCompanyName?: string;
+  fromPositionTitle?: string;
+  toPositionTitle?: string;
+  oldSalary?: number;
+  newSalary?: number;
+  decisionNumber?: string;
+  description: string;
+  attachmentUrl?: string;
+  createdAt: string;
+}
+
+export interface OffboardingRequest {
+  id: number;
+  employeeId: number;
+  employeeCode: string;
+  employeeName: string;
+  companyId: number;
+  companyName: string;
+  resignType: 'VOLUNTARY' | 'TERMINATED' | 'CONTRACT_EXPIRED';
+  expectedLastWorkingDate: string;
+  handoverToEmployeeId?: number;
+  handoverEmployeeName?: string;
+  status: 'IN_PROGRESS' | 'READY_FOR_DIRECTOR' | 'COMPLETED' | 'CANCELLED';
+  directorApprovedBy?: number;
+  directorName?: string;
+  directorApprovedAt?: string;
+  totalChecklistItems?: number;
+  confirmedChecklistItems?: number;
+  isReadyForDirector?: boolean;
+  createdAt: string;
+}
+
+export interface OffboardingChecklist {
+  id: number;
+  offboardingId: number;
+  category: 'PHYSICAL_ASSET' | 'DIGITAL_DATA' | 'ONGOING_TASKS' | 'INSURANCE_PAYROLL';
+  itemName: string;
+  isConfirmed: boolean;
+  confirmedByUserId?: number;
+  confirmedByName?: string;
+  confirmedAt?: string;
+  note?: string;
+}
+
+export interface DailyWorkLog {
+  id?: number;
+  employeeId: number;
+  workDate: string;
+  keyTasks: string;
+  progressPercent: number;
+  status: 'IN_PROGRESS' | 'COMPLETED' | 'BLOCKED' | 'NOT_SUBMITTED';
+  notes?: string;
+  hasPunchedIn?: boolean;
+  firstInTime?: string;
+  lastOutTime?: string;
+  hasSubmittedTasks?: boolean;
+  updatedAt?: string;
+}
+
+export interface EmployeeProfile360 {
+  employee: Employee & {
+    isUserActive?: boolean;
+    createdAt?: string;
+  };
+  profile: EmployeeProfileDetail;
+  dependents: EmployeeDependent[];
+  contracts: LaborContract[];
+  activeContract?: LaborContract;
+  insurance?: SocialInsurance;
+  insuranceHistories: InsuranceHistory[];
+  careerHistories: CareerHistory[];
+  leaveFund?: {
+    year: number;
+    annualOpening: number;
+    carryOpening: number;
+    compOpening: number;
+    totalUsed: number;
+    totalAvailable: number;
+  };
+}
+
+// =========================================================================
+// PHASE II: PROJECTS, TASKS & CHECKLISTS
+// =========================================================================
+
+export interface Project {
+  id: number;
+  companyId: number;
+  companyName?: string;
+  companyCode?: string;
+  departmentId?: number;
+  departmentName?: string;
+  departmentIds?: number[];
+  departmentNames?: string[];
+  code: string;
+  name: string;
+  description?: string;
+  ownerEmployeeId: number;
+  ownerName?: string;
+  ownerCode?: string;
+  startDate: string;
+  dueDate: string;
+  progressPercent: number;
+  status: 'PLANNING' | 'ACTIVE' | 'ON_HOLD' | 'COMPLETED' | 'CANCELLED';
+  priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
+  useDeliverables?: boolean;
+  finalDeliverableUrl?: string;
+  directorApprovedAt?: string;
+  createdAt: string;
+  totalTasks?: number;
+  completedTasks?: number;
+  blockedTasks?: number;
+  isOverdue?: boolean;
+}
+
+export interface ProjectDeliverable {
+  id: number;
+  projectId: number;
+  departmentId: number;
+  departmentName?: string;
+  requirementItemId?: number;
+  title: string;
+  leadEmployeeId: number;
+  leadName?: string;
+  dueDate: string;
+  requireEvidence: boolean;
+  evidenceFileUrl?: string;
+  needDirectorApproval: boolean;
+  status: 'IN_PROGRESS' | 'READY_TO_SUBMIT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED';
+  progressPercent: number;
+  approvedByUserId?: number;
+  approvedAt?: string;
+  directorNote?: string;
+  tasks?: TaskItem[];
+}
+
+export interface TaskChecklistItem {
+  id: number;
+  taskId: number;
+  stepOrder: number;
+  itemTitle: string;
+  isCompleted: boolean;
+  completedByUserId?: number;
+  completedAt?: string;
+}
+
+export interface TaskItem {
+  id: number;
+  taskType: 'PROJECT' | 'RECURRING' | 'TODO';
+  projectId?: number;
+  deliverableId?: number;
+  requirementItemId?: number;
+  projectName?: string;
+  projectCode?: string;
+  companyId: number;
+  companyName?: string;
+  companyCode?: string;
+  departmentId?: number;
+  departmentName?: string;
+  title: string;
+  description?: string;
+  assigneeId: number;
+  assigneeName?: string;
+  assigneeCode?: string;
+  backupAssigneeId?: number;
+  backupName?: string;
+  backupCode?: string;
+  assignedByUserId: number;
+  startDate?: string;
+  dueDate: string;
+  completedAt?: string;
+  priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+  status: 'BACKLOG' | 'TODO' | 'IN_PROGRESS' | 'BLOCKED' | 'DONE';
+  blockerReason?: string;
+  progressPercent: number;
+  recurrenceRule?: string;
+  isTemplate: boolean;
+  requireAttachment: boolean;
+  attachmentType?: 'FILE' | 'LINK' | null;
+  attachmentName?: string | null;
+  attachmentUrl?: string | null;
+  createdAt: string;
+  totalChecklists?: number;
+  completedChecklists?: number;
+  isOverdue?: boolean;
 }
 

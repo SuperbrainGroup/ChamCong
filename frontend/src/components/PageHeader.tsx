@@ -22,7 +22,7 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
 }) => {
   return (
     <div
-      className={`page-header ${className}`}
+      className={`page-header admin-page-header ${className}`}
       style={{
         display: 'flex',
         alignItems: 'center',

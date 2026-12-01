@@ -182,8 +182,9 @@ export const ParametersManager: React.FC<ParametersManagerProps> = ({ onBack }) 
   }
 
   return (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="admin-page-shell" style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
       <PageHeader
+        className="admin-page-header"
         icon={Sliders}
         title="Cấu Hình Ca Làm Việc & Tham Số Quản Trị"
         subtitle="Mỗi hội sở có thể tùy biến giờ vào ca, giờ tan ca và khung nhận diện chuẩn bị ra về thông minh"

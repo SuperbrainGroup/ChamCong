@@ -327,11 +327,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
   const standardStartTime = data?.standardStartTime || '08:00';
 
   return (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="admin-page-shell" style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* ============================================================== */}
       {/* 1. TOP HEADER & MONTH SELECTOR BAR */}
       {/* ============================================================== */}
       <PageHeader
+        className="admin-page-header"
         icon={LayoutDashboard}
         title="Trang Tổng Quan Chấm Công"
         subtitle={`Thống kê chuyên cần tháng ${selectedMonth}/${selectedYear} • Báo cáo nhân viên đi đúng giờ & đi trễ theo chuẩn ca`}

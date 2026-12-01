@@ -256,10 +256,10 @@ export const HrEmployeeTimesheetView: React.FC<HrEmployeeTimesheetViewProps> = (
   }, [data]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', width: '100%', paddingBottom: '40px' }}>
+    <div className="admin-page-shell" style={{ display: 'flex', flexDirection: 'column', gap: '20px', width: '100%', paddingBottom: '40px' }}>
       {/* 1. THANH ĐIỀU HƯỚNG & TIÊU ĐỀ */}
       <PageHeader
-        className="no-print"
+        className="no-print admin-page-header"
         icon={FileSpreadsheet}
         title="Bảng Chấm Công Từng Nhân Viên"
         subtitle="Tra cứu chi tiết ngày công, thâm niên, quỹ phép năm và các lần đi trễ của nhân sự"

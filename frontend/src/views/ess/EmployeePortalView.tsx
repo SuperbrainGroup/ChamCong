@@ -10,8 +10,10 @@ import {
   profileApi,
   timesheetApi,
   notificationsApi,
-  schedulesApi
+  schedulesApi,
+  api
 } from '../../api/client';
+import { EmployeeProfile360Modal } from '../admin/EmployeeProfile360Modal';
 import type {
   PunchState,
   UserRequestItem,
@@ -32,6 +34,7 @@ import { DateInput } from '../../components/DateInput';
 import { EvidenceUpload } from '../../components/EvidenceUpload';
 import { PersonalTimesheetView } from './PersonalTimesheetView';
 import { EmployeeScheduleView } from './EmployeeScheduleView';
+import { EssMyTodayTasksView } from './EssMyTodayTasksView';
 import {
   Clock,
   Lock,
@@ -60,7 +63,11 @@ import {
   Paperclip,
   Eye,
   Trash2,
-  Edit3
+  Edit3,
+  Briefcase,
+  UserCheck,
+  CheckSquare,
+  ArrowRight
 } from 'lucide-react';
 
 interface EmployeePortalViewProps {
@@ -72,7 +79,7 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
   const { addToast } = useToast();
   const { settings } = usePlatform();
 
-  const [activeTab, setActiveTab] = useState<'home' | 'attendance' | 'requests' | 'profile'>('home');
+  const [activeTab, setActiveTab] = useState<'home' | 'attendance' | 'requests' | 'profile' | 'tasks'>('home');
   const [loading, setLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false);
@@ -166,6 +173,50 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
   const [savingSchedule, setSavingSchedule] = useState(false);
   const [mobileScheduleTab, setMobileScheduleTab] = useState<'REGISTER' | 'LIST'>('REGISTER');
   const [desktopScheduleMode, setDesktopScheduleMode] = useState<'QUICK' | 'CALENDAR'>('QUICK');
+
+  // Daily Work Check-in & Hồ sơ 360° Cá nhân
+  const [my360EmployeeId, setMy360EmployeeId] = useState<number | null>(null);
+  const [showMy360Modal, setShowMy360Modal] = useState(false);
+  const [dailyWork, setDailyWork] = useState<{ keyTasks?: string; progressPercent?: number; notes?: string; status?: string } | null>(null);
+  const [showDailyWorkModal, setShowDailyWorkModal] = useState(false);
+  const [savingDailyWork, setSavingDailyWork] = useState(false);
+  const [tasksInput, setTasksInput] = useState('');
+  const [progressInput, setProgressInput] = useState(0);
+  const [notesInput, setNotesInput] = useState('');
+
+  const loadDailyWork = async () => {
+    try {
+      const res = await api.get<any>('/hrm/daily-work/today');
+      if (res.data) {
+        if (res.data.employeeId) setMy360EmployeeId(res.data.employeeId);
+        if (res.data.log) {
+          setDailyWork(res.data.log);
+          setTasksInput(res.data.log.keyTasks || '');
+          setProgressInput(res.data.log.progressPercent || 0);
+          setNotesInput(res.data.log.notes || '');
+        }
+      }
+    } catch { }
+  };
+
+  const handleSaveDailyWork = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingDailyWork(true);
+    try {
+      const res = await api.post<any>('/hrm/daily-work', {
+        keyTasks: tasksInput,
+        progressPercent: progressInput,
+        notes: notesInput
+      });
+      setDailyWork(res.data.log);
+      addToast('Cập nhật đầu việc trong ngày thành công!', 'success');
+      setShowDailyWorkModal(false);
+    } catch (err: any) {
+      addToast(err.response?.data?.message || 'Lỗi khi lưu đầu việc', 'error');
+    } finally {
+      setSavingDailyWork(false);
+    }
+  };
 
   const formatScheduleVnDate = (dateStr: string) => {
     if (!dateStr) return '';
@@ -478,6 +529,7 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
         setUnreadNotiCount(notiRes.value.unreadCount);
       }
       await loadSchedules();
+      await loadDailyWork();
     } catch (err: any) {
       console.error('Lỗi tải dữ liệu ESS:', err);
     } finally {
@@ -1489,6 +1541,90 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
               )}
             </div>
 
+            {/* CARD ĐẦU VIỆC TRỌNG TÂM HÔM NAY (DAILY WORK CHECK-IN) */}
+            <div style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: 16,
+              padding: 20,
+              boxShadow: '0 2px 10px rgba(0,0,0,0.05)',
+              marginBottom: 20,
+              border: '1.5px solid #FEE2E2'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <Briefcase size={20} color="#DC2626" />
+                  <span style={{ fontWeight: 800, fontSize: 15, color: '#1E293B' }}>Đầu việc trọng tâm hôm nay</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowDailyWorkModal(true)}
+                  style={{
+                    backgroundColor: '#DC2626',
+                    color: '#FFF',
+                    border: 'none',
+                    padding: '6px 14px',
+                    borderRadius: 8,
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  {dailyWork?.keyTasks ? 'Cập nhật tiến độ' : '+ Nhập đầu việc'}
+                </button>
+              </div>
+
+              {dailyWork?.keyTasks ? (
+                <div>
+                  <div style={{ fontSize: 13, color: '#334155', fontWeight: 600, whiteSpace: 'pre-line', marginBottom: 12, lineHeight: 1.5 }}>
+                    {dailyWork.keyTasks}
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <div style={{ flex: 1, backgroundColor: '#F1F5F9', height: 8, borderRadius: 4, overflow: 'hidden' }}>
+                      <div
+                        style={{
+                          width: `${dailyWork.progressPercent || 0}%`,
+                          backgroundColor: (dailyWork.progressPercent || 0) >= 100 ? '#16A34A' : '#DC2626',
+                          height: '100%',
+                          transition: 'width 0.3s'
+                        }}
+                      />
+                    </div>
+                    <span style={{ fontSize: 12, fontWeight: 700, color: '#1E293B' }}>{dailyWork.progressPercent || 0}%</span>
+                  </div>
+                  {dailyWork.notes && (
+                    <div style={{ fontSize: 11, color: '#64748B', marginTop: 6, fontStyle: 'italic' }}>
+                      Ghi chú: {dailyWork.notes}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div style={{ fontSize: 13, color: '#94A3B8', fontStyle: 'italic' }}>
+                  Chưa cam kết đầu việc trọng tâm hôm nay. Bấm nút "+ Nhập đầu việc" để ghi nhận 1-3 việc trọng tâm trong ngày.
+                </div>
+              )}
+
+              <div style={{ marginTop: 12, paddingTop: 10, borderTop: '1px dashed #FECACA', display: 'flex', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('tasks')}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    color: '#DC2626',
+                    fontSize: 12,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 4
+                  }}
+                >
+                  <span>Mở danh sách To-do & Checklist chi tiết</span>
+                  <ArrowRight size={14} />
+                </button>
+              </div>
+            </div>
+
             {/* Thẻ lượt bấm trong ngày */}
             <div style={{ backgroundColor: '#FFFFFF', borderRadius: 16, padding: 20, boxShadow: '0 2px 10px rgba(0,0,0,0.05)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
@@ -1910,6 +2046,13 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
           </div>
         )}
 
+        {/* TAB: VIỆC HÔM NAY (TO-DO & CHECKLIST) */}
+        {activeTab === 'tasks' && (
+          <div style={{ padding: '0 20px 20px 20px' }}>
+            <EssMyTodayTasksView />
+          </div>
+        )}
+
         {/* TAB 4: HỒ SƠ & TÀI KHOẢN */}
         {activeTab === 'profile' && (
           <div>
@@ -1933,6 +2076,40 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
                   <span style={{ color: '#64748B' }}>Vai trò hệ thống</span>
                   <span style={{ fontWeight: 600, color: '#0056B3' }}>{user?.role}</span>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const res = await api.get<any>('/hrm/profile-360/me');
+                      if (res.data?.employee?.id) {
+                        setMy360EmployeeId(res.data.employee.id);
+                        setShowMy360Modal(true);
+                      }
+                    } catch {
+                      addToast('Không thể tải hồ sơ cá nhân.', 'error');
+                    }
+                  }}
+                  style={{
+                    marginTop: 14,
+                    width: '100%',
+                    backgroundColor: '#DC2626',
+                    color: '#FFF',
+                    border: 'none',
+                    padding: '12px 16px',
+                    borderRadius: 10,
+                    fontWeight: 800,
+                    fontSize: 13,
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 8,
+                    boxShadow: '0 2px 8px rgba(220, 38, 38, 0.25)'
+                  }}
+                >
+                  <UserCheck size={18} /> Xem Toàn Cảnh Hồ Sơ Nhân Sự 360° Của Tôi
+                </button>
               </div>
             </div>
 
@@ -2627,6 +2804,23 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
         >
           <FileText size={20} />
           <span style={{ fontSize: 11, marginTop: 4 }}>Đơn từ</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('tasks')}
+          style={{
+            background: 'none',
+            border: 'none',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            color: activeTab === 'tasks' ? '#0056B3' : '#64748B',
+            cursor: 'pointer',
+            fontWeight: activeTab === 'tasks' ? 700 : 500
+          }}
+        >
+          <CheckSquare size={20} />
+          <span style={{ fontSize: 11, marginTop: 4 }}>Việc hôm nay</span>
         </button>
 
         <button
@@ -4373,6 +4567,97 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
       {showChangePasswordModal && (
         <ChangePasswordModal
           onClose={() => setShowChangePasswordModal(false)}
+        />
+      )}
+
+      {/* MODAL: NHẬP / CẬP NHẬT ĐẦU VIỆC TRỌNG TÂM HÔM NAY */}
+      {showDailyWorkModal && (
+        <div className="modal-backdrop" style={{ zIndex: 1100, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'fixed', inset: 0 }}>
+          <div style={{ backgroundColor: '#FFF', borderRadius: 16, width: '100%', maxWidth: 460, padding: 24, boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Briefcase size={20} color="#DC2626" />
+                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#1E293B' }}>Đầu việc trọng tâm hôm nay</h3>
+              </div>
+              <button type="button" onClick={() => setShowDailyWorkModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94A3B8' }}>
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveDailyWork} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#475569', marginBottom: 6 }}>
+                  1–3 Đầu việc trọng tâm trong ngày *
+                </label>
+                <textarea
+                  required
+                  rows={4}
+                  value={tasksInput}
+                  onChange={e => setTasksInput(e.target.value)}
+                  placeholder="Ví dụ:&#10;1. Giảng dạy lớp Toán trí tuệ K12 sáng&#10;2. Gọi điện thoại trao đổi tình hình học sinh với 3 phụ huynh&#10;3. Chuẩn bị giáo cụ giảng dạy chiều"
+                  style={{ width: '100%', padding: '10px 12px', border: '1px solid #CBD5E1', borderRadius: 8, fontSize: 13, resize: 'vertical' }}
+                />
+              </div>
+
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
+                  <label style={{ fontSize: 12, fontWeight: 700, color: '#475569' }}>Tiến độ hoàn thành (%):</label>
+                  <span style={{ fontSize: 12, fontWeight: 800, color: progressInput >= 100 ? '#16A34A' : '#DC2626' }}>
+                    {progressInput}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="5"
+                  value={progressInput}
+                  onChange={e => setProgressInput(Number(e.target.value))}
+                  style={{ width: '100%', accentColor: '#DC2626' }}
+                />
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#475569', marginBottom: 6 }}>
+                  Ghi chú kết quả / Vướng mắc (nếu có)
+                </label>
+                <input
+                  type="text"
+                  value={notesInput}
+                  onChange={e => setNotesInput(e.target.value)}
+                  placeholder="Ghi chú thêm khi tan ca..."
+                  style={{ width: '100%', padding: '8px 12px', border: '1px solid #CBD5E1', borderRadius: 8, fontSize: 13 }}
+                />
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 10, paddingTop: 14, borderTop: '1px solid #E2E8F0' }}>
+                <button
+                  type="button"
+                  onClick={() => setShowDailyWorkModal(false)}
+                  style={{ padding: '8px 16px', borderRadius: 8, border: '1px solid #CBD5E1', background: '#F8FAFC', color: '#475569', fontWeight: 600, fontSize: 13, cursor: 'pointer' }}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingDailyWork}
+                  style={{ padding: '8px 20px', borderRadius: 8, border: 'none', background: '#DC2626', color: '#FFF', fontWeight: 700, fontSize: 13, cursor: 'pointer', opacity: savingDailyWork ? 0.6 : 1 }}
+                >
+                  {savingDailyWork ? 'Đang lưu...' : 'Lưu Cam Kết'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: HỒ SƠ NHÂN SỰ 360° CÁ NHÂN */}
+      {showMy360Modal && my360EmployeeId && (
+        <EmployeeProfile360Modal
+          employeeId={my360EmployeeId}
+          isOpen={true}
+          onClose={() => setShowMy360Modal(false)}
+          readOnly={false}
         />
       )}
     </div>

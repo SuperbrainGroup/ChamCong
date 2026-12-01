@@ -284,9 +284,10 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+    <div className="admin-page-shell" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
       {/* Top Header */}
       <PageHeader
+        className="admin-page-header"
         icon={CalendarIcon}
         title="Quản Lý Lịch Làm Việc & Nghỉ Lễ"
         subtitle="Cấu hình mô hình làm việc (T2-T7, T3-CN, Thứ 7 cách tuần), ngày lễ và số công chuẩn"
@@ -347,27 +348,6 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
           </div>
         }
       />
-
-      {/* Banner nghiệp vụ */}
-      <div
-        style={{
-          padding: '12px 16px',
-          borderRadius: '8px',
-          backgroundColor: '#eff6ff',
-          border: '1px solid #bfdbfe',
-          fontSize: '13px',
-          color: '#1e3a8a',
-          lineHeight: '1.6',
-          display: 'flex',
-          alignItems: 'flex-start',
-          gap: '10px'
-        }}
-      >
-        <HelpCircle size={18} color="#2563eb" style={{ flexShrink: 0, marginTop: '2px' }} />
-        <div>
-          <strong>Cơ chế tự động hóa:</strong> Khi một ngày được gắn nhãn <strong>"Nghỉ Lễ (Holiday)"</strong>, hệ thống tự động gán mã <code>L</code> (1.0 công nghỉ lễ hưởng 100% lương theo Luật Lao động) cho toàn bộ nhân sự khi chạy <em>Tính công</em> mà không cần quẹt thẻ. Nếu nhân sự đi làm thực tế ngày lễ, hệ thống tự động cộng thêm phụ cấp công làm ngày Lễ (+300% lương).
-        </div>
-      </div>
 
       {message && (
         <div

@@ -474,9 +474,10 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+    <div className="admin-page-shell" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
       {/* Header */}
       <PageHeader
+        className="admin-page-header"
         icon={FileText}
         title="Quản Lý Nghỉ Phép"
         subtitle="Theo dõi đơn nghỉ phép đã duyệt, số dư quỹ phép năm và chi tiết lịch sử khấu trừ"

@@ -267,9 +267,10 @@ export const HrRegularizationView: React.FC = () => {
   };
 
   return (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="admin-page-shell" style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
       {/* 1. TOP HEADER & KPI CARDS */}
       <PageHeader
+        className="admin-page-header"
         icon={ClipboardCheck}
         title="Quản Lý & Duyệt Giải Trình Chấm Công"
         subtitle="Xem xét và phê duyệt các yêu cầu bổ sung giờ vào/ra, quên quẹt thẻ, công tác ngoài của nhân sự"

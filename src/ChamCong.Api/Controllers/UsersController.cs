@@ -58,8 +58,8 @@ public class UsersController : ControllerBase
 
         if (allowedCompanies != null)
         {
-            // HCNS chỉ thấy tài khoản thuộc cơ sở của mình và KHÔNG thấy tài khoản Admin
-            q = q.Where(u => u.Role != Roles.Admin && u.Companies.Any(c => allowedCompanies.Contains(c.CompanyId)));
+            // HCNS chỉ thấy tài khoản thuộc cơ sở của mình và KHÔNG thấy tài khoản Admin hoặc Director
+            q = q.Where(u => u.Role != Roles.Admin && u.Role != Roles.Director && u.Companies.Any(c => allowedCompanies.Contains(c.CompanyId)));
         }
 
         var users = await q
@@ -97,7 +97,7 @@ public class UsersController : ControllerBase
         var allowedCompanies = await _access.AllowedCompanyIdsAsync(ct);
         if (allowedCompanies != null)
         {
-            if (u.Role == Roles.Admin || !u.Companies.Any(c => allowedCompanies.Contains(c.CompanyId)))
+            if (u.Role == Roles.Admin || u.Role == Roles.Director || !u.Companies.Any(c => allowedCompanies.Contains(c.CompanyId)))
             {
                 return NotFound();
             }
@@ -130,6 +130,7 @@ public class UsersController : ControllerBase
         string requestedRole = dto.Role switch
         {
             Roles.Admin => Roles.Admin,
+            Roles.Director => Roles.Director,
             Roles.Employee => Roles.Employee,
             _ => Roles.HR
         };
@@ -137,10 +138,10 @@ public class UsersController : ControllerBase
         var allowedCompanies = await _access.AllowedCompanyIdsAsync(ct);
         if (allowedCompanies != null)
         {
-            // HCNS không được phép tạo tài khoản Admin
-            if (requestedRole == Roles.Admin)
+            // HCNS không được phép tạo tài khoản Admin hoặc Director
+            if (requestedRole == Roles.Admin || requestedRole == Roles.Director)
             {
-                return StatusCode(403, new { message = "Nhân sự HCNS không có quyền tạo tài khoản Quản trị viên (Admin)." });
+                return StatusCode(403, new { message = "Nhân sự HCNS không có quyền tạo tài khoản Quản trị viên (Admin) hoặc Ban Giám Đốc (Director)." });
             }
 
             // HCNS chỉ được gán các cơ sở nằm trong danh sách được phân quyền
@@ -259,6 +260,7 @@ public class UsersController : ControllerBase
         string requestedRole = dto.Role switch
         {
             Roles.Admin => Roles.Admin,
+            Roles.Director => Roles.Director,
             Roles.Employee => Roles.Employee,
             _ => Roles.HR
         };
@@ -314,9 +316,9 @@ public class UsersController : ControllerBase
         var allowedCompanies = await _access.AllowedCompanyIdsAsync(ct);
         if (allowedCompanies != null)
         {
-            if (user.Role == Roles.Admin)
+            if (user.Role == Roles.Admin || user.Role == Roles.Director)
             {
-                return StatusCode(403, new { message = "Bạn không có quyền đặt lại mật khẩu cho Quản trị viên." });
+                return StatusCode(403, new { message = "Bạn không có quyền đặt lại mật khẩu cho Quản trị viên hoặc Ban Giám Đốc." });
             }
             if (!user.Companies.Any(c => allowedCompanies.Contains(c.CompanyId)))
             {
@@ -352,9 +354,9 @@ public class UsersController : ControllerBase
         var allowedCompanies = await _access.AllowedCompanyIdsAsync(ct);
         if (allowedCompanies != null)
         {
-            if (user.Role == Roles.Admin)
+            if (user.Role == Roles.Admin || user.Role == Roles.Director)
             {
-                return StatusCode(403, new { message = "Bạn không có quyền khóa/mở khóa tài khoản Quản trị viên." });
+                return StatusCode(403, new { message = "Bạn không có quyền khóa/mở khóa tài khoản Quản trị viên hoặc Ban Giám Đốc." });
             }
             if (!user.Companies.Any(c => allowedCompanies.Contains(c.CompanyId)))
             {
@@ -412,19 +414,19 @@ public class UsersController : ControllerBase
             _db.UserCompanies.RemoveRange(user.Companies);
         }
 
-        // 2. Vai trò đa nhiệm tbl_UserRoles
+        // 2. Vai trò đa nhiệm UserRoles
         var userRoles = await _db.UserRoles.Where(ur => ur.UserId == id).ToListAsync(ct);
         if (userRoles.Count > 0) _db.UserRoles.RemoveRange(userRoles);
 
-        // 3. Phạm vi chi nhánh tbl_HrBranchScopes
+        // 3. Phạm vi chi nhánh HrBranchScopes
         var scopes = await _db.HrBranchScopes.Where(h => h.UserId == id).ToListAsync(ct);
         if (scopes.Count > 0) _db.HrBranchScopes.RemoveRange(scopes);
 
-        // 4. Token đăng nhập tbl_RefreshTokens
+        // 4. Token đăng nhập RefreshTokens
         var tokens = await _db.RefreshTokens.Where(rt => rt.UserId == id).ToListAsync(ct);
         if (tokens.Count > 0) _db.RefreshTokens.RemoveRange(tokens);
 
-        // 5. Thông báo nhận tbl_Notifications
+        // 5. Thông báo nhận Notifications
         var notis = await _db.Notifications.Where(n => n.UserId == id).ToListAsync(ct);
         if (notis.Count > 0) _db.Notifications.RemoveRange(notis);
 

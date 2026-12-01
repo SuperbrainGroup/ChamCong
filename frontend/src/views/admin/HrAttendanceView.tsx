@@ -703,8 +703,9 @@ export const HrAttendanceView: React.FC = () => {
   }, [filteredValidPunches, summary, selectedPeriod]);
 
   return (
-    <div style={{ width: '100%' }}>
+    <div className="admin-page-shell" style={{ width: '100%' }}>
       <PageHeader
+        className="admin-page-header"
         icon={ShieldCheck}
         title="Quản Lý Chấm Công & Thiết Bị"
         subtitle="Theo dõi dữ liệu chấm công, phê duyệt ngoại lệ và quản lý vị trí làm việc tại cơ sở"

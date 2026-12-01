@@ -3,6 +3,7 @@ namespace ChamCong.Api.Data;
 public static class Roles
 {
     public const string Admin = "Admin";
+    public const string Director = "Director";
     public const string HR = "HR";
     public const string Employee = "Employee";
     public const string Operator = "HR"; // Tương thích ngược: Operator được gộp hoàn toàn vào HR
@@ -55,6 +56,19 @@ public class Department
     public int SortOrder { get; set; }
 }
 
+public class JobPosition
+{
+    public int Id { get; set; }
+    public int CompanyId { get; set; }
+    public int DepartmentId { get; set; }
+    public int? ParentPositionId { get; set; }
+    public string Code { get; set; } = "";
+    public string Title { get; set; } = "";
+    public int HeadcountQuota { get; set; } = 1;
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
 public class EmployeeGroup
 {
     public int Id { get; set; }
@@ -79,6 +93,11 @@ public class Employee
     public string AttendanceSource { get; set; } = "APP"; // APP | FILE
     public string? DefaultNote { get; set; }
     public int SortOrder { get; set; }
+    public int? PositionId { get; set; }
+    public string? PositionTitle { get; set; }
+    public int? ManagerId { get; set; }
+    public int? BackupEmployeeId { get; set; }
+    public string EmploymentStatus { get; set; } = "PROBATION"; // PROBATION | OFFICIAL | MATERNITY | SUSPENDED | RESIGNED
     public DateTime CreatedAt { get; set; } = DateTime.Now;
 }
 

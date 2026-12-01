@@ -97,7 +97,7 @@ public class LeaveService : ILeaveService
             .ToListAsync(ct);
 
         periodMonthById = allYearPeriods.ToDictionary(p => p.Id, p => (int)p.Month);
-        closedPeriods = allYearPeriods.Where(p => p.Status == PeriodStatus.Closed).ToList();
+        closedPeriods = allYearPeriods.Where(p => p.Status == PeriodStatus.Closed || p.Status == PeriodStatus.Calculated).ToList();
         closedPeriodIds = closedPeriods.Select(p => p.Id).ToHashSet();
 
         if (month.HasValue && month.Value >= 1 && month.Value <= 12)
@@ -532,7 +532,7 @@ public class LeaveService : ILeaveService
                     {
                         workedDays += ac.WorkValue;
                     }
-                    else if (code == "+" || code == "CT")
+                    else if (code == "+" || code == "CT" || code == "1")
                     {
                         workedDays += 1.0m;
                     }

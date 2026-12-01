@@ -1,11 +1,12 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   build: {
-    outDir: path.resolve(__dirname, '../src/ChamCong.Api/wwwroot'),
+    outDir: path.resolve(import.meta.dirname, '../src/ChamCong.Api/wwwroot'),
     emptyOutDir: true,
   },
   server: {

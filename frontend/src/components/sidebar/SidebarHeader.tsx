@@ -2,7 +2,6 @@ import React from 'react';
 import {
   PanelLeft,
   ChevronRight,
-  Monitor,
   Building2
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -27,6 +26,13 @@ const viewBreadcrumbsMap: Record<string, BreadcrumbInfo> = {
   'admin-hr-attendance': { section: 'Duyệt công', title: 'Duyệt Chấm Công & Thiết Bị' },
   'admin-regularization': { section: 'Duyệt công', title: 'Duyệt Giải Trình Chấm Công' },
   'admin-employees': { section: 'Nhân sự', title: 'Danh Mục Nhân Sự' },
+  'admin-positions': { section: 'Nhân sự', title: 'Danh Mục Nhân Sự' },
+  'admin-position-requirements': { section: 'Công việc', title: 'Khung Yêu Cầu Công Việc' },
+  'admin-recruitment': { section: 'Nhân sự', title: 'Tuyển Dụng & Ứng Viên' },
+  'admin-contracts-insurance': { section: 'Nhân sự', title: 'Hợp Đồng Lao Động & BHXH' },
+  'admin-offboarding': { section: 'Nhân sự', title: 'Quy Trình Bàn Giao & Nghỉ Việc' },
+  'admin-work-projects': { section: 'Công việc', title: 'Quản Lý Dự Án & Bảng Kanban' },
+  'admin-director-assistant': { section: 'Điều hành', title: 'Trợ lý Giám đốc' },
   'admin-leave': { section: 'Nhân sự', title: 'Quản Lý Nghỉ Phép & Quỹ Phép' },
   'admin-calendar': { section: 'Nhân sự', title: 'Lịch Làm Việc & Nghỉ Lễ' },
   'admin-users': { section: 'Nhân sự', title: 'Tài Khoản & Phân Quyền' },
@@ -36,6 +42,7 @@ const viewBreadcrumbsMap: Record<string, BreadcrumbInfo> = {
   'admin-audit': { section: 'Hệ thống', title: 'Nhật Ký Thao Tác (Audit Logs)' },
   'admin-platform': { section: 'Hệ thống', title: 'Cấu Hình Nền Tảng' },
   'ess-portal': { section: 'Cá nhân', title: 'Cổng Tự Chấm Công (PC/MAC)' },
+  'ess-tasks': { section: 'Cá nhân', title: 'Việc Hôm Nay (To-do & SOP Checklist)' },
   'ess-schedules': { section: 'Cá nhân', title: 'Đăng Ký Chỗ Làm & Lịch' },
   'ess-history': { section: 'Cá nhân', title: 'Lịch Sử Chấm Công' },
   'ess-requests': { section: 'Cá nhân', title: 'Đơn Nghỉ Phép & Giải Trình' },

@@ -492,6 +492,33 @@ public class CompaniesController : ControllerBase
                     await _db.SaveChangesAsync(ct);
                 }
 
+                var companyProjectIds = await _db.Projects.Where(project => project.CompanyId == id)
+                    .Select(project => project.Id).ToListAsync(ct);
+                if (companyProjectIds.Count > 0)
+                {
+                    var companyTaskIds = await _db.Tasks
+                        .Where(task => task.ProjectId.HasValue && companyProjectIds.Contains(task.ProjectId.Value))
+                        .Select(task => task.Id)
+                        .ToListAsync(ct);
+                    var companyChecklists = await _db.TaskChecklists
+                        .Where(item => companyTaskIds.Contains(item.TaskId))
+                        .ToListAsync(ct);
+                    if (companyChecklists.Count > 0) _db.TaskChecklists.RemoveRange(companyChecklists);
+                    var companyTasks = await _db.Tasks
+                        .Where(task => task.ProjectId.HasValue && companyProjectIds.Contains(task.ProjectId.Value))
+                        .ToListAsync(ct);
+                    if (companyTasks.Count > 0) _db.Tasks.RemoveRange(companyTasks);
+                    var projectDeliverables = await _db.ProjectDeliverables
+                        .Where(item => companyProjectIds.Contains(item.ProjectId))
+                        .ToListAsync(ct);
+                    if (projectDeliverables.Count > 0) _db.ProjectDeliverables.RemoveRange(projectDeliverables);
+                    var companyProjects = await _db.Projects
+                        .Where(project => companyProjectIds.Contains(project.Id))
+                        .ToListAsync(ct);
+                    _db.Projects.RemoveRange(companyProjects);
+                    await _db.SaveChangesAsync(ct);
+                }
+
                 // 7. Xóa Nhân viên
                 if (empList.Count > 0)
                 {
@@ -507,7 +534,14 @@ public class CompaniesController : ControllerBase
                     await _db.SaveChangesAsync(ct);
                 }
 
-                // 9. Xóa Phòng ban, Khối
+                // 9. Xóa khung yêu cầu và danh mục vị trí trước khi xóa phòng ban
+                var requirementProfiles = await _db.PositionRequirementProfiles.Where(p => p.CompanyId == id).ToListAsync(ct);
+                if (requirementProfiles.Count > 0) _db.PositionRequirementProfiles.RemoveRange(requirementProfiles);
+
+                var jobPositions = await _db.JobPositions.Where(p => p.CompanyId == id).ToListAsync(ct);
+                if (jobPositions.Count > 0) _db.JobPositions.RemoveRange(jobPositions);
+
+                // 10. Xóa Phòng ban, Khối
                 var depts = await _db.Departments.Where(d => d.CompanyId == id).ToListAsync(ct);
                 if (depts.Count > 0) _db.Departments.RemoveRange(depts);
 
@@ -515,7 +549,7 @@ public class CompaniesController : ControllerBase
                 if (groups.Count > 0) _db.EmployeeGroups.RemoveRange(groups);
                 await _db.SaveChangesAsync(ct);
 
-                // 10. Cấu hình chi nhánh (Locations, Networks, Scopes)
+                // 11. Cấu hình chi nhánh (Locations, Networks, Scopes)
                 var locs = await _db.BranchLocations.Where(l => l.BranchCode == comp.Code).ToListAsync(ct);
                 if (locs.Count > 0) _db.BranchLocations.RemoveRange(locs);
 
@@ -590,6 +624,12 @@ public class CompaniesController : ControllerBase
 
         var scopes = await _db.HrBranchScopes.Where(s => s.BranchCode == comp.Code).ToListAsync(ct);
         if (scopes.Count > 0) _db.HrBranchScopes.RemoveRange(scopes);
+
+        var requirementProfiles = await _db.PositionRequirementProfiles.Where(p => p.CompanyId == id).ToListAsync(ct);
+        if (requirementProfiles.Count > 0) _db.PositionRequirementProfiles.RemoveRange(requirementProfiles);
+
+        var jobPositions = await _db.JobPositions.Where(p => p.CompanyId == id).ToListAsync(ct);
+        if (jobPositions.Count > 0) _db.JobPositions.RemoveRange(jobPositions);
 
         var depts = await _db.Departments.Where(d => d.CompanyId == id).ToListAsync(ct);
         if (depts.Count > 0) _db.Departments.RemoveRange(depts);

@@ -515,7 +515,7 @@ public class AttendancePunchService : IAttendancePunchService
             }
         }
 
-        // 7. Tự động gộp dữ liệu ngày vào tbl_DailyPunchSummary & RawPunches
+        // 7. Tự động gộp dữ liệu ngày vào DailyPunchSummary & RawPunches
         try
         {
             await AggregateDailySummaryAsync(employeeCode, workDate, effectiveCompanyId, ct);
@@ -642,7 +642,7 @@ public class AttendancePunchService : IAttendancePunchService
             }
         }
 
-        // 3. Cập nhật hoặc thêm mới tbl_DailyPunchSummary
+        // 3. Cập nhật hoặc thêm mới DailyPunchSummary
         var summary = await _db.DailyPunchSummaries
             .FirstOrDefaultAsync(s => s.EmployeeCode == employeeCode && (effectiveCompanyId == null || s.CompanyId == effectiveCompanyId) && s.WorkDate == workDate, ct);
 

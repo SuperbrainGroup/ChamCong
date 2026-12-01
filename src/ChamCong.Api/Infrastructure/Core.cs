@@ -23,7 +23,9 @@ public static class ClaimsExtensions
     public static string Username(this ClaimsPrincipal u) => u.FindFirstValue(ClaimTypes.Name) ?? "";
     public static string GetEmployeeCode(this ClaimsPrincipal u) => u.FindFirstValue("EmployeeCode") ?? "";
     public static bool IsAdmin(this ClaimsPrincipal u) => u.IsInRole(Roles.Admin) || u.IsInRole("ADMIN");
-    public static bool IsHR(this ClaimsPrincipal u) => IsAdmin(u) || u.IsInRole(Roles.HR) || u.IsInRole("HR") || u.IsInRole("OPERATOR") || u.IsInRole("Operator");
+    public static bool IsDirector(this ClaimsPrincipal u) => u.IsInRole(Roles.Director) || u.IsInRole("DIRECTOR");
+    public static bool IsDirectorOrAdmin(this ClaimsPrincipal u) => IsAdmin(u) || IsDirector(u);
+    public static bool IsHR(this ClaimsPrincipal u) => IsAdmin(u) || IsDirector(u) || u.IsInRole(Roles.HR) || u.IsInRole("HR") || u.IsInRole("OPERATOR") || u.IsInRole("Operator");
     public static bool IsOperator(this ClaimsPrincipal u) => IsHR(u);
     public static bool IsStaffOrAbove(this ClaimsPrincipal u) => IsHR(u);
     public static bool IsEmployee(this ClaimsPrincipal u) => u.IsInRole(Roles.Employee) || u.IsInRole("EMPLOYEE");
@@ -41,11 +43,13 @@ public class AccessService
     public ClaimsPrincipal User => _http.HttpContext!.User;
     public string Username => User.Username();
     public bool IsAdmin => User.IsAdmin();
+    public bool IsDirector => User.IsDirector();
+    public bool IsDirectorOrAdmin => User.IsDirectorOrAdmin();
 
-    /// <summary>null = toàn quyền (Admin).</summary>
+    /// <summary>null = toàn quyền (Admin hoặc Director).</summary>
     public async Task<HashSet<int>?> AllowedCompanyIdsAsync(CancellationToken ct = default)
     {
-        if (IsAdmin) return null;
+        if (IsAdmin || IsDirector) return null;
         if (_allowed != null) return _allowed;
         var uid = User.UserId();
         _allowed = (await _db.UserCompanies.AsNoTracking().Where(x => x.UserId == uid).Select(x => x.CompanyId).ToListAsync(ct)).ToHashSet();
@@ -58,10 +62,86 @@ public class AccessService
         if (allowed != null && !allowed.Contains(companyId)) throw AppException.NotFound();
     }
 
-    /// <summary>Danh sách mã hội sở được phép truy cập (null = toàn quyền Admin).</summary>
+    public async Task<Employee?> GetCurrentEmployeeAsync(CancellationToken ct = default)
+    {
+        var employeeCode = User.GetEmployeeCode();
+        if (string.IsNullOrWhiteSpace(employeeCode))
+        {
+            employeeCode = await _db.Users.AsNoTracking()
+                .Where(user => user.Id == User.UserId())
+                .Select(user => user.EmployeeCode)
+                .FirstOrDefaultAsync(ct);
+        }
+        if (string.IsNullOrWhiteSpace(employeeCode)) return null;
+
+        return await _db.Employees.AsNoTracking()
+            .FirstOrDefaultAsync(item => item.EmployeeCode == employeeCode, ct);
+    }
+
+    public async Task<Employee?> GetDepartmentManagerEmployeeAsync(CancellationToken ct = default)
+    {
+        if (User.IsStaffOrAbove()) return null;
+
+        var employee = await GetCurrentEmployeeAsync(ct);
+        if (employee?.DepartmentId == null ||
+            employee.PositionId == null ||
+            employee.EndDate < DateTime.Today ||
+            employee.EmploymentStatus == "RESIGNED")
+            return null;
+
+        var managesPositions = await _db.JobPositions.AsNoTracking().AnyAsync(position =>
+            position.CompanyId == employee.CompanyId &&
+            position.DepartmentId == employee.DepartmentId &&
+            position.ParentPositionId == employee.PositionId, ct);
+        return managesPositions ? employee : null;
+    }
+
+    public async Task<Employee?> EnsureWorkManagementAccessAsync(CancellationToken ct = default)
+    {
+        if (User.IsStaffOrAbove()) return null;
+
+        var manager = await GetDepartmentManagerEmployeeAsync(ct);
+        if (manager == null)
+            throw AppException.Forbidden("Chỉ nhân sự quản trị hoặc trưởng bộ phận mới được truy cập quản lý công việc.");
+        return manager;
+    }
+
+    public async Task<(Employee? Manager, Employee? Employee)> EnsureWorkReadAccessAsync(CancellationToken ct = default)
+    {
+        if (User.IsStaffOrAbove()) return (null, null);
+        if (!User.IsEmployee())
+            throw AppException.Forbidden("Bạn không có quyền truy cập dự án và công việc.");
+
+        var employee = await GetCurrentEmployeeAsync(ct);
+        if (employee == null ||
+            employee.EndDate < DateTime.Today ||
+            employee.EmploymentStatus == "RESIGNED")
+            throw AppException.Forbidden("Không tìm thấy hồ sơ nhân viên đang hoạt động.");
+
+        var manager = await GetDepartmentManagerEmployeeAsync(ct);
+        return manager != null ? (manager, null) : (null, employee);
+    }
+
+    public async Task EnsureWorkDepartmentAsync(
+        int companyId,
+        int? departmentId,
+        CancellationToken ct = default)
+    {
+        if (User.IsStaffOrAbove())
+        {
+            await EnsureCompanyAsync(companyId, ct);
+            return;
+        }
+
+        var manager = await EnsureWorkManagementAccessAsync(ct);
+        if (manager!.CompanyId != companyId || manager.DepartmentId != departmentId)
+            throw AppException.Forbidden("Trưởng bộ phận chỉ được quản lý công việc trong bộ phận của mình.");
+    }
+
+    /// <summary>Danh sách mã hội sở được phép truy cập (null = toàn quyền Admin hoặc Director).</summary>
     public async Task<HashSet<string>?> AllowedBranchCodesAsync(CancellationToken ct = default)
     {
-        if (IsAdmin) return null;
+        if (IsAdmin || IsDirector) return null;
         var allowed = await AllowedCompanyIdsAsync(ct);
         if (allowed == null) return null;
         var codes = await _db.Companies.AsNoTracking()
@@ -74,7 +154,7 @@ public class AccessService
     /// <summary>Bảo vệ chống BOLA: Kiểm tra xem user có quyền quản trị hội sở này không.</summary>
     public async Task EnsureBranchAsync(string branchCode, CancellationToken ct = default)
     {
-        if (IsAdmin) return;
+        if (IsAdmin || IsDirector) return;
         var allowed = await AllowedBranchCodesAsync(ct);
         if (allowed != null && !allowed.Contains(branchCode))
         {
@@ -82,10 +162,10 @@ public class AccessService
         }
     }
 
-    /// <summary>Danh sách mã nhân viên thuộc các cơ sở được phân quyền (null = toàn quyền Admin).</summary>
+    /// <summary>Danh sách mã nhân viên thuộc các cơ sở được phân quyền (null = toàn quyền Admin hoặc Director).</summary>
     public async Task<HashSet<string>?> AllowedEmployeeCodesAsync(CancellationToken ct = default)
     {
-        if (IsAdmin) return null;
+        if (IsAdmin || IsDirector) return null;
         var allowedCompanyIds = await AllowedCompanyIdsAsync(ct);
         if (allowedCompanyIds == null) return null;
 
@@ -216,6 +296,16 @@ public class AccessService
         }
 
         return emp;
+    }
+
+    public void EnsureDirector()
+    {
+        if (!IsDirector) throw AppException.Forbidden("Yêu cầu quyền Ban Giám Đốc (Director).");
+    }
+
+    public void EnsureDirectorOrAdmin()
+    {
+        if (!IsDirectorOrAdmin) throw AppException.Forbidden("Yêu cầu quyền Ban Giám Đốc (Director) hoặc Quản trị viên.");
     }
 
     public void EnsureAdmin()

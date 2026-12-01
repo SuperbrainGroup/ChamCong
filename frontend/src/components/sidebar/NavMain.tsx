@@ -5,8 +5,11 @@ import {
   FileSpreadsheet,
   ShieldCheck,
   ClipboardCheck,
+  ClipboardList,
   Users,
   UserCheck,
+  UserPlus,
+  UserMinus,
   Calendar,
   Wallet,
   Building2,
@@ -18,6 +21,10 @@ import {
   CalendarDays,
   History,
   Laptop,
+  FolderKanban,
+  Bot,
+  CheckSquare,
+  Package,
   LucideIcon
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -42,7 +49,10 @@ interface NavMainProps {
 
 export const NavMain: React.FC<NavMainProps> = ({ currentView, onNavigate, isCollapsed }) => {
   const { user } = useAuth();
-  const isAdmin = user?.role === 'Admin';
+  const normalizedRole = user?.role?.toUpperCase() || '';
+  const isAdmin = normalizedRole === 'ADMIN';
+  const isDirectorOrAdmin = normalizedRole === 'DIRECTOR' || isAdmin;
+  const canAccessWorkManagement = ['ADMIN', 'DIRECTOR', 'HR', 'OPERATOR', 'EMPLOYEE'].includes(normalizedRole);
   const isEligibleForSchedule = user?.employeeType === 'PARTTIME' || user?.employeeType === 'REMOTE';
   const [hoveredItem, setHoveredItem] = useState<{ id: string; label: string; group: string; top: number } | null>(null);
 
@@ -51,6 +61,9 @@ export const NavMain: React.FC<NavMainProps> = ({ currentView, onNavigate, isCol
       label: 'VẬN HÀNH & CHẤM CÔNG',
       items: [
         { id: 'admin-dashboard', label: 'Trang Tổng Quan', icon: LayoutDashboard },
+        ...(isDirectorOrAdmin ? [{ id: 'admin-director-assistant', label: 'Trợ lý Cá Nhân', icon: Bot }] : []),
+        ...(isDirectorOrAdmin ? [{ id: 'admin-asset-summary', label: 'Báo cáo tài sản', icon: Package }] : []),
+        ...(isDirectorOrAdmin ? [{ id: 'admin-work-alignment', label: 'Giám sát Đáp ứng Công việc', icon: ClipboardList }] : []),
         { id: 'operator', label: 'Vận Hành Chấm Công', icon: Clock },
         { id: 'admin-employee-timesheet', label: 'Bảng Công Nhân Viên', icon: FileSpreadsheet },
         { id: 'admin-hr-attendance', label: 'Duyệt Chấm Công', icon: ShieldCheck },
@@ -61,6 +74,12 @@ export const NavMain: React.FC<NavMainProps> = ({ currentView, onNavigate, isCol
       label: 'QUẢN LÝ NHÂN SỰ',
       items: [
         { id: 'admin-employees', label: 'Danh Mục Nhân Sự', icon: UserCheck },
+        ...(isDirectorOrAdmin ? [{ id: 'admin-position-requirements', label: 'Khung Yêu Cầu Công Việc', icon: ClipboardCheck }] : []),
+        ...(canAccessWorkManagement ? [{ id: 'admin-work-projects', label: 'Dự Án & Công Việc', icon: FolderKanban }] : []),
+        { id: 'admin-recruitment', label: 'Tuyển Dụng & CV', icon: UserPlus },
+        { id: 'admin-contracts-insurance', label: 'Hợp Đồng & BHXH', icon: Shield },
+        { id: 'admin-offboarding', label: 'Bàn Giao Nghỉ Việc', icon: UserMinus },
+        ...(['ADMIN', 'HR'].includes(normalizedRole) ? [{ id: 'admin-assets', label: 'Quản lý tài sản', icon: Package }] : []),
         { id: 'admin-leave', label: 'Quản Lý Nghỉ Phép', icon: Wallet },
         { id: 'admin-calendar', label: 'Lịch Làm Việc & Nghỉ Lễ', icon: Calendar },
         { id: 'admin-users', label: 'Tài Khoản & Quyền', icon: Users },
@@ -80,6 +99,9 @@ export const NavMain: React.FC<NavMainProps> = ({ currentView, onNavigate, isCol
       label: 'Cá Nhân',
       items: [
         { id: 'ess-portal', label: 'Điểm Danh & Chấm Công', icon: Monitor },
+        ...(!['ADMIN', 'HR'].includes(normalizedRole)
+          ? [{ id: 'ess-tasks', label: 'Việc Hôm Nay (To-do)', icon: CheckSquare }]
+          : []),
         ...(isEligibleForSchedule ? [{ id: 'ess-schedules', label: 'Đăng Ký Chỗ Làm & Lịch', icon: CalendarDays }] : []),
         { id: 'ess-history', label: 'Lịch Sử & Bảng Công', icon: History },
         { id: 'ess-requests', label: 'Đơn Nghỉ Phép & Giải Trình', icon: Wallet },

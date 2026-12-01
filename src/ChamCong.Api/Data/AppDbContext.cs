@@ -10,6 +10,7 @@ public class AppDbContext : DbContext
     public DbSet<User> Users => Set<User>();
     public DbSet<UserCompany> UserCompanies => Set<UserCompany>();
     public DbSet<Department> Departments => Set<Department>();
+    public DbSet<JobPosition> JobPositions => Set<JobPosition>();
     public DbSet<EmployeeGroup> EmployeeGroups => Set<EmployeeGroup>();
     public DbSet<Employee> Employees => Set<Employee>();
     public DbSet<AttendanceCode> AttendanceCodes => Set<AttendanceCode>();
@@ -49,6 +50,31 @@ public class AppDbContext : DbContext
     public DbSet<PlatformSetting> PlatformSettings => Set<PlatformSetting>();
     public DbSet<WorkSchedule> WorkSchedules => Set<WorkSchedule>();
 
+    // --- HRM EXPANSION DBSETS ---
+    public DbSet<Candidate> Candidates => Set<Candidate>();
+    public DbSet<CandidateInterview> CandidateInterviews => Set<CandidateInterview>();
+    public DbSet<CandidateInterviewScore> CandidateInterviewScores => Set<CandidateInterviewScore>();
+    public DbSet<EmployeeProfile> EmployeeProfiles => Set<EmployeeProfile>();
+    public DbSet<EmployeeDependent> EmployeeDependents => Set<EmployeeDependent>();
+    public DbSet<LaborContract> LaborContracts => Set<LaborContract>();
+    public DbSet<SocialInsurance> SocialInsurances => Set<SocialInsurance>();
+    public DbSet<InsuranceHistory> InsuranceHistories => Set<InsuranceHistory>();
+    public DbSet<CareerHistory> CareerHistories => Set<CareerHistory>();
+    public DbSet<OffboardingRequest> OffboardingRequests => Set<OffboardingRequest>();
+    public DbSet<OffboardingChecklist> OffboardingChecklists => Set<OffboardingChecklist>();
+    public DbSet<DailyWorkLog> DailyWorkLogs => Set<DailyWorkLog>();
+    public DbSet<PositionRequirementProfile> PositionRequirementProfiles => Set<PositionRequirementProfile>();
+    public DbSet<PositionRequirementItem> PositionRequirementItems => Set<PositionRequirementItem>();
+
+    // --- PHASE II: WORK MANAGEMENT DBSETS ---
+    public DbSet<Project> Projects => Set<Project>();
+    public DbSet<ProjectDepartment> ProjectDepartments => Set<ProjectDepartment>();
+    public DbSet<ProjectDeliverable> ProjectDeliverables => Set<ProjectDeliverable>();
+    public DbSet<TaskItem> Tasks => Set<TaskItem>();
+    public DbSet<TaskChecklistItem> TaskChecklists => Set<TaskChecklistItem>();
+    public DbSet<Asset> Assets => Set<Asset>();
+    public DbSet<AssetHistory> AssetHistories => Set<AssetHistory>();
+
     protected override void OnModelCreating(ModelBuilder b)
     {
         // Lược đồ do db/schema.sql quản lý (tương thích SQL Server 2008), EF chỉ ánh xạ.
@@ -56,6 +82,16 @@ public class AppDbContext : DbContext
         b.Entity<User>().ToTable("Users").HasMany(u => u.Companies).WithOne().HasForeignKey(x => x.UserId);
         b.Entity<UserCompany>().ToTable("UserCompanies").HasKey(x => new { x.UserId, x.CompanyId });
         b.Entity<Department>().ToTable("Departments");
+        b.Entity<JobPosition>(e =>
+        {
+            e.ToTable("JobPositions");
+            e.HasIndex(x => new { x.CompanyId, x.Code }).IsUnique();
+            e.HasIndex(x => new { x.CompanyId, x.DepartmentId, x.Title }).IsUnique();
+            e.Property(x => x.Code).HasMaxLength(50);
+            e.Property(x => x.Title).HasMaxLength(150);
+            e.Property(x => x.HeadcountQuota).HasDefaultValue(1);
+            e.HasOne<JobPosition>().WithMany().HasForeignKey(x => x.ParentPositionId).OnDelete(DeleteBehavior.Restrict);
+        });
         b.Entity<EmployeeGroup>().ToTable("EmployeeGroups");
         b.Entity<Employee>(e =>
         {
@@ -63,6 +99,7 @@ public class AppDbContext : DbContext
             e.Property(x => x.StartDate).HasColumnType("date");
             e.Property(x => x.EndDate).HasColumnType("date");
             e.Property(x => x.EmployeeType).HasMaxLength(20).HasDefaultValue("STANDARD");
+            e.HasOne<JobPosition>().WithMany().HasForeignKey(x => x.PositionId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<AttendanceCode>(e =>
         {
@@ -137,49 +174,49 @@ public class AppDbContext : DbContext
         });
 
         // --- PHASE 2 TABLE MAPPINGS ---
-        b.Entity<UserRole>().ToTable("tbl_UserRoles").HasKey(x => new { x.UserId, x.RoleCode });
+        b.Entity<UserRole>().ToTable("UserRoles").HasKey(x => new { x.UserId, x.RoleCode });
         b.Entity<HrBranchScope>(e =>
         {
-            e.ToTable("tbl_HrBranchScopes").HasKey(x => new { x.UserId, x.BranchCode, x.FromDate });
+            e.ToTable("HrBranchScopes").HasKey(x => new { x.UserId, x.BranchCode, x.FromDate });
             e.Property(x => x.FromDate).HasColumnType("date");
             e.Property(x => x.ToDate).HasColumnType("date");
         });
         b.Entity<EmployeeDevice>(e =>
         {
-            e.ToTable("tbl_EmployeeDevices").HasKey(x => x.DeviceBindingId);
+            e.ToTable("EmployeeDevices").HasKey(x => x.DeviceBindingId);
             e.Property(x => x.RequestedAtUtc).HasColumnType("datetime2(0)");
             e.Property(x => x.DecidedAtUtc).HasColumnType("datetime2(0)");
             e.Property(x => x.LastUsedAtUtc).HasColumnType("datetime2(0)");
         });
         b.Entity<RefreshToken>(e =>
         {
-            e.ToTable("tbl_RefreshTokens").HasKey(x => x.TokenId);
+            e.ToTable("RefreshTokens").HasKey(x => x.TokenId);
             e.Property(x => x.ExpiresAtUtc).HasColumnType("datetime2(0)");
             e.Property(x => x.RevokedAtUtc).HasColumnType("datetime2(0)");
             e.Property(x => x.CreatedAtUtc).HasColumnType("datetime2(0)");
         });
         b.Entity<EmployeeBranchAssignment>(e =>
         {
-            e.ToTable("tbl_EmployeeBranchAssignments").HasKey(x => x.AssignmentId);
+            e.ToTable("EmployeeBranchAssignments").HasKey(x => x.AssignmentId);
             e.Property(x => x.FromDate).HasColumnType("date");
             e.Property(x => x.ToDate).HasColumnType("date");
         });
         b.Entity<BranchLocation>(e =>
         {
-            e.ToTable("tbl_BranchLocations").HasKey(x => x.LocationId);
+            e.ToTable("BranchLocations").HasKey(x => x.LocationId);
             e.Property(x => x.Latitude).HasColumnType("decimal(10,7)");
             e.Property(x => x.Longitude).HasColumnType("decimal(10,7)");
         });
         b.Entity<BranchNetwork>(e =>
         {
-            e.ToTable("tbl_BranchNetworks").HasKey(x => x.NetworkId);
+            e.ToTable("BranchNetworks").HasKey(x => x.NetworkId);
             e.Property(x => x.ValidFrom).HasColumnType("date");
             e.Property(x => x.ValidTo).HasColumnType("date");
             e.Property(x => x.CreatedAtUtc).HasColumnType("datetime2(0)");
         });
         b.Entity<WebAttendanceLog>(e =>
         {
-            e.ToTable("tbl_WebAttendanceLogs").HasKey(x => x.WebLogId);
+            e.ToTable("WebAttendanceLogs").HasKey(x => x.WebLogId);
             e.Property(x => x.CheckTimeUtc).HasColumnType("datetime2(3)");
             e.Property(x => x.WorkDate).HasColumnType("date");
             e.Property(x => x.Latitude).HasColumnType("decimal(10,7)");
@@ -190,7 +227,7 @@ public class AppDbContext : DbContext
         });
         b.Entity<DailyPunchSummary>(e =>
         {
-            e.ToTable("tbl_DailyPunchSummary").HasKey(x => new { x.CompanyId, x.EmployeeCode, x.WorkDate });
+            e.ToTable("DailyPunchSummary").HasKey(x => new { x.CompanyId, x.EmployeeCode, x.WorkDate });
             e.Property(x => x.WorkDate).HasColumnType("date");
             e.Property(x => x.InTime).HasColumnType("time(0)");
             e.Property(x => x.OutTime).HasColumnType("time(0)");
@@ -198,7 +235,7 @@ public class AppDbContext : DbContext
         });
         b.Entity<TimeAdjustment>(e =>
         {
-            e.ToTable("tbl_TimeAdjustments").HasKey(x => x.AdjustmentId);
+            e.ToTable("TimeAdjustments").HasKey(x => x.AdjustmentId);
             e.Property(x => x.WorkDate).HasColumnType("date");
             e.Property(x => x.AdjInTime).HasColumnType("time(0)");
             e.Property(x => x.AdjOutTime).HasColumnType("time(0)");
@@ -206,7 +243,7 @@ public class AppDbContext : DbContext
         });
         b.Entity<EmployeeRequest>(e =>
         {
-            e.ToTable("tbl_EmployeeRequests").HasKey(x => x.RequestId);
+            e.ToTable("EmployeeRequests").HasKey(x => x.RequestId);
             e.Property(x => x.FromDate).HasColumnType("date");
             e.Property(x => x.ToDate).HasColumnType("date");
             e.Property(x => x.DaysRequested).HasColumnType("decimal(4,1)");
@@ -220,18 +257,18 @@ public class AppDbContext : DbContext
         });
         b.Entity<RequestAttachment>(e =>
         {
-            e.ToTable("tbl_RequestAttachments").HasKey(x => x.AttachmentId);
+            e.ToTable("RequestAttachments").HasKey(x => x.AttachmentId);
             e.Property(x => x.UploadedAtUtc).HasColumnType("datetime2(0)");
         });
         b.Entity<TimesheetPublication>(e =>
         {
-            e.ToTable("tbl_TimesheetPublications").HasKey(x => x.PublicationId);
+            e.ToTable("TimesheetPublications").HasKey(x => x.PublicationId);
             e.Property(x => x.PublishedAtUtc).HasColumnType("datetime2(0)");
             e.Property(x => x.RetractedAtUtc).HasColumnType("datetime2(0)");
         });
         b.Entity<TimesheetPublishedLine>(e =>
         {
-            e.ToTable("tbl_TimesheetPublishedLines").HasKey(x => x.LineId);
+            e.ToTable("TimesheetPublishedLines").HasKey(x => x.LineId);
             e.Property(x => x.WorkDays).HasColumnType("decimal(5,1)");
             e.Property(x => x.HolidayDays).HasColumnType("decimal(5,1)");
             e.Property(x => x.AnnualLeaveDays).HasColumnType("decimal(5,1)");
@@ -242,42 +279,205 @@ public class AppDbContext : DbContext
         });
         b.Entity<TimesheetDispute>(e =>
         {
-            e.ToTable("tbl_TimesheetDisputes").HasKey(x => x.DisputeId);
+            e.ToTable("TimesheetDisputes").HasKey(x => x.DisputeId);
             e.Property(x => x.WorkDate).HasColumnType("date");
             e.Property(x => x.CreatedAtUtc).HasColumnType("datetime2(0)");
             e.Property(x => x.ResolvedAtUtc).HasColumnType("datetime2(0)");
         });
         b.Entity<Notification>(e =>
         {
-            e.ToTable("tbl_Notifications").HasKey(x => x.NotificationId);
+            e.ToTable("Notifications").HasKey(x => x.NotificationId);
             e.Property(x => x.CreatedAtUtc).HasColumnType("datetime2(0)");
         });
         b.Entity<HrAlert>(e =>
         {
-            e.ToTable("tbl_HrAlerts").HasKey(x => x.AlertId);
+            e.ToTable("HrAlerts").HasKey(x => x.AlertId);
             e.Property(x => x.CreatedAtUtc).HasColumnType("datetime2(0)");
             e.Property(x => x.AckedAtUtc).HasColumnType("datetime2(0)");
         });
         b.Entity<SecurityAuditLog>(e =>
         {
-            e.ToTable("tbl_SecurityAuditLog").HasKey(x => x.LogId);
+            e.ToTable("SecurityAuditLog").HasKey(x => x.LogId);
             e.Property(x => x.CreatedAtUtc).HasColumnType("datetime2(0)");
         });
         b.Entity<PlatformSetting>(e =>
         {
-            e.ToTable("tbl_PlatformSettings").HasKey(x => x.SettingKey);
+            e.ToTable("PlatformSettings").HasKey(x => x.SettingKey);
             e.Property(x => x.SettingKey).HasMaxLength(50);
             e.Property(x => x.UpdatedAtUtc).HasColumnType("datetime2(0)");
         });
         b.Entity<WorkSchedule>(e =>
         {
-            e.ToTable("tbl_WorkSchedules").HasKey(x => x.ScheduleId);
+            e.ToTable("WorkSchedules").HasKey(x => x.ScheduleId);
             e.Property(x => x.WorkDate).HasColumnType("date");
             e.Property(x => x.EmployeeCode).HasMaxLength(30);
             e.Property(x => x.ShiftCode).HasMaxLength(20);
             e.Property(x => x.Status).HasMaxLength(20);
             e.Property(x => x.RegisteredBy).HasMaxLength(50);
             e.Property(x => x.RegisteredAtUtc).HasColumnType("datetime2(0)");
+        });
+
+        // HRM Tables mapping
+        b.Entity<Candidate>(e =>
+        {
+            e.ToTable("Candidates");
+            e.Property(x => x.ExpectedSalary).HasColumnType("decimal(18,2)");
+            e.HasOne<JobPosition>().WithMany().HasForeignKey(x => x.PositionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => x.PositionId);
+        });
+        b.Entity<CandidateInterview>(e =>
+        {
+            e.ToTable("CandidateInterviews");
+            e.Property(x => x.Score).HasColumnType("decimal(4,2)");
+            e.HasOne<Candidate>().WithMany().HasForeignKey(x => x.CandidateId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<CandidateInterviewScore>(e =>
+        {
+            e.ToTable("CandidateInterviewScores");
+            e.Property(x => x.CriterionTitle).HasMaxLength(250);
+            e.Property(x => x.Score).HasColumnType("decimal(4,2)");
+            e.HasOne(x => x.Interview).WithMany(x => x.Criteria).HasForeignKey(x => x.InterviewId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<PositionRequirementItem>().WithMany().HasForeignKey(x => x.RequirementItemId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<EmployeeProfile>(e =>
+        {
+            e.ToTable("EmployeeProfiles");
+            e.HasKey(x => x.EmployeeId);
+        });
+        b.Entity<EmployeeDependent>().ToTable("EmployeeDependents");
+        b.Entity<LaborContract>(e =>
+        {
+            e.ToTable("LaborContracts");
+            e.Property(x => x.BaseSalary).HasColumnType("decimal(18,2)");
+            e.Property(x => x.AllowanceTotal).HasColumnType("decimal(18,2)");
+        });
+        b.Entity<SocialInsurance>(e =>
+        {
+            e.ToTable("SocialInsurances");
+            e.HasKey(x => x.EmployeeId);
+            e.Property(x => x.CurrentInsuredSalary).HasColumnType("decimal(18,2)");
+        });
+        b.Entity<InsuranceHistory>(e =>
+        {
+            e.ToTable("InsuranceHistories");
+            e.Property(x => x.SalaryAmount).HasColumnType("decimal(18,2)");
+        });
+        b.Entity<CareerHistory>(e =>
+        {
+            e.ToTable("CareerHistories");
+            e.Property(x => x.OldSalary).HasColumnType("decimal(18,2)");
+            e.Property(x => x.NewSalary).HasColumnType("decimal(18,2)");
+        });
+        b.Entity<OffboardingRequest>().ToTable("OffboardingRequests");
+        b.Entity<OffboardingChecklist>().ToTable("OffboardingChecklists");
+        b.Entity<DailyWorkLog>(e =>
+        {
+            e.ToTable("DailyWorkLogs");
+            e.Property(x => x.WorkDate).HasColumnType("date");
+        });
+        b.Entity<PositionRequirementProfile>(e =>
+        {
+            e.ToTable("PositionRequirementProfiles");
+            e.HasIndex(x => new { x.CompanyId, x.DepartmentId, x.PositionId }).IsUnique();
+            e.Property(x => x.Summary).HasMaxLength(500);
+            e.Property(x => x.HiringSkills).HasMaxLength(1000);
+            e.Property(x => x.UpdatedAt).HasColumnType("datetime2(7)");
+            e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Department>().WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<JobPosition>().WithMany().HasForeignKey(x => x.PositionId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.CreatedByUserId).OnDelete(DeleteBehavior.Restrict);
+        });
+        b.Entity<PositionRequirementItem>(e =>
+        {
+            e.ToTable("PositionRequirementItems");
+            e.Property(x => x.RequirementTitle).HasMaxLength(250);
+            e.Property(x => x.ExpectedOutcome).HasMaxLength(500);
+            e.Property(x => x.Frequency).HasMaxLength(20).HasDefaultValue("DAILY");
+            e.Property(x => x.PriorityLevel).HasMaxLength(20).HasDefaultValue("CORE");
+            e.Property(x => x.DefaultChecklistJson).HasColumnType("nvarchar(max)");
+            e.HasOne(x => x.Profile).WithMany(x => x.Items).HasForeignKey(x => x.ProfileId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // --- PHASE II: WORK MANAGEMENT TABLE MAPPINGS ---
+        b.Entity<Project>(e =>
+        {
+            e.ToTable("Projects");
+            e.Property(x => x.StartDate).HasColumnType("date");
+            e.Property(x => x.DueDate).HasColumnType("date");
+            e.Property(x => x.ProgressPercent).HasColumnType("decimal(5,2)");
+            e.Property(x => x.DirectorApprovedAt).HasColumnType("datetime2(7)");
+        });
+
+        b.Entity<ProjectDepartment>(e =>
+        {
+            e.ToTable("ProjectDepartments");
+            e.HasKey(x => new { x.ProjectId, x.DepartmentId });
+            e.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Department>().WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<ProjectDeliverable>(e =>
+        {
+            e.ToTable("ProjectDeliverables");
+            e.Property(x => x.DueDate).HasColumnType("date");
+            e.Property(x => x.Title).HasMaxLength(250);
+            e.Property(x => x.Status).HasMaxLength(30).HasDefaultValue("IN_PROGRESS");
+            e.Property(x => x.EvidenceFileUrl).HasMaxLength(500);
+            e.Property(x => x.DirectorNote).HasMaxLength(500);
+            e.Property(x => x.ApprovedAt).HasColumnType("datetime2(7)");
+            e.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Department>().WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Employee>().WithMany().HasForeignKey(x => x.LeadEmployeeId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<PositionRequirementItem>().WithMany().HasForeignKey(x => x.RequirementItemId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.ApprovedByUserId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<TaskItem>(e =>
+        {
+            e.ToTable("Tasks");
+            e.Property(x => x.AttachmentType).HasMaxLength(10);
+            e.Property(x => x.AttachmentName).HasMaxLength(255);
+            e.Property(x => x.AttachmentUrl).HasMaxLength(1000);
+            e.Property(x => x.AttachmentStoredFileName).HasMaxLength(100);
+            e.HasOne<ProjectDeliverable>().WithMany().HasForeignKey(x => x.DeliverableId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<PositionRequirementItem>().WithMany().HasForeignKey(x => x.RequirementItemId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<TaskChecklistItem>(e =>
+        {
+            e.ToTable("TaskChecklists");
+        });
+
+        b.Entity<Asset>(e =>
+        {
+            e.ToTable("Assets");
+            e.HasIndex(x => x.AssetCode).IsUnique();
+            e.HasIndex(x => new { x.CompanyId, x.Status });
+            e.Property(x => x.AssetCode).HasMaxLength(50);
+            e.Property(x => x.AssetName).HasMaxLength(200);
+            e.Property(x => x.Category).HasMaxLength(30);
+            e.Property(x => x.IdentifierInfo).HasMaxLength(200);
+            e.Property(x => x.Specifications).HasMaxLength(500);
+            e.Property(x => x.WarrantyUntil).HasColumnType("date");
+            e.Property(x => x.Status).HasMaxLength(30).HasDefaultValue("AVAILABLE");
+            e.Property(x => x.AssignedDate).HasColumnType("date");
+            e.Property(x => x.ConditionNote).HasMaxLength(500);
+            e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Employee>().WithMany().HasForeignKey(x => x.CurrentEmployeeId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Department>().WithMany().HasForeignKey(x => x.CurrentDepartmentId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<AssetHistory>(e =>
+        {
+            e.ToTable("AssetHistories");
+            e.HasIndex(x => new { x.AssetId, x.ActionDate });
+            e.Property(x => x.ActionType).HasMaxLength(30);
+            e.Property(x => x.ConditionNote).HasMaxLength(500);
+            e.Property(x => x.HandoverFileUrl).HasMaxLength(500);
+            e.HasOne<Asset>().WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Employee>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Department>().WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.PerformedByUserId).OnDelete(DeleteBehavior.Restrict);
         });
 
         foreach (var entity in b.Model.GetEntityTypes())

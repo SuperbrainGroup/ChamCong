@@ -106,8 +106,9 @@ export const CodesManager: React.FC<CodesManagerProps> = ({ onBack }) => {
   }
 
   return (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="admin-page-shell" style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
       <PageHeader
+        className="admin-page-header"
         icon={FileText}
         title="Bảng Quy Chuẩn Mã Ký Hiệu Chấm Công"
         subtitle="14 mã quy chuẩn xác định giá trị công, ngày phép và màu sắc hiển thị"

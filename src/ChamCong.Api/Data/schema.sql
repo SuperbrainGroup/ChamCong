@@ -1,7 +1,8 @@
 -- =====================================================================
 -- Phần mềm Tính Chấm Công (PRJ-TIME-ONPREM-2026) — Lược đồ CSDL
 -- Tương thích SQL Server 2008 / 2008 R2 (COMPATIBILITY_LEVEL = 100).
--- Script chạy lặp lại an toàn: chỉ tạo đối tượng chưa có, không xóa dữ liệu.
+-- Script idempotent; có dọn bảng KPI/Vị trí đã nghỉ, hãy sao lưu trước lần chạy đầu trên DB cũ.
+-- Khi chạy thủ công trên DB cũ, chạy table_name_standardization.sql trước.
 -- =====================================================================
 SET ANSI_NULLS ON
 GO
@@ -501,8 +502,8 @@ END
 GO
 
 -- 2. Phân vai trò & Phạm vi quản trị HCNS
-IF OBJECT_ID(N'dbo.tbl_UserRoles', N'U') IS NULL
-CREATE TABLE dbo.tbl_UserRoles (
+IF OBJECT_ID(N'dbo.UserRoles', N'U') IS NULL
+CREATE TABLE dbo.UserRoles (
     UserID   INT         NOT NULL,
     RoleCode VARCHAR(20) NOT NULL,
     CONSTRAINT PK_UserRoles PRIMARY KEY (UserID, RoleCode),
@@ -511,8 +512,8 @@ CREATE TABLE dbo.tbl_UserRoles (
 );
 GO
 
-IF OBJECT_ID(N'dbo.tbl_HrBranchScopes', N'U') IS NULL
-CREATE TABLE dbo.tbl_HrBranchScopes (
+IF OBJECT_ID(N'dbo.HrBranchScopes', N'U') IS NULL
+CREATE TABLE dbo.HrBranchScopes (
     UserID     INT          NOT NULL,
     BranchCode NVARCHAR(30) NOT NULL,
     FromDate   DATE         NOT NULL,
@@ -523,8 +524,8 @@ CREATE TABLE dbo.tbl_HrBranchScopes (
 GO
 
 -- 3. Thiết bị chấm công 2 khe (Mobile / PC) & Refresh Tokens xoay vòng
-IF OBJECT_ID(N'dbo.tbl_EmployeeDevices', N'U') IS NULL
-CREATE TABLE dbo.tbl_EmployeeDevices (
+IF OBJECT_ID(N'dbo.EmployeeDevices', N'U') IS NULL
+CREATE TABLE dbo.EmployeeDevices (
     DeviceBindingID    INT IDENTITY(1,1) PRIMARY KEY,
     EmployeeCode       NVARCHAR(30) NOT NULL,
     DeviceType         VARCHAR(10)  NOT NULL,       -- 'MOBILE' | 'PC'
@@ -548,32 +549,32 @@ CREATE TABLE dbo.tbl_EmployeeDevices (
 );
 GO
 
-IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Dev_ActiveSlot' AND object_id = OBJECT_ID('dbo.tbl_EmployeeDevices'))
-    DROP INDEX UX_Dev_ActiveSlot ON dbo.tbl_EmployeeDevices;
+IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Dev_ActiveSlot' AND object_id = OBJECT_ID('dbo.EmployeeDevices'))
+    DROP INDEX UX_Dev_ActiveSlot ON dbo.EmployeeDevices;
 GO
 
 -- Cho phép 1 tài khoản đăng ký nhiều địa chỉ MAC / thiết bị trên Mobile (Safari, PWA, App)
 -- Chỉ giới hạn 1 khe PC hoạt động cho mỗi nhân viên
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Dev_ActiveSlot_PC' AND object_id = OBJECT_ID('dbo.tbl_EmployeeDevices'))
-CREATE UNIQUE NONCLUSTERED INDEX UX_Dev_ActiveSlot_PC ON dbo.tbl_EmployeeDevices(CompanyId, EmployeeCode) WHERE IsActiveSlot = 1 AND DeviceType = 'PC';
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Dev_ActiveSlot_PC' AND object_id = OBJECT_ID('dbo.EmployeeDevices'))
+CREATE UNIQUE NONCLUSTERED INDEX UX_Dev_ActiveSlot_PC ON dbo.EmployeeDevices(CompanyId, EmployeeCode) WHERE IsActiveSlot = 1 AND DeviceType = 'PC';
 GO
 
 -- Đảm bảo mỗi địa chỉ MAC / Fingerprint chỉ gán 1 lần cho cùng 1 nhân viên
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Dev_Active_Emp_Fp' AND object_id = OBJECT_ID('dbo.tbl_EmployeeDevices'))
-CREATE UNIQUE NONCLUSTERED INDEX UX_Dev_Active_Emp_Fp ON dbo.tbl_EmployeeDevices(CompanyId, EmployeeCode, FingerprintHash) WHERE FingerprintHash IS NOT NULL AND IsActiveSlot = 1;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Dev_Active_Emp_Fp' AND object_id = OBJECT_ID('dbo.EmployeeDevices'))
+CREATE UNIQUE NONCLUSTERED INDEX UX_Dev_Active_Emp_Fp ON dbo.EmployeeDevices(CompanyId, EmployeeCode, FingerprintHash) WHERE FingerprintHash IS NOT NULL AND IsActiveSlot = 1;
 GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Dev_ActiveSecret')
-CREATE UNIQUE NONCLUSTERED INDEX UX_Dev_ActiveSecret ON dbo.tbl_EmployeeDevices(SecretHash) WHERE IsActiveSlot = 1;
+CREATE UNIQUE NONCLUSTERED INDEX UX_Dev_ActiveSecret ON dbo.EmployeeDevices(SecretHash) WHERE IsActiveSlot = 1;
 GO
 
 -- Ràng buộc: Mỗi địa chỉ MAC của máy tính chỉ được gán cho 1 nhân viên duy nhất trong cùng hội sở (Chống chấm công hộ)
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UQ_EmployeeDevices_ActiveMac')
-CREATE UNIQUE NONCLUSTERED INDEX UQ_EmployeeDevices_ActiveMac ON dbo.tbl_EmployeeDevices(CompanyId, FingerprintHash) WHERE FingerprintHash IS NOT NULL AND IsActiveSlot = 1 AND DeviceType = 'PC';
+CREATE UNIQUE NONCLUSTERED INDEX UQ_EmployeeDevices_ActiveMac ON dbo.EmployeeDevices(CompanyId, FingerprintHash) WHERE FingerprintHash IS NOT NULL AND IsActiveSlot = 1 AND DeviceType = 'PC';
 GO
 
-IF OBJECT_ID(N'dbo.tbl_RefreshTokens', N'U') IS NULL
-CREATE TABLE dbo.tbl_RefreshTokens (
+IF OBJECT_ID(N'dbo.RefreshTokens', N'U') IS NULL
+CREATE TABLE dbo.RefreshTokens (
     TokenID         BIGINT IDENTITY(1,1) PRIMARY KEY,
     UserID          INT          NOT NULL,
     DeviceBindingID INT          NULL,
@@ -584,13 +585,13 @@ CREATE TABLE dbo.tbl_RefreshTokens (
     CreatedPublicIP VARCHAR(45)  NULL,
     CONSTRAINT UQ_RT_TokenHash UNIQUE (TokenHash),
     CONSTRAINT FK_RT_User FOREIGN KEY (UserID) REFERENCES dbo.Users(Id) ON DELETE CASCADE,
-    CONSTRAINT FK_RT_Dev  FOREIGN KEY (DeviceBindingID) REFERENCES dbo.tbl_EmployeeDevices(DeviceBindingID)
+    CONSTRAINT FK_RT_Dev  FOREIGN KEY (DeviceBindingID) REFERENCES dbo.EmployeeDevices(DeviceBindingID)
 );
 GO
 
 -- 4. Phân công hội sở, Vị trí Geofence & Mạng Public IP
-IF OBJECT_ID(N'dbo.tbl_EmployeeBranchAssignments', N'U') IS NULL
-CREATE TABLE dbo.tbl_EmployeeBranchAssignments (
+IF OBJECT_ID(N'dbo.EmployeeBranchAssignments', N'U') IS NULL
+CREATE TABLE dbo.EmployeeBranchAssignments (
     AssignmentID INT IDENTITY(1,1) PRIMARY KEY,
     EmployeeCode NVARCHAR(30) NOT NULL,
     BranchCode   NVARCHAR(30) NOT NULL,
@@ -601,11 +602,11 @@ CREATE TABLE dbo.tbl_EmployeeBranchAssignments (
 GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_EBA_Primary')
-CREATE UNIQUE NONCLUSTERED INDEX UX_EBA_Primary ON dbo.tbl_EmployeeBranchAssignments(EmployeeCode) WHERE IsPrimary = 1 AND ToDate IS NULL;
+CREATE UNIQUE NONCLUSTERED INDEX UX_EBA_Primary ON dbo.EmployeeBranchAssignments(EmployeeCode) WHERE IsPrimary = 1 AND ToDate IS NULL;
 GO
 
-IF OBJECT_ID(N'dbo.tbl_BranchLocations', N'U') IS NULL
-CREATE TABLE dbo.tbl_BranchLocations (
+IF OBJECT_ID(N'dbo.BranchLocations', N'U') IS NULL
+CREATE TABLE dbo.BranchLocations (
     LocationID   INT IDENTITY(1,1) PRIMARY KEY,
     BranchCode   NVARCHAR(30)  NOT NULL,
     LocationName NVARCHAR(100) NOT NULL,
@@ -617,8 +618,8 @@ CREATE TABLE dbo.tbl_BranchLocations (
 );
 GO
 
-IF OBJECT_ID(N'dbo.tbl_BranchNetworks', N'U') IS NULL
-CREATE TABLE dbo.tbl_BranchNetworks (
+IF OBJECT_ID(N'dbo.BranchNetworks', N'U') IS NULL
+CREATE TABLE dbo.BranchNetworks (
     NetworkID       INT IDENTITY(1,1) PRIMARY KEY,
     BranchCode      NVARCHAR(30)  NOT NULL,
     Cidr            VARCHAR(50)   NOT NULL,
@@ -634,8 +635,8 @@ CREATE TABLE dbo.tbl_BranchNetworks (
 GO
 
 -- 5. Lượt bấm chấm công Web/Mobile & Bảng quyết định
-IF OBJECT_ID(N'dbo.tbl_WebAttendanceLogs', N'U') IS NULL
-CREATE TABLE dbo.tbl_WebAttendanceLogs (
+IF OBJECT_ID(N'dbo.WebAttendanceLogs', N'U') IS NULL
+CREATE TABLE dbo.WebAttendanceLogs (
     WebLogID           BIGINT IDENTITY(1,1) PRIMARY KEY,
     ClientRequestId    UNIQUEIDENTIFIER NOT NULL,
     EmployeeCode       NVARCHAR(30)  NOT NULL,
@@ -664,22 +665,22 @@ CREATE TABLE dbo.tbl_WebAttendanceLogs (
     CONSTRAINT CK_Log_Gps     CHECK (GpsState IN ('OK','OUT','LOW_ACC','MISSING','NA')),
     CONSTRAINT CK_Log_Verif   CHECK (VerificationStatus IN ('VALID','REVIEW','OUT_OF_OFFICE')),
     CONSTRAINT CK_Log_Review  CHECK (ReviewState IN ('NONE','PENDING','ACCEPTED','REJECTED')),
-    CONSTRAINT FK_Log_Dev     FOREIGN KEY (DeviceBindingID) REFERENCES dbo.tbl_EmployeeDevices(DeviceBindingID),
+    CONSTRAINT FK_Log_Dev     FOREIGN KEY (DeviceBindingID) REFERENCES dbo.EmployeeDevices(DeviceBindingID),
     CONSTRAINT FK_Log_RevUser FOREIGN KEY (ReviewedByUserID) REFERENCES dbo.Users(Id)
 );
 GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Log_Emp_Date')
-CREATE NONCLUSTERED INDEX IX_Log_Emp_Date ON dbo.tbl_WebAttendanceLogs(EmployeeCode, WorkDate, CheckTimeUtc);
+CREATE NONCLUSTERED INDEX IX_Log_Emp_Date ON dbo.WebAttendanceLogs(EmployeeCode, WorkDate, CheckTimeUtc);
 GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Log_Review')
-CREATE NONCLUSTERED INDEX IX_Log_Review ON dbo.tbl_WebAttendanceLogs(ReviewState, WorkDate);
+CREATE NONCLUSTERED INDEX IX_Log_Review ON dbo.WebAttendanceLogs(ReviewState, WorkDate);
 GO
 
 -- 6. Gộp dữ liệu ngày & Điều chỉnh giờ đã duyệt
-IF OBJECT_ID(N'dbo.tbl_DailyPunchSummary', N'U') IS NULL
-CREATE TABLE dbo.tbl_DailyPunchSummary (
+IF OBJECT_ID(N'dbo.DailyPunchSummary', N'U') IS NULL
+CREATE TABLE dbo.DailyPunchSummary (
     EmployeeCode     NVARCHAR(30) NOT NULL,
     WorkDate         DATE         NOT NULL,
     InTime           TIME(0)      NULL,
@@ -694,8 +695,8 @@ CREATE TABLE dbo.tbl_DailyPunchSummary (
 );
 GO
 
-IF OBJECT_ID(N'dbo.tbl_TimeAdjustments', N'U') IS NULL
-CREATE TABLE dbo.tbl_TimeAdjustments (
+IF OBJECT_ID(N'dbo.TimeAdjustments', N'U') IS NULL
+CREATE TABLE dbo.TimeAdjustments (
     AdjustmentID    INT IDENTITY(1,1) PRIMARY KEY,
     EmployeeCode    NVARCHAR(30) NOT NULL,
     WorkDate        DATE         NOT NULL,
@@ -708,12 +709,12 @@ CREATE TABLE dbo.tbl_TimeAdjustments (
 GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Adj_Active')
-CREATE UNIQUE NONCLUSTERED INDEX UX_Adj_Active ON dbo.tbl_TimeAdjustments(EmployeeCode, WorkDate) WHERE IsActive = 1;
+CREATE UNIQUE NONCLUSTERED INDEX UX_Adj_Active ON dbo.TimeAdjustments(EmployeeCode, WorkDate) WHERE IsActive = 1;
 GO
 
 -- 7. Đơn từ (Nghỉ phép / Giải trình) & File minh chứng
-IF OBJECT_ID(N'dbo.tbl_EmployeeRequests', N'U') IS NULL
-CREATE TABLE dbo.tbl_EmployeeRequests (
+IF OBJECT_ID(N'dbo.EmployeeRequests', N'U') IS NULL
+CREATE TABLE dbo.EmployeeRequests (
     RequestID        INT IDENTITY(1,1) PRIMARY KEY,
     RequestType      VARCHAR(15)   NOT NULL,        -- 'LEAVE' | 'REGULARIZATION'
     EmployeeCode     NVARCHAR(30)  NOT NULL,
@@ -741,15 +742,15 @@ CREATE TABLE dbo.tbl_EmployeeRequests (
 GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Req_Status')
-CREATE NONCLUSTERED INDEX IX_Req_Status ON dbo.tbl_EmployeeRequests(Status, FromDate);
+CREATE NONCLUSTERED INDEX IX_Req_Status ON dbo.EmployeeRequests(Status, FromDate);
 GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Req_Emp')
-CREATE NONCLUSTERED INDEX IX_Req_Emp ON dbo.tbl_EmployeeRequests(EmployeeCode, FromDate, ToDate);
+CREATE NONCLUSTERED INDEX IX_Req_Emp ON dbo.EmployeeRequests(EmployeeCode, FromDate, ToDate);
 GO
 
-IF OBJECT_ID(N'dbo.tbl_RequestAttachments', N'U') IS NULL
-CREATE TABLE dbo.tbl_RequestAttachments (
+IF OBJECT_ID(N'dbo.RequestAttachments', N'U') IS NULL
+CREATE TABLE dbo.RequestAttachments (
     AttachmentID     INT IDENTITY(1,1) PRIMARY KEY,
     RequestID        INT          NOT NULL,
     OriginalFileName NVARCHAR(200) NOT NULL,
@@ -758,13 +759,13 @@ CREATE TABLE dbo.tbl_RequestAttachments (
     FileSizeBytes    INT          NOT NULL,
     Sha256           CHAR(64)     NOT NULL,
     UploadedAtUtc    DATETIME2(0) NOT NULL CONSTRAINT DF_Att_Created DEFAULT (SYSUTCDATETIME()),
-    CONSTRAINT FK_Att_Req FOREIGN KEY (RequestID) REFERENCES dbo.tbl_EmployeeRequests(RequestID) ON DELETE CASCADE
+    CONSTRAINT FK_Att_Req FOREIGN KEY (RequestID) REFERENCES dbo.EmployeeRequests(RequestID) ON DELETE CASCADE
 );
 GO
 
 -- 8. Công bố bảng công phiên bản snapshot bất biến & Khiếu nại
-IF OBJECT_ID(N'dbo.tbl_TimesheetPublications', N'U') IS NULL
-CREATE TABLE dbo.tbl_TimesheetPublications (
+IF OBJECT_ID(N'dbo.TimesheetPublications', N'U') IS NULL
+CREATE TABLE dbo.TimesheetPublications (
     PublicationID     INT IDENTITY(1,1) PRIMARY KEY,
     PeriodID          INT          NOT NULL,
     BranchCode        NVARCHAR(30) NOT NULL,
@@ -781,11 +782,11 @@ CREATE TABLE dbo.tbl_TimesheetPublications (
 GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Pub_Current')
-CREATE UNIQUE NONCLUSTERED INDEX UX_Pub_Current ON dbo.tbl_TimesheetPublications(PeriodID, BranchCode) WHERE IsCurrent = 1;
+CREATE UNIQUE NONCLUSTERED INDEX UX_Pub_Current ON dbo.TimesheetPublications(PeriodID, BranchCode) WHERE IsCurrent = 1;
 GO
 
-IF OBJECT_ID(N'dbo.tbl_TimesheetPublishedLines', N'U') IS NULL
-CREATE TABLE dbo.tbl_TimesheetPublishedLines (
+IF OBJECT_ID(N'dbo.TimesheetPublishedLines', N'U') IS NULL
+CREATE TABLE dbo.TimesheetPublishedLines (
     LineID            INT IDENTITY(1,1) PRIMARY KEY,
     PublicationID     INT          NOT NULL,
     EmployeeCode      NVARCHAR(30) NOT NULL,
@@ -800,12 +801,12 @@ CREATE TABLE dbo.tbl_TimesheetPublishedLines (
     LeaveBalanceAfter DECIMAL(5,1) NULL,
     Note              NVARCHAR(500) NULL,
     CONSTRAINT UQ_PubLine UNIQUE (PublicationID, EmployeeCode),
-    CONSTRAINT FK_PubLine_Pub FOREIGN KEY (PublicationID) REFERENCES dbo.tbl_TimesheetPublications(PublicationID) ON DELETE CASCADE
+    CONSTRAINT FK_PubLine_Pub FOREIGN KEY (PublicationID) REFERENCES dbo.TimesheetPublications(PublicationID) ON DELETE CASCADE
 );
 GO
 
-IF OBJECT_ID(N'dbo.tbl_TimesheetDisputes', N'U') IS NULL
-CREATE TABLE dbo.tbl_TimesheetDisputes (
+IF OBJECT_ID(N'dbo.TimesheetDisputes', N'U') IS NULL
+CREATE TABLE dbo.TimesheetDisputes (
     DisputeID     INT IDENTITY(1,1) PRIMARY KEY,
     PublicationID INT           NOT NULL,
     EmployeeCode  NVARCHAR(30)  NOT NULL,
@@ -817,14 +818,14 @@ CREATE TABLE dbo.tbl_TimesheetDisputes (
     CreatedAtUtc  DATETIME2(0)  NOT NULL CONSTRAINT DF_Disp_Created DEFAULT (SYSUTCDATETIME()),
     ResolvedAtUtc DATETIME2(0)  NULL,
     CONSTRAINT CK_Disp_Status CHECK (Status IN ('OPEN','ACCEPTED','REJECTED')),
-    CONSTRAINT FK_Disp_Pub    FOREIGN KEY (PublicationID) REFERENCES dbo.tbl_TimesheetPublications(PublicationID),
+    CONSTRAINT FK_Disp_Pub    FOREIGN KEY (PublicationID) REFERENCES dbo.TimesheetPublications(PublicationID),
     CONSTRAINT FK_Disp_HRUser FOREIGN KEY (HRUserID) REFERENCES dbo.Users(Id)
 );
 GO
 
 -- 9. Thông báo, Cảnh báo HCNS & Nhật ký an ninh
-IF OBJECT_ID(N'dbo.tbl_Notifications', N'U') IS NULL
-CREATE TABLE dbo.tbl_Notifications (
+IF OBJECT_ID(N'dbo.Notifications', N'U') IS NULL
+CREATE TABLE dbo.Notifications (
     NotificationID BIGINT IDENTITY(1,1) PRIMARY KEY,
     UserID         INT           NOT NULL,
     CompanyId      INT           NULL,
@@ -841,15 +842,15 @@ CREATE TABLE dbo.tbl_Notifications (
 GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Noti_User')
-CREATE NONCLUSTERED INDEX IX_Noti_User ON dbo.tbl_Notifications(UserID, IsRead, CreatedAtUtc);
+CREATE NONCLUSTERED INDEX IX_Noti_User ON dbo.Notifications(UserID, IsRead, CreatedAtUtc);
 GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Noti_User_Company')
-CREATE NONCLUSTERED INDEX IX_Noti_User_Company ON dbo.tbl_Notifications(UserID, CompanyId, IsRead, CreatedAtUtc);
+CREATE NONCLUSTERED INDEX IX_Noti_User_Company ON dbo.Notifications(UserID, CompanyId, IsRead, CreatedAtUtc);
 GO
 
-IF OBJECT_ID(N'dbo.tbl_HrAlerts', N'U') IS NULL
-CREATE TABLE dbo.tbl_HrAlerts (
+IF OBJECT_ID(N'dbo.HrAlerts', N'U') IS NULL
+CREATE TABLE dbo.HrAlerts (
     AlertID       INT IDENTITY(1,1) PRIMARY KEY,
     AlertType     VARCHAR(25)   NOT NULL,           -- IP_DRIFT | REPEAT_FLAG | DEVICE_ANOMALY
     BranchCode    NVARCHAR(30)  NULL,
@@ -863,8 +864,8 @@ CREATE TABLE dbo.tbl_HrAlerts (
 );
 GO
 
-IF OBJECT_ID(N'dbo.tbl_SecurityAuditLog', N'U') IS NULL
-CREATE TABLE dbo.tbl_SecurityAuditLog (
+IF OBJECT_ID(N'dbo.SecurityAuditLog', N'U') IS NULL
+CREATE TABLE dbo.SecurityAuditLog (
     LogID        BIGINT IDENTITY(1,1) PRIMARY KEY,
     UserID       INT           NULL,
     EventType    VARCHAR(40)   NOT NULL,
@@ -876,12 +877,12 @@ CREATE TABLE dbo.tbl_SecurityAuditLog (
 GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Audit_Time')
-CREATE NONCLUSTERED INDEX IX_Audit_Time ON dbo.tbl_SecurityAuditLog(CreatedAtUtc, EventType);
+CREATE NONCLUSTERED INDEX IX_Audit_Time ON dbo.SecurityAuditLog(CreatedAtUtc, EventType);
 GO
 
-IF OBJECT_ID(N'dbo.tbl_PlatformSettings', N'U') IS NULL
+IF OBJECT_ID(N'dbo.PlatformSettings', N'U') IS NULL
 BEGIN
-    CREATE TABLE dbo.tbl_PlatformSettings (
+    CREATE TABLE dbo.PlatformSettings (
         SettingKey   VARCHAR(50)   NOT NULL PRIMARY KEY,
         SettingValue NVARCHAR(MAX) NULL,
         Description  NVARCHAR(200) NULL,
@@ -889,7 +890,7 @@ BEGIN
         UpdatedBy    NVARCHAR(100) NULL
     );
 
-    INSERT INTO dbo.tbl_PlatformSettings (SettingKey, SettingValue, Description)
+    INSERT INTO dbo.PlatformSettings (SettingKey, SettingValue, Description)
     VALUES 
     ('SITE_TITLE', N'Hệ Thống Chấm Công Thông Minh', N'Tiêu đề hiển thị nền tảng'),
     ('SITE_SUBTITLE', N'Nền tảng Quản trị Chấm công & Nhân sự', N'Mô tả phụ'),
@@ -900,65 +901,65 @@ END
 GO
 
 -- 10. ĐỒNG BỘ NÂNG CẤP: HỖ TRỢ TRÙNG MÃ NHÂN VIÊN GIỮA CÁC HỘI SỞ KHÁC NHAU (Idempotent)
--- Bổ sung CompanyId vào tbl_EmployeeRequests
-IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'tbl_EmployeeRequests' AND COLUMN_NAME = 'CompanyId')
+-- Bổ sung CompanyId vào EmployeeRequests
+IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'EmployeeRequests' AND COLUMN_NAME = 'CompanyId')
 BEGIN
-    ALTER TABLE dbo.tbl_EmployeeRequests ADD CompanyId INT NULL CONSTRAINT FK_Req_Company REFERENCES dbo.Companies(Id);
+    ALTER TABLE dbo.EmployeeRequests ADD CompanyId INT NULL CONSTRAINT FK_Req_Company REFERENCES dbo.Companies(Id);
 END
 GO
 
-IF EXISTS (SELECT 1 FROM dbo.tbl_EmployeeRequests WHERE CompanyId IS NULL)
+IF EXISTS (SELECT 1 FROM dbo.EmployeeRequests WHERE CompanyId IS NULL)
 BEGIN
     UPDATE r SET r.CompanyId = e.CompanyId
-    FROM dbo.tbl_EmployeeRequests r
+    FROM dbo.EmployeeRequests r
     JOIN dbo.Employees e ON r.EmployeeCode = e.EmployeeCode
     WHERE r.CompanyId IS NULL;
 END
 GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Req_Comp_Emp')
-    CREATE NONCLUSTERED INDEX IX_Req_Comp_Emp ON dbo.tbl_EmployeeRequests(CompanyId, EmployeeCode);
+    CREATE NONCLUSTERED INDEX IX_Req_Comp_Emp ON dbo.EmployeeRequests(CompanyId, EmployeeCode);
 GO
 
--- Bổ sung CompanyId vào tbl_EmployeeDevices
-IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'tbl_EmployeeDevices' AND COLUMN_NAME = 'CompanyId')
+-- Bổ sung CompanyId vào EmployeeDevices
+IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'EmployeeDevices' AND COLUMN_NAME = 'CompanyId')
 BEGIN
-    ALTER TABLE dbo.tbl_EmployeeDevices ADD CompanyId INT NULL CONSTRAINT FK_Dev_Company REFERENCES dbo.Companies(Id);
+    ALTER TABLE dbo.EmployeeDevices ADD CompanyId INT NULL CONSTRAINT FK_Dev_Company REFERENCES dbo.Companies(Id);
 END
 GO
 
-IF EXISTS (SELECT 1 FROM dbo.tbl_EmployeeDevices WHERE CompanyId IS NULL)
+IF EXISTS (SELECT 1 FROM dbo.EmployeeDevices WHERE CompanyId IS NULL)
 BEGIN
     UPDATE d SET d.CompanyId = e.CompanyId
-    FROM dbo.tbl_EmployeeDevices d
+    FROM dbo.EmployeeDevices d
     JOIN dbo.Employees e ON d.EmployeeCode = e.EmployeeCode
     WHERE d.CompanyId IS NULL;
 END
 GO
 
-IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Dev_ActiveSlot' AND object_id = OBJECT_ID('dbo.tbl_EmployeeDevices'))
-    DROP INDEX UX_Dev_ActiveSlot ON dbo.tbl_EmployeeDevices;
+IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Dev_ActiveSlot' AND object_id = OBJECT_ID('dbo.EmployeeDevices'))
+    DROP INDEX UX_Dev_ActiveSlot ON dbo.EmployeeDevices;
 GO
 
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Dev_ActiveSlot_PC' AND object_id = OBJECT_ID('dbo.tbl_EmployeeDevices'))
-    CREATE UNIQUE NONCLUSTERED INDEX UX_Dev_ActiveSlot_PC ON dbo.tbl_EmployeeDevices(CompanyId, EmployeeCode) WHERE IsActiveSlot = 1 AND DeviceType = 'PC';
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Dev_ActiveSlot_PC' AND object_id = OBJECT_ID('dbo.EmployeeDevices'))
+    CREATE UNIQUE NONCLUSTERED INDEX UX_Dev_ActiveSlot_PC ON dbo.EmployeeDevices(CompanyId, EmployeeCode) WHERE IsActiveSlot = 1 AND DeviceType = 'PC';
 GO
 
-IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Dev_Active_Emp_Fp' AND object_id = OBJECT_ID('dbo.tbl_EmployeeDevices'))
-    CREATE UNIQUE NONCLUSTERED INDEX UX_Dev_Active_Emp_Fp ON dbo.tbl_EmployeeDevices(CompanyId, EmployeeCode, FingerprintHash) WHERE FingerprintHash IS NOT NULL AND IsActiveSlot = 1;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Dev_Active_Emp_Fp' AND object_id = OBJECT_ID('dbo.EmployeeDevices'))
+    CREATE UNIQUE NONCLUSTERED INDEX UX_Dev_Active_Emp_Fp ON dbo.EmployeeDevices(CompanyId, EmployeeCode, FingerprintHash) WHERE FingerprintHash IS NOT NULL AND IsActiveSlot = 1;
 GO
 
--- Bổ sung CompanyId vào tbl_DailyPunchSummary & Khóa chính
-IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'tbl_DailyPunchSummary' AND COLUMN_NAME = 'CompanyId')
+-- Bổ sung CompanyId vào DailyPunchSummary & Khóa chính
+IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'DailyPunchSummary' AND COLUMN_NAME = 'CompanyId')
 BEGIN
-    ALTER TABLE dbo.tbl_DailyPunchSummary ADD CompanyId INT NOT NULL CONSTRAINT DF_DPS_Comp DEFAULT (1);
+    ALTER TABLE dbo.DailyPunchSummary ADD CompanyId INT NOT NULL CONSTRAINT DF_DPS_Comp DEFAULT (1);
 END
 GO
 
-IF EXISTS (SELECT 1 FROM dbo.tbl_DailyPunchSummary WHERE CompanyId = 1)
+IF EXISTS (SELECT 1 FROM dbo.DailyPunchSummary WHERE CompanyId = 1)
 BEGIN
     UPDATE s SET s.CompanyId = ISNULL(e.CompanyId, 1)
-    FROM dbo.tbl_DailyPunchSummary s
+    FROM dbo.DailyPunchSummary s
     JOIN dbo.Employees e ON s.EmployeeCode = e.EmployeeCode
     WHERE s.CompanyId = 1;
 END
@@ -966,86 +967,94 @@ GO
 
 IF NOT EXISTS (
     SELECT 1 FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE 
-    WHERE TABLE_NAME = 'tbl_DailyPunchSummary' AND CONSTRAINT_NAME = 'PK_DailyPunch' AND COLUMN_NAME = 'CompanyId'
+    WHERE TABLE_NAME = 'DailyPunchSummary' AND CONSTRAINT_NAME = 'PK_DailyPunch' AND COLUMN_NAME = 'CompanyId'
 )
 BEGIN
-    ALTER TABLE dbo.tbl_DailyPunchSummary DROP CONSTRAINT PK_DailyPunch;
-    ALTER TABLE dbo.tbl_DailyPunchSummary ADD CONSTRAINT PK_DailyPunch PRIMARY KEY (CompanyId, EmployeeCode, WorkDate);
+    ALTER TABLE dbo.DailyPunchSummary DROP CONSTRAINT PK_DailyPunch;
+    ALTER TABLE dbo.DailyPunchSummary ADD CONSTRAINT PK_DailyPunch PRIMARY KEY (CompanyId, EmployeeCode, WorkDate);
 END
 GO
 
--- Bổ sung CompanyId vào tbl_TimeAdjustments
-IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'tbl_TimeAdjustments' AND COLUMN_NAME = 'CompanyId')
+-- Bổ sung CompanyId vào TimeAdjustments
+IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'TimeAdjustments' AND COLUMN_NAME = 'CompanyId')
 BEGIN
-    ALTER TABLE dbo.tbl_TimeAdjustments ADD CompanyId INT NULL CONSTRAINT FK_Adj_Company REFERENCES dbo.Companies(Id);
+    ALTER TABLE dbo.TimeAdjustments ADD CompanyId INT NULL CONSTRAINT FK_Adj_Company REFERENCES dbo.Companies(Id);
 END
 GO
 
-IF EXISTS (SELECT 1 FROM dbo.tbl_TimeAdjustments WHERE CompanyId IS NULL)
+IF EXISTS (SELECT 1 FROM dbo.TimeAdjustments WHERE CompanyId IS NULL)
 BEGIN
     UPDATE a SET a.CompanyId = e.CompanyId
-    FROM dbo.tbl_TimeAdjustments a
+    FROM dbo.TimeAdjustments a
     JOIN dbo.Employees e ON a.EmployeeCode = e.EmployeeCode
     WHERE a.CompanyId IS NULL;
 END
 GO
 
 IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Adj_Active')
-    DROP INDEX UX_Adj_Active ON dbo.tbl_TimeAdjustments;
+    DROP INDEX UX_Adj_Active ON dbo.TimeAdjustments;
 GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Adj_Active')
-    CREATE UNIQUE NONCLUSTERED INDEX UX_Adj_Active ON dbo.tbl_TimeAdjustments(CompanyId, EmployeeCode, WorkDate) WHERE IsActive = 1;
+    CREATE UNIQUE NONCLUSTERED INDEX UX_Adj_Active ON dbo.TimeAdjustments(CompanyId, EmployeeCode, WorkDate) WHERE IsActive = 1;
 GO
 
--- Bổ sung CompanyId vào tbl_EmployeeBranchAssignments
-IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'tbl_EmployeeBranchAssignments' AND COLUMN_NAME = 'CompanyId')
+-- Bổ sung CompanyId vào EmployeeBranchAssignments
+IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'EmployeeBranchAssignments' AND COLUMN_NAME = 'CompanyId')
 BEGIN
-    ALTER TABLE dbo.tbl_EmployeeBranchAssignments ADD CompanyId INT NULL CONSTRAINT FK_EBA_Company REFERENCES dbo.Companies(Id);
+    ALTER TABLE dbo.EmployeeBranchAssignments ADD CompanyId INT NULL CONSTRAINT FK_EBA_Company REFERENCES dbo.Companies(Id);
 END
 GO
 
-IF EXISTS (SELECT 1 FROM dbo.tbl_EmployeeBranchAssignments WHERE CompanyId IS NULL)
+IF EXISTS (SELECT 1 FROM dbo.EmployeeBranchAssignments WHERE CompanyId IS NULL)
 BEGIN
     UPDATE a SET a.CompanyId = e.CompanyId
-    FROM dbo.tbl_EmployeeBranchAssignments a
+    FROM dbo.EmployeeBranchAssignments a
     JOIN dbo.Employees e ON a.EmployeeCode = e.EmployeeCode
     WHERE a.CompanyId IS NULL;
 END
 GO
 
 IF EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_EBA_Primary')
-    DROP INDEX UX_EBA_Primary ON dbo.tbl_EmployeeBranchAssignments;
+    DROP INDEX UX_EBA_Primary ON dbo.EmployeeBranchAssignments;
 GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_EBA_Primary')
-    CREATE UNIQUE NONCLUSTERED INDEX UX_EBA_Primary ON dbo.tbl_EmployeeBranchAssignments(CompanyId, EmployeeCode) WHERE IsPrimary = 1 AND ToDate IS NULL;
+    CREATE UNIQUE NONCLUSTERED INDEX UX_EBA_Primary ON dbo.EmployeeBranchAssignments(CompanyId, EmployeeCode) WHERE IsPrimary = 1 AND ToDate IS NULL;
 GO
 
--- Bổ sung CompanyId vào tbl_WebAttendanceLogs
-IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'tbl_WebAttendanceLogs' AND COLUMN_NAME = 'CompanyId')
+-- Bổ sung CompanyId vào WebAttendanceLogs
+IF NOT EXISTS (SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'WebAttendanceLogs' AND COLUMN_NAME = 'CompanyId')
 BEGIN
-    ALTER TABLE dbo.tbl_WebAttendanceLogs ADD CompanyId INT NULL CONSTRAINT FK_Log_Company REFERENCES dbo.Companies(Id);
+    ALTER TABLE dbo.WebAttendanceLogs ADD CompanyId INT NULL CONSTRAINT FK_Log_Company REFERENCES dbo.Companies(Id);
 END
 GO
 
-IF EXISTS (SELECT 1 FROM dbo.tbl_WebAttendanceLogs WHERE CompanyId IS NULL)
+IF EXISTS (SELECT 1 FROM dbo.WebAttendanceLogs WHERE CompanyId IS NULL)
 BEGIN
     UPDATE l SET l.CompanyId = e.CompanyId
-    FROM dbo.tbl_WebAttendanceLogs l
+    FROM dbo.WebAttendanceLogs l
     JOIN dbo.Employees e ON l.EmployeeCode = e.EmployeeCode
     WHERE l.CompanyId IS NULL;
 END
 GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_Log_Comp_Emp_Date')
-    CREATE NONCLUSTERED INDEX IX_Log_Comp_Emp_Date ON dbo.tbl_WebAttendanceLogs(CompanyId, EmployeeCode, WorkDate, CheckTimeUtc);
+    CREATE NONCLUSTERED INDEX IX_Log_Comp_Emp_Date ON dbo.WebAttendanceLogs(CompanyId, EmployeeCode, WorkDate, CheckTimeUtc);
 GO
 
 -- 11. ĐỒNG BỘ NÂNG CẤP BẢNG MÃ QUY CHUẨN: V -> KP, XÓA NL, 1/2P -> P/2
 IF EXISTS (SELECT 1 FROM dbo.AttendanceCodes WHERE Code = 'V')
 BEGIN
-    UPDATE dbo.AttendanceCodes SET Code = 'KP', Name = N'Không Phép (KP)' WHERE Code = 'V';
+    UPDATE source
+    SET Code = 'KP', Name = N'Không Phép (KP)'
+    FROM dbo.AttendanceCodes source
+    WHERE source.Code = 'V'
+      AND NOT EXISTS (
+          SELECT 1
+          FROM dbo.AttendanceCodes target
+          WHERE target.CompanyId = source.CompanyId AND target.Code = 'KP'
+      );
 END
 GO
 
@@ -1057,7 +1066,15 @@ GO
 
 IF EXISTS (SELECT 1 FROM dbo.AttendanceCodes WHERE Code = '1/2P')
 BEGIN
-    UPDATE dbo.AttendanceCodes SET Code = 'P/2', Name = N'Nghỉ phép năm 1/2 ngày' WHERE Code = '1/2P';
+    UPDATE source
+    SET Code = 'P/2', Name = N'Nghỉ phép năm 1/2 ngày'
+    FROM dbo.AttendanceCodes source
+    WHERE source.Code = '1/2P'
+      AND NOT EXISTS (
+          SELECT 1
+          FROM dbo.AttendanceCodes target
+          WHERE target.CompanyId = source.CompanyId AND target.Code = 'P/2'
+      );
 END
 GO
 
@@ -1070,9 +1087,9 @@ END
 GO
 
 -- 13. BẢNG ĐĂNG KÝ LỊCH LÀM VIỆC (DÀNH CHO REMOTE & PART-TIME)
-IF OBJECT_ID(N'dbo.tbl_WorkSchedules', N'U') IS NULL
+IF OBJECT_ID(N'dbo.WorkSchedules', N'U') IS NULL
 BEGIN
-    CREATE TABLE dbo.tbl_WorkSchedules (
+    CREATE TABLE dbo.WorkSchedules (
         ScheduleId INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_tbl_WorkSchedules PRIMARY KEY,
         CompanyId INT NOT NULL,
         EmployeeId INT NULL,
@@ -1085,7 +1102,7 @@ BEGIN
         RegisteredBy NVARCHAR(50) NULL,
         CONSTRAINT UQ_tbl_WorkSchedules_EmpDate UNIQUE (CompanyId, EmployeeCode, WorkDate)
     );
-    CREATE NONCLUSTERED INDEX IX_tbl_WorkSchedules_CompDate ON dbo.tbl_WorkSchedules (CompanyId, WorkDate, EmployeeCode);
+    CREATE NONCLUSTERED INDEX IX_tbl_WorkSchedules_CompDate ON dbo.WorkSchedules (CompanyId, WorkDate, EmployeeCode);
 END
 GO
 
@@ -1101,3 +1118,765 @@ GO
 
 
 
+SET ANSI_NULLS ON;
+SET QUOTED_IDENTIFIER ON;
+GO
+
+-- =========================================================================
+-- SUPERBRAIN HRM ENTERPRISE - SQL SERVER MIGRATION (11 TABLES & EXPANSIONS)
+-- Safe, Idempotent, Non-breaking for existing 40 tables
+-- =========================================================================
+
+-- MỞ RỘNG BẢNG dbo.Employees
+IF OBJECT_ID(N'dbo.Employees', N'U') IS NOT NULL
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Employees') AND name = 'PositionTitle')
+    BEGIN
+        ALTER TABLE dbo.Employees ADD PositionTitle NVARCHAR(150) NULL;
+    END
+
+    IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Employees') AND name = 'ManagerId')
+    BEGIN
+        ALTER TABLE dbo.Employees ADD ManagerId INT NULL;
+    END
+
+    IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_Employees_Manager')
+    BEGIN
+        ALTER TABLE dbo.Employees ADD CONSTRAINT FK_Employees_Manager FOREIGN KEY (ManagerId) REFERENCES dbo.Employees(Id);
+    END
+
+    IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Employees') AND name = 'BackupEmployeeId')
+    BEGIN
+        ALTER TABLE dbo.Employees ADD BackupEmployeeId INT NULL;
+    END
+
+    IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = 'FK_Employees_Backup')
+    BEGIN
+        ALTER TABLE dbo.Employees ADD CONSTRAINT FK_Employees_Backup FOREIGN KEY (BackupEmployeeId) REFERENCES dbo.Employees(Id);
+    END
+
+    IF NOT EXISTS (SELECT 1 FROM sys.columns WHERE object_id = OBJECT_ID('dbo.Employees') AND name = 'EmploymentStatus')
+    BEGIN
+        ALTER TABLE dbo.Employees ADD EmploymentStatus VARCHAR(30) NOT NULL CONSTRAINT DF_Employees_Status DEFAULT ('PROBATION');
+    END
+END
+GO
+
+-- 3. KHO CV & ỨNG VIÊN TUYỂN DỤNG (Candidates)
+IF OBJECT_ID(N'dbo.Candidates', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.Candidates (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_hrm_Candidates PRIMARY KEY,
+        CompanyId INT NOT NULL CONSTRAINT FK_Candidates_Company REFERENCES dbo.Companies(Id),
+        PositionTitle NVARCHAR(150) NULL,
+        FullName NVARCHAR(150) NOT NULL,
+        Phone VARCHAR(30) NOT NULL,
+        Email VARCHAR(150) NULL,
+        Gender VARCHAR(10) NULL,
+        DateOfBirth DATE NULL,
+        Source VARCHAR(50) NULL,
+        CvFilePath NVARCHAR(500) NULL,
+        ExpectedSalary DECIMAL(18,2) NULL,
+        PipelineStage VARCHAR(30) NOT NULL CONSTRAINT DF_Candidates_Stage DEFAULT ('NEW'), -- NEW, SCREENING, INTERVIEW_1, INTERVIEW_2, OFFER, HIRED, REJECTED, TALENT_POOL
+        Tags NVARCHAR(300) NULL,
+        ConvertedEmployeeId INT NULL CONSTRAINT FK_Candidates_ConvertedEmp REFERENCES dbo.Employees(Id),
+        CreatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_Candidates_Created DEFAULT (SYSUTCDATETIME()),
+        UpdatedAt DATETIME2(0) NULL
+    );
+    CREATE NONCLUSTERED INDEX IX_hrm_Candidates_CompanyStage ON dbo.Candidates(CompanyId, PipelineStage);
+END
+GO
+
+-- 4. LỊCH SỬ PHỎNG VẤN & ĐÁNH GIÁ (CandidateInterviews)
+IF OBJECT_ID(N'dbo.CandidateInterviews', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.CandidateInterviews (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_hrm_CandidateInterviews PRIMARY KEY,
+        CandidateId INT NOT NULL CONSTRAINT FK_Interviews_Candidate REFERENCES dbo.Candidates(Id) ON DELETE CASCADE,
+        RoundNumber INT NOT NULL CONSTRAINT DF_Interviews_Round DEFAULT (1),
+        InterviewerUserId INT NULL CONSTRAINT FK_Interviews_Interviewer REFERENCES dbo.Users(Id),
+        ScheduledAt DATETIME2(0) NOT NULL,
+        Score DECIMAL(4,2) NULL,
+        Feedback NVARCHAR(1000) NULL,
+        Result VARCHAR(20) NOT NULL CONSTRAINT DF_Interviews_Result DEFAULT ('PENDING'), -- PASS, FAIL, PENDING
+        CreatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_Interviews_Created DEFAULT (SYSUTCDATETIME())
+    );
+    CREATE NONCLUSTERED INDEX IX_hrm_CandidateInterviews_Candidate ON dbo.CandidateInterviews(CandidateId);
+END
+GO
+
+-- 5. HỒ SƠ NHÂN SỰ CHI TIẾT 360° (EmployeeProfiles - Quan hệ 1:1)
+IF OBJECT_ID(N'dbo.EmployeeProfiles', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.EmployeeProfiles (
+        EmployeeId INT NOT NULL CONSTRAINT PK_hrm_EmployeeProfiles PRIMARY KEY CONSTRAINT FK_Profiles_Employee REFERENCES dbo.Employees(Id) ON DELETE CASCADE,
+        AvatarUrl NVARCHAR(500) NULL,
+        Gender VARCHAR(10) NULL,
+        DateOfBirth DATE NULL,
+        PlaceOfBirth NVARCHAR(200) NULL,
+        IdentityNumber VARCHAR(20) NULL,
+        IdentityIssueDate DATE NULL,
+        IdentityIssuePlace NVARCHAR(200) NULL,
+        TaxCode VARCHAR(30) NULL,
+        PermanentAddress NVARCHAR(300) NULL,
+        CurrentAddress NVARCHAR(300) NULL,
+        EmergencyContactName NVARCHAR(150) NULL,
+        EmergencyContactPhone VARCHAR(30) NULL,
+        EmergencyRelation NVARCHAR(50) NULL,
+        BankAccountNumber VARCHAR(50) NULL,
+        BankName NVARCHAR(150) NULL,
+        BankBranch NVARCHAR(150) NULL,
+        EducationLevel NVARCHAR(100) NULL,
+        Major NVARCHAR(150) NULL,
+        University NVARCHAR(200) NULL,
+        CertificatesJson NVARCHAR(MAX) NULL,
+        UpdatedAt DATETIME2(0) NULL
+    );
+END
+GO
+
+-- 6. NGƯỜI PHỤ THUỘC GIẢM TRỪ GIA CẢNH (EmployeeDependents)
+IF OBJECT_ID(N'dbo.EmployeeDependents', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.EmployeeDependents (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_hrm_EmployeeDependents PRIMARY KEY,
+        EmployeeId INT NOT NULL CONSTRAINT FK_Dependents_Employee REFERENCES dbo.Employees(Id) ON DELETE CASCADE,
+        FullName NVARCHAR(150) NOT NULL,
+        Relationship NVARCHAR(50) NOT NULL,
+        DateOfBirth DATE NULL,
+        IdentityOrBirthCertNo VARCHAR(30) NULL,
+        TaxCode VARCHAR(30) NULL,
+        EffectiveFrom DATE NOT NULL,
+        EffectiveTo DATE NULL,
+        AttachmentUrl NVARCHAR(500) NULL,
+        CreatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_Dependents_Created DEFAULT (SYSUTCDATETIME())
+    );
+    CREATE NONCLUSTERED INDEX IX_hrm_Dependents_Employee ON dbo.EmployeeDependents(EmployeeId);
+END
+GO
+
+-- 7. HỢP ĐỒNG LAO ĐỘNG & PHỤ LỤC (LaborContracts)
+IF OBJECT_ID(N'dbo.LaborContracts', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.LaborContracts (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_hrm_LaborContracts PRIMARY KEY,
+        EmployeeId INT NOT NULL CONSTRAINT FK_Contracts_Employee REFERENCES dbo.Employees(Id),
+        ParentContractId INT NULL CONSTRAINT FK_Contracts_Parent REFERENCES dbo.LaborContracts(Id),
+        ContractNumber VARCHAR(50) NOT NULL,
+        ContractType VARCHAR(30) NOT NULL, -- PROBATION, FIXED_1Y, FIXED_3Y, INDEFINITE, COLLABORATOR, APPENDIX
+        SignDate DATE NOT NULL,
+        EffectiveDate DATE NOT NULL,
+        ExpiryDate DATE NULL,
+        BaseSalary DECIMAL(18,2) NOT NULL CONSTRAINT DF_Contracts_Salary DEFAULT (0),
+        AllowanceTotal DECIMAL(18,2) NOT NULL CONSTRAINT DF_Contracts_Allowances DEFAULT (0),
+        AllowancesJson NVARCHAR(MAX) NULL,
+        ScanFileUrl NVARCHAR(500) NULL,
+        Status VARCHAR(20) NOT NULL CONSTRAINT DF_Contracts_Status DEFAULT ('ACTIVE'), -- DRAFT, ACTIVE, EXPIRED, TERMINATED
+        CreatedByUserId INT NULL CONSTRAINT FK_Contracts_Creator REFERENCES dbo.Users(Id),
+        CreatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_Contracts_Created DEFAULT (SYSUTCDATETIME()),
+        CONSTRAINT UQ_hrm_LaborContracts_No UNIQUE (ContractNumber)
+    );
+    CREATE NONCLUSTERED INDEX IX_hrm_LaborContracts_Employee ON dbo.LaborContracts(EmployeeId);
+    CREATE NONCLUSTERED INDEX IX_hrm_LaborContracts_Expiry ON dbo.LaborContracts(ExpiryDate, Status);
+END
+GO
+
+-- 8. SỔ BHXH & THẺ BHYT (SocialInsurances - Quan hệ 1:1)
+IF OBJECT_ID(N'dbo.SocialInsurances', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.SocialInsurances (
+        EmployeeId INT NOT NULL CONSTRAINT PK_hrm_SocialInsurances PRIMARY KEY CONSTRAINT FK_Insurances_Employee REFERENCES dbo.Employees(Id) ON DELETE CASCADE,
+        SocialInsuranceNo VARCHAR(20) NULL,
+        HealthInsuranceNo VARCHAR(25) NULL,
+        HospitalCode VARCHAR(50) NULL,
+        HospitalName NVARCHAR(200) NULL,
+        BookStatus VARCHAR(30) NOT NULL CONSTRAINT DF_Insurances_Status DEFAULT ('COMPANY_HOLDING'), -- COMPANY_HOLDING, EMPLOYEE_HOLDING, MERGING, FINALIZED
+        CurrentInsuredSalary DECIMAL(18,2) NOT NULL CONSTRAINT DF_Insurances_Salary DEFAULT (0),
+        IsParticipating BIT NOT NULL CONSTRAINT DF_Insurances_Part DEFAULT (1),
+        UpdatedAt DATETIME2(0) NULL
+    );
+END
+GO
+
+-- 9. BIẾN ĐỘNG BẢO HIỂM (InsuranceHistories)
+IF OBJECT_ID(N'dbo.InsuranceHistories', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.InsuranceHistories (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_hrm_InsuranceHistories PRIMARY KEY,
+        EmployeeId INT NOT NULL CONSTRAINT FK_InsHistories_Employee REFERENCES dbo.Employees(Id),
+        ChangeType VARCHAR(30) NOT NULL, -- INCREASE, DECREASE, SALARY_ADJUST, SICK_LEAVE, MATERNITY
+        EffectiveMonth VARCHAR(7) NOT NULL, -- YYYY-MM
+        SalaryAmount DECIMAL(18,2) NOT NULL,
+        Reason NVARCHAR(300) NULL,
+        Status VARCHAR(20) NOT NULL CONSTRAINT DF_InsHist_Status DEFAULT ('APPROVED'), -- SUGGESTED, SUBMITTED, APPROVED
+        CreatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_InsHist_Created DEFAULT (SYSUTCDATETIME())
+    );
+    CREATE NONCLUSTERED INDEX IX_hrm_InsHistories_Employee ON dbo.InsuranceHistories(EmployeeId);
+END
+GO
+
+-- 10. QUÁ TRÌNH CÔNG TÁC & BỔ NHIỆM (CareerHistories)
+IF OBJECT_ID(N'dbo.CareerHistories', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.CareerHistories (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_hrm_CareerHistories PRIMARY KEY,
+        EmployeeId INT NOT NULL CONSTRAINT FK_Career_Employee REFERENCES dbo.Employees(Id),
+        EventType VARCHAR(30) NOT NULL, -- ONBOARDING, TRANSFER, PROMOTION, SALARY_CHANGE, REWARD, DISCIPLINE, RESIGNATION
+        EffectiveDate DATE NOT NULL,
+        FromCompanyId INT NULL CONSTRAINT FK_Career_FromComp REFERENCES dbo.Companies(Id),
+        ToCompanyId INT NULL CONSTRAINT FK_Career_ToComp REFERENCES dbo.Companies(Id),
+        FromPositionTitle NVARCHAR(150) NULL,
+        ToPositionTitle NVARCHAR(150) NULL,
+        OldSalary DECIMAL(18,2) NULL,
+        NewSalary DECIMAL(18,2) NULL,
+        DecisionNumber VARCHAR(50) NULL,
+        Description NVARCHAR(1000) NULL,
+        AttachmentUrl NVARCHAR(500) NULL,
+        CreatedByUserId INT NULL CONSTRAINT FK_Career_Creator REFERENCES dbo.Users(Id),
+        CreatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_Career_Created DEFAULT (SYSUTCDATETIME())
+    );
+    CREATE NONCLUSTERED INDEX IX_hrm_CareerHistories_Employee ON dbo.CareerHistories(EmployeeId);
+END
+GO
+
+-- 11. YÊU CẦU NGHỈ VIỆC & OFFBOARDING (OffboardingRequests)
+IF OBJECT_ID(N'dbo.OffboardingRequests', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.OffboardingRequests (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_hrm_OffboardingRequests PRIMARY KEY,
+        EmployeeId INT NOT NULL CONSTRAINT FK_Offboarding_Employee REFERENCES dbo.Employees(Id),
+        ResignType VARCHAR(30) NOT NULL CONSTRAINT DF_Offboard_Type DEFAULT ('VOLUNTARY'), -- VOLUNTARY, TERMINATED, CONTRACT_EXPIRED
+        ExpectedLastWorkingDate DATE NOT NULL,
+        HandoverToEmployeeId INT NULL CONSTRAINT FK_Offboard_HandoverEmp REFERENCES dbo.Employees(Id),
+        Status VARCHAR(30) NOT NULL CONSTRAINT DF_Offboard_Status DEFAULT ('IN_PROGRESS'), -- IN_PROGRESS, READY_FOR_DIRECTOR, COMPLETED, CANCELLED
+        DirectorApprovedBy INT NULL CONSTRAINT FK_Offboard_Director REFERENCES dbo.Users(Id),
+        DirectorApprovedAt DATETIME2(0) NULL,
+        CreatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_Offboard_Created DEFAULT (SYSUTCDATETIME())
+    );
+    CREATE NONCLUSTERED INDEX IX_hrm_Offboarding_Employee ON dbo.OffboardingRequests(EmployeeId);
+    CREATE NONCLUSTERED INDEX IX_hrm_Offboarding_Status ON dbo.OffboardingRequests(Status);
+END
+GO
+
+-- 12. DANH MỤC BÀN GIAO 3 LỚP (OffboardingChecklists)
+IF OBJECT_ID(N'dbo.OffboardingChecklists', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.OffboardingChecklists (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_hrm_OffboardingChecklists PRIMARY KEY,
+        OffboardingId INT NOT NULL CONSTRAINT FK_Checklist_Offboard REFERENCES dbo.OffboardingRequests(Id) ON DELETE CASCADE,
+        Category VARCHAR(30) NOT NULL, -- PHYSICAL_ASSET, DIGITAL_DATA, ONGOING_TASKS, INSURANCE_PAYROLL
+        ItemName NVARCHAR(250) NOT NULL,
+        IsConfirmed BIT NOT NULL CONSTRAINT DF_Checklist_Confirmed DEFAULT (0),
+        ConfirmedByUserId INT NULL CONSTRAINT FK_Checklist_Confirmer REFERENCES dbo.Users(Id),
+        ConfirmedAt DATETIME2(0) NULL,
+        Note NVARCHAR(500) NULL
+    );
+    CREATE NONCLUSTERED INDEX IX_hrm_Checklists_Offboarding ON dbo.OffboardingChecklists(OffboardingId);
+END
+GO
+
+IF OBJECT_ID(N'dbo.DailyWorkLogs', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.DailyWorkLogs (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_DailyWorkLogs PRIMARY KEY,
+        EmployeeId INT NOT NULL CONSTRAINT FK_DailyWorkLogs_Employee REFERENCES dbo.Employees(Id),
+        WorkDate DATE NOT NULL,
+        KeyTasks NVARCHAR(1000) NOT NULL CONSTRAINT DF_DailyWorkLogs_KeyTasks DEFAULT (N''),
+        ProgressPercent INT NOT NULL CONSTRAINT DF_DailyWorkLogs_Progress DEFAULT (0),
+        Status VARCHAR(30) NOT NULL CONSTRAINT DF_DailyWorkLogs_Status DEFAULT ('IN_PROGRESS'),
+        Notes NVARCHAR(1000) NULL,
+        CreatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_DailyWorkLogs_Created DEFAULT (SYSUTCDATETIME()),
+        UpdatedAt DATETIME2(0) NULL
+    );
+    CREATE NONCLUSTERED INDEX IX_DailyWorkLogs_EmployeeDate ON dbo.DailyWorkLogs(EmployeeId, WorkDate);
+END
+GO
+
+IF OBJECT_ID(N'dbo.Projects', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.Projects (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_hrm_Projects PRIMARY KEY,
+        CompanyId INT NOT NULL CONSTRAINT FK_hrm_Projects_Companies REFERENCES dbo.Companies(Id),
+        DepartmentId INT NULL CONSTRAINT FK_hrm_Projects_Departments REFERENCES dbo.Departments(Id),
+        Code VARCHAR(50) NOT NULL CONSTRAINT UQ_hrm_Projects_Code UNIQUE,
+        Name NVARCHAR(200) NOT NULL,
+        Description NVARCHAR(1000) NULL,
+        OwnerEmployeeId INT NOT NULL CONSTRAINT FK_hrm_Projects_Owner REFERENCES dbo.Employees(Id),
+        StartDate DATE NOT NULL,
+        DueDate DATE NOT NULL,
+        ProgressPercent DECIMAL(5,2) NOT NULL CONSTRAINT DF_hrm_Projects_Progress DEFAULT (0),
+        Status VARCHAR(30) NOT NULL CONSTRAINT DF_hrm_Projects_Status DEFAULT ('PLANNING'),
+        Priority VARCHAR(20) NOT NULL CONSTRAINT DF_hrm_Projects_Priority DEFAULT ('MEDIUM'),
+        CreatedAt DATETIME2 NOT NULL CONSTRAINT DF_hrm_Projects_CreatedAt DEFAULT (SYSUTCDATETIME())
+    );
+
+    CREATE INDEX IX_hrm_Projects_Company ON dbo.Projects(CompanyId);
+    CREATE INDEX IX_hrm_Projects_Status ON dbo.Projects(Status);
+END
+GO
+
+IF OBJECT_ID(N'dbo.ProjectDepartments', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ProjectDepartments (
+        ProjectId INT NOT NULL,
+        DepartmentId INT NOT NULL,
+        CONSTRAINT PK_hrm_ProjectDepartments PRIMARY KEY (ProjectId, DepartmentId),
+        CONSTRAINT FK_hrm_ProjectDepartments_Projects FOREIGN KEY (ProjectId) REFERENCES dbo.Projects(Id) ON DELETE CASCADE,
+        CONSTRAINT FK_hrm_ProjectDepartments_Departments FOREIGN KEY (DepartmentId) REFERENCES dbo.Departments(Id)
+    );
+    CREATE INDEX IX_hrm_ProjectDepartments_Department ON dbo.ProjectDepartments(DepartmentId, ProjectId);
+END
+GO
+
+INSERT INTO dbo.ProjectDepartments(ProjectId, DepartmentId)
+SELECT project.Id, COALESCE(project.DepartmentId, owner.DepartmentId)
+FROM dbo.Projects project
+JOIN dbo.Employees owner ON owner.Id = project.OwnerEmployeeId
+WHERE COALESCE(project.DepartmentId, owner.DepartmentId) IS NOT NULL
+  AND NOT EXISTS (
+      SELECT 1
+      FROM dbo.ProjectDepartments participant
+      WHERE participant.ProjectId = project.Id
+        AND participant.DepartmentId = COALESCE(project.DepartmentId, owner.DepartmentId)
+  );
+GO
+
+IF OBJECT_ID(N'dbo.Tasks', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.Tasks (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_hrm_Tasks PRIMARY KEY,
+        TaskType VARCHAR(20) NOT NULL CONSTRAINT DF_hrm_Tasks_Type DEFAULT ('TODO'),
+        ProjectId INT NULL CONSTRAINT FK_hrm_Tasks_Projects REFERENCES dbo.Projects(Id),
+        CompanyId INT NOT NULL CONSTRAINT FK_hrm_Tasks_Companies REFERENCES dbo.Companies(Id),
+        DepartmentId INT NULL CONSTRAINT FK_hrm_Tasks_Departments REFERENCES dbo.Departments(Id),
+        Title NVARCHAR(250) NOT NULL,
+        Description NVARCHAR(1000) NULL,
+        AssigneeId INT NOT NULL CONSTRAINT FK_hrm_Tasks_Assignee REFERENCES dbo.Employees(Id),
+        BackupAssigneeId INT NULL CONSTRAINT FK_hrm_Tasks_Backup REFERENCES dbo.Employees(Id),
+        AssignedByUserId INT NOT NULL CONSTRAINT FK_hrm_Tasks_AssignedBy REFERENCES dbo.Users(Id),
+        StartDate DATETIME2 NULL,
+        DueDate DATETIME2 NOT NULL,
+        CompletedAt DATETIME2 NULL,
+        Priority VARCHAR(20) NOT NULL CONSTRAINT DF_hrm_Tasks_Priority DEFAULT ('MEDIUM'),
+        Status VARCHAR(30) NOT NULL CONSTRAINT DF_hrm_Tasks_Status DEFAULT ('TODO'),
+        BlockerReason NVARCHAR(500) NULL,
+        ProgressPercent INT NOT NULL CONSTRAINT DF_hrm_Tasks_Progress DEFAULT (0),
+        RecurrenceRule VARCHAR(50) NULL,
+        IsTemplate BIT NOT NULL CONSTRAINT DF_hrm_Tasks_IsTemplate DEFAULT (0),
+        RequireAttachment BIT NOT NULL CONSTRAINT DF_hrm_Tasks_RequireAttachment DEFAULT (0),
+        AttachmentType VARCHAR(10) NULL,
+        AttachmentName NVARCHAR(255) NULL,
+        AttachmentUrl NVARCHAR(1000) NULL,
+        AttachmentStoredFileName VARCHAR(100) NULL,
+        CreatedAt DATETIME2 NOT NULL CONSTRAINT DF_hrm_Tasks_CreatedAt DEFAULT (SYSUTCDATETIME())
+    );
+
+    CREATE INDEX IX_hrm_Tasks_Assignee ON dbo.Tasks(AssigneeId, DueDate);
+    CREATE INDEX IX_hrm_Tasks_Project ON dbo.Tasks(ProjectId);
+    CREATE INDEX IX_hrm_Tasks_Status ON dbo.Tasks(Status);
+    CREATE INDEX IX_hrm_Tasks_Template ON dbo.Tasks(IsTemplate, TaskType);
+END
+GO
+
+INSERT INTO dbo.ProjectDepartments(ProjectId, DepartmentId)
+SELECT DISTINCT task.ProjectId, task.DepartmentId
+FROM dbo.Tasks task
+WHERE task.ProjectId IS NOT NULL
+  AND task.DepartmentId IS NOT NULL
+  AND NOT EXISTS (
+      SELECT 1
+      FROM dbo.ProjectDepartments participant
+      WHERE participant.ProjectId = task.ProjectId
+        AND participant.DepartmentId = task.DepartmentId
+  );
+GO
+
+IF OBJECT_ID(N'dbo.TaskChecklists', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.TaskChecklists (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_hrm_TaskChecklists PRIMARY KEY,
+        TaskId INT NOT NULL CONSTRAINT FK_hrm_TaskChecklists_Tasks REFERENCES dbo.Tasks(Id) ON DELETE CASCADE,
+        StepOrder INT NOT NULL CONSTRAINT DF_hrm_TaskChecklists_Order DEFAULT (1),
+        ItemTitle NVARCHAR(300) NOT NULL,
+        IsCompleted BIT NOT NULL CONSTRAINT DF_hrm_TaskChecklists_IsCompleted DEFAULT (0),
+        CompletedByUserId INT NULL CONSTRAINT FK_hrm_TaskChecklists_CompletedBy REFERENCES dbo.Users(Id),
+        CompletedAt DATETIME2 NULL
+    );
+
+    CREATE INDEX IX_hrm_TaskChecklists_TaskId ON dbo.TaskChecklists(TaskId);
+END
+GO
+
+IF OBJECT_ID(N'dbo.Assets', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.Assets (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_Assets PRIMARY KEY CLUSTERED,
+        CompanyId INT NOT NULL,
+        AssetCode VARCHAR(50) NOT NULL,
+        AssetName NVARCHAR(200) NOT NULL,
+        Category VARCHAR(30) NOT NULL,
+        IdentifierInfo NVARCHAR(200) NULL,
+        Specifications NVARCHAR(500) NULL,
+        WarrantyUntil DATE NULL,
+        Status VARCHAR(30) NOT NULL CONSTRAINT DF_Assets_Status DEFAULT ('AVAILABLE'),
+        CurrentEmployeeId INT NULL,
+        CurrentDepartmentId INT NULL,
+        AssignedDate DATE NULL,
+        ConditionNote NVARCHAR(500) NULL,
+        CreatedAt DATETIME2(7) NOT NULL CONSTRAINT DF_Assets_CreatedAt DEFAULT (SYSDATETIME()),
+        CONSTRAINT UQ_Assets_AssetCode UNIQUE (AssetCode),
+        CONSTRAINT FK_Assets_Company FOREIGN KEY (CompanyId) REFERENCES dbo.Companies(Id),
+        CONSTRAINT FK_Assets_Employee FOREIGN KEY (CurrentEmployeeId) REFERENCES dbo.Employees(Id),
+        CONSTRAINT FK_Assets_Department FOREIGN KEY (CurrentDepartmentId) REFERENCES dbo.Departments(Id)
+    );
+
+    CREATE INDEX IX_Assets_Company_Status ON dbo.Assets(CompanyId, Status);
+END
+GO
+
+IF OBJECT_ID(N'dbo.AssetHistories', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.AssetHistories (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_AssetHistories PRIMARY KEY CLUSTERED,
+        AssetId INT NOT NULL,
+        ActionType VARCHAR(30) NOT NULL,
+        EmployeeId INT NULL,
+        DepartmentId INT NULL,
+        ActionDate DATETIME2(7) NOT NULL CONSTRAINT DF_AssetHistories_ActionDate DEFAULT (SYSDATETIME()),
+        ConditionNote NVARCHAR(500) NULL,
+        HandoverFileUrl NVARCHAR(500) NULL,
+        PerformedByUserId INT NOT NULL,
+        CONSTRAINT FK_AssetHist_Asset FOREIGN KEY (AssetId) REFERENCES dbo.Assets(Id) ON DELETE CASCADE,
+        CONSTRAINT FK_AssetHist_Employee FOREIGN KEY (EmployeeId) REFERENCES dbo.Employees(Id),
+        CONSTRAINT FK_AssetHist_Dept FOREIGN KEY (DepartmentId) REFERENCES dbo.Departments(Id),
+        CONSTRAINT FK_AssetHist_User FOREIGN KEY (PerformedByUserId) REFERENCES dbo.Users(Id)
+    );
+
+    CREATE INDEX IX_AssetHistories_Asset_ActionDate ON dbo.AssetHistories(AssetId, ActionDate);
+END
+GO
+
+-- Remove the retired KPI and position catalog data while retaining employee titles.
+SET QUOTED_IDENTIFIER ON;
+SET ANSI_NULLS ON;
+IF OBJECT_ID(N'dbo.hrm_KpiEvaluationItems', N'U') IS NOT NULL DROP TABLE dbo.hrm_KpiEvaluationItems;
+IF OBJECT_ID(N'dbo.hrm_KpiEvaluations', N'U') IS NOT NULL DROP TABLE dbo.hrm_KpiEvaluations;
+IF OBJECT_ID(N'dbo.hrm_KpiTemplates', N'U') IS NOT NULL DROP TABLE dbo.hrm_KpiTemplates;
+GO
+
+IF OBJECT_ID(N'dbo.hrm_JobPositions', N'U') IS NOT NULL
+BEGIN
+    DECLARE @preserveNewEmployeePositionId BIT = 0;
+    IF OBJECT_ID(N'dbo.JobPositions', N'U') IS NOT NULL
+       AND EXISTS (
+            SELECT 1
+            FROM sys.foreign_keys fk
+            INNER JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id = fk.object_id
+            INNER JOIN sys.columns c ON c.object_id = fkc.parent_object_id AND c.column_id = fkc.parent_column_id
+            WHERE fk.parent_object_id = OBJECT_ID(N'dbo.Employees')
+              AND fk.referenced_object_id = OBJECT_ID(N'dbo.JobPositions')
+              AND c.name = N'PositionId'
+       )
+        SET @preserveNewEmployeePositionId = 1;
+
+    IF COL_LENGTH(N'dbo.Employees', N'PositionTitle') IS NULL
+        ALTER TABLE dbo.Employees ADD PositionTitle NVARCHAR(150) NULL;
+    IF COL_LENGTH(N'dbo.Candidates', N'PositionTitle') IS NULL
+        ALTER TABLE dbo.Candidates ADD PositionTitle NVARCHAR(150) NULL;
+    IF COL_LENGTH(N'dbo.CareerHistories', N'FromPositionTitle') IS NULL
+        ALTER TABLE dbo.CareerHistories ADD FromPositionTitle NVARCHAR(150) NULL;
+    IF COL_LENGTH(N'dbo.CareerHistories', N'ToPositionTitle') IS NULL
+        ALTER TABLE dbo.CareerHistories ADD ToPositionTitle NVARCHAR(150) NULL;
+
+    IF COL_LENGTH(N'dbo.Employees', N'PositionId') IS NOT NULL AND @preserveNewEmployeePositionId = 0
+        EXEC sp_executesql N'UPDATE e SET PositionTitle = p.Title FROM dbo.Employees e INNER JOIN dbo.hrm_JobPositions p ON p.Id = e.PositionId WHERE e.PositionTitle IS NULL';
+    IF COL_LENGTH(N'dbo.Candidates', N'PositionId') IS NOT NULL
+        EXEC sp_executesql N'UPDATE c SET PositionTitle = p.Title FROM dbo.Candidates c INNER JOIN dbo.hrm_JobPositions p ON p.Id = c.PositionId WHERE c.PositionTitle IS NULL';
+    IF COL_LENGTH(N'dbo.CareerHistories', N'FromPositionId') IS NOT NULL
+        EXEC sp_executesql N'UPDATE h SET FromPositionTitle = p.Title FROM dbo.CareerHistories h INNER JOIN dbo.hrm_JobPositions p ON p.Id = h.FromPositionId WHERE h.FromPositionTitle IS NULL';
+    IF COL_LENGTH(N'dbo.CareerHistories', N'ToPositionId') IS NOT NULL
+        EXEC sp_executesql N'UPDATE h SET ToPositionTitle = p.Title FROM dbo.CareerHistories h INNER JOIN dbo.hrm_JobPositions p ON p.Id = h.ToPositionId WHERE h.ToPositionTitle IS NULL';
+
+    DECLARE @positionFkSql NVARCHAR(MAX) = N'';
+    SELECT @positionFkSql += N'ALTER TABLE ' + QUOTENAME(OBJECT_SCHEMA_NAME(fk.parent_object_id)) + N'.'
+        + QUOTENAME(OBJECT_NAME(fk.parent_object_id)) + N' DROP CONSTRAINT ' + QUOTENAME(fk.name) + N';'
+    FROM sys.foreign_keys fk
+    WHERE fk.referenced_object_id = OBJECT_ID(N'dbo.hrm_JobPositions');
+    IF LEN(@positionFkSql) > 0 EXEC sp_executesql @positionFkSql;
+
+    DECLARE @positionIndexSql NVARCHAR(MAX) = N'';
+    SELECT @positionIndexSql += N'DROP INDEX ' + QUOTENAME(idx.name) + N' ON '
+        + QUOTENAME(OBJECT_SCHEMA_NAME(idx.object_id)) + N'.' + QUOTENAME(OBJECT_NAME(idx.object_id)) + N';'
+    FROM (
+        SELECT DISTINCT i.object_id, i.name
+        FROM sys.indexes i
+        INNER JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
+        INNER JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
+        WHERE i.is_primary_key = 0 AND i.is_unique_constraint = 0 AND i.name IS NOT NULL
+          AND ((i.object_id = OBJECT_ID(N'dbo.Employees') AND c.name = N'PositionId' AND @preserveNewEmployeePositionId = 0)
+            OR (i.object_id = OBJECT_ID(N'dbo.Candidates') AND c.name = N'PositionId')
+            OR (i.object_id = OBJECT_ID(N'dbo.CareerHistories') AND c.name IN (N'FromPositionId', N'ToPositionId')))
+    ) idx;
+    IF LEN(@positionIndexSql) > 0 EXEC sp_executesql @positionIndexSql;
+
+    IF COL_LENGTH(N'dbo.Employees', N'PositionId') IS NOT NULL AND @preserveNewEmployeePositionId = 0
+        EXEC sp_executesql N'ALTER TABLE dbo.Employees DROP COLUMN PositionId';
+    IF COL_LENGTH(N'dbo.Candidates', N'PositionId') IS NOT NULL EXEC sp_executesql N'ALTER TABLE dbo.Candidates DROP COLUMN PositionId';
+    IF COL_LENGTH(N'dbo.CareerHistories', N'FromPositionId') IS NOT NULL EXEC sp_executesql N'ALTER TABLE dbo.CareerHistories DROP COLUMN FromPositionId';
+    IF COL_LENGTH(N'dbo.CareerHistories', N'ToPositionId') IS NOT NULL EXEC sp_executesql N'ALTER TABLE dbo.CareerHistories DROP COLUMN ToPositionId';
+    DROP TABLE dbo.hrm_JobPositions;
+END
+GO
+
+IF OBJECT_ID(N'dbo.JobPositions', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.JobPositions
+    (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_JobPositions PRIMARY KEY,
+        CompanyId INT NOT NULL,
+        DepartmentId INT NOT NULL,
+        ParentPositionId INT NULL,
+        Code NVARCHAR(50) NOT NULL,
+        Title NVARCHAR(150) NOT NULL,
+        HeadcountQuota INT NOT NULL CONSTRAINT DF_JobPositions_HeadcountQuota DEFAULT (1),
+        IsActive BIT NOT NULL CONSTRAINT DF_JobPositions_IsActive DEFAULT (1),
+        CreatedAt DATETIME NOT NULL CONSTRAINT DF_JobPositions_CreatedAt DEFAULT (GETUTCDATE()),
+        CONSTRAINT FK_JobPositions_Companies FOREIGN KEY (CompanyId) REFERENCES dbo.Companies(Id),
+        CONSTRAINT FK_JobPositions_Departments FOREIGN KEY (DepartmentId) REFERENCES dbo.Departments(Id),
+        CONSTRAINT FK_JobPositions_ParentPosition FOREIGN KEY (ParentPositionId) REFERENCES dbo.JobPositions(Id)
+    );
+
+    CREATE UNIQUE INDEX UX_JobPositions_Company_Code ON dbo.JobPositions(CompanyId, Code);
+    CREATE UNIQUE INDEX UX_JobPositions_Company_Department_Title ON dbo.JobPositions(CompanyId, DepartmentId, Title);
+END
+GO
+
+IF COL_LENGTH(N'dbo.JobPositions', N'ParentPositionId') IS NULL
+    ALTER TABLE dbo.JobPositions ADD ParentPositionId INT NULL;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_JobPositions_ParentPosition')
+    ALTER TABLE dbo.JobPositions
+        ADD CONSTRAINT FK_JobPositions_ParentPosition
+        FOREIGN KEY (ParentPositionId) REFERENCES dbo.JobPositions(Id);
+GO
+
+IF COL_LENGTH(N'dbo.Employees', N'PositionId') IS NULL
+    ALTER TABLE dbo.Employees ADD PositionId INT NULL;
+GO
+
+UPDATE e
+SET PositionId = NULL
+FROM dbo.Employees e
+WHERE e.PositionId IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM dbo.JobPositions p WHERE p.Id = e.PositionId);
+GO
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.foreign_keys
+    WHERE name = N'FK_Employees_JobPositions_PositionId'
+      AND parent_object_id = OBJECT_ID(N'dbo.Employees')
+)
+    ALTER TABLE dbo.Employees
+        ADD CONSTRAINT FK_Employees_JobPositions_PositionId
+        FOREIGN KEY (PositionId) REFERENCES dbo.JobPositions(Id);
+GO
+
+;WITH LegacyTitles AS
+(
+    SELECT
+        e.CompanyId,
+        e.DepartmentId,
+        MIN(LTRIM(RTRIM(e.PositionTitle))) AS Title
+    FROM dbo.Employees e
+    WHERE e.DepartmentId IS NOT NULL
+      AND NULLIF(LTRIM(RTRIM(e.PositionTitle)), N'') IS NOT NULL
+    GROUP BY e.CompanyId, e.DepartmentId, UPPER(LTRIM(RTRIM(e.PositionTitle)))
+)
+INSERT INTO dbo.JobPositions (CompanyId, DepartmentId, Code, Title, HeadcountQuota, IsActive)
+SELECT
+    legacy.CompanyId,
+    legacy.DepartmentId,
+    N'MIG_' + CONVERT(NVARCHAR(36), NEWID()),
+    legacy.Title,
+    1,
+    1
+FROM LegacyTitles legacy
+WHERE NOT EXISTS (
+    SELECT 1
+    FROM dbo.JobPositions p
+    WHERE p.CompanyId = legacy.CompanyId
+      AND p.DepartmentId = legacy.DepartmentId
+      AND UPPER(LTRIM(RTRIM(p.Title))) = UPPER(LTRIM(RTRIM(legacy.Title)))
+);
+GO
+
+UPDATE e
+SET PositionTitle = p.Title
+FROM dbo.Employees e
+INNER JOIN dbo.JobPositions p ON p.Id = e.PositionId
+WHERE ISNULL(e.PositionTitle, N'') <> p.Title;
+GO
+
+UPDATE e
+SET PositionId = p.Id,
+    PositionTitle = p.Title
+FROM dbo.Employees e
+INNER JOIN dbo.JobPositions p
+    ON p.CompanyId = e.CompanyId
+   AND p.DepartmentId = e.DepartmentId
+   AND UPPER(LTRIM(RTRIM(p.Title))) = UPPER(LTRIM(RTRIM(e.PositionTitle)))
+WHERE e.PositionId IS NULL
+  AND e.DepartmentId IS NOT NULL
+  AND NULLIF(LTRIM(RTRIM(e.PositionTitle)), N'') IS NOT NULL;
+GO
+
+IF OBJECT_ID(N'dbo.PositionRequirementProfiles', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.PositionRequirementProfiles
+    (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_PositionRequirementProfiles PRIMARY KEY,
+        CompanyId INT NOT NULL,
+        DepartmentId INT NOT NULL,
+        PositionId INT NULL,
+        Summary NVARCHAR(500) NULL,
+        HiringSkills NVARCHAR(1000) NULL,
+        IsActive BIT NOT NULL CONSTRAINT DF_PositionRequirementProfiles_IsActive DEFAULT (1),
+        CreatedByUserId INT NOT NULL,
+        UpdatedAt DATETIME2(7) NOT NULL CONSTRAINT DF_PositionRequirementProfiles_UpdatedAt DEFAULT (SYSDATETIME()),
+        CONSTRAINT FK_PositionRequirementProfiles_Companies FOREIGN KEY (CompanyId) REFERENCES dbo.Companies(Id),
+        CONSTRAINT FK_PositionRequirementProfiles_Departments FOREIGN KEY (DepartmentId) REFERENCES dbo.Departments(Id),
+        CONSTRAINT FK_PositionRequirementProfiles_JobPositions FOREIGN KEY (PositionId) REFERENCES dbo.JobPositions(Id),
+        CONSTRAINT FK_PositionRequirementProfiles_Users FOREIGN KEY (CreatedByUserId) REFERENCES dbo.Users(Id)
+    );
+END
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.PositionRequirementProfiles') AND name = N'UX_PositionRequirementProfiles_Dept_Position')
+    CREATE UNIQUE INDEX UX_PositionRequirementProfiles_Dept_Position
+        ON dbo.PositionRequirementProfiles(CompanyId, DepartmentId, PositionId);
+GO
+
+IF OBJECT_ID(N'dbo.PositionRequirementItems', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.PositionRequirementItems
+    (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_PositionRequirementItems PRIMARY KEY,
+        ProfileId INT NOT NULL,
+        SortOrder INT NOT NULL CONSTRAINT DF_PositionRequirementItems_SortOrder DEFAULT (1),
+        RequirementTitle NVARCHAR(250) NOT NULL,
+        ExpectedOutcome NVARCHAR(500) NULL,
+        Frequency VARCHAR(20) NOT NULL CONSTRAINT DF_PositionRequirementItems_Frequency DEFAULT ('DAILY'),
+        PriorityLevel VARCHAR(20) NOT NULL CONSTRAINT DF_PositionRequirementItems_PriorityLevel DEFAULT ('CORE'),
+        RequireDeliverableFile BIT NOT NULL CONSTRAINT DF_PositionRequirementItems_RequireDeliverableFile DEFAULT (0),
+        NeedDirectorApproval BIT NOT NULL CONSTRAINT DF_PositionRequirementItems_NeedDirectorApproval DEFAULT (0),
+        DefaultChecklistJson NVARCHAR(MAX) NULL,
+        IsActive BIT NOT NULL CONSTRAINT DF_PositionRequirementItems_IsActive DEFAULT (1),
+        CONSTRAINT FK_PositionRequirementItems_Profiles FOREIGN KEY (ProfileId)
+            REFERENCES dbo.PositionRequirementProfiles(Id) ON DELETE CASCADE
+    );
+END
+GO
+
+IF OBJECT_ID(N'dbo.ProjectDeliverables', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.ProjectDeliverables
+    (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_ProjectDeliverables PRIMARY KEY,
+        ProjectId INT NOT NULL,
+        DepartmentId INT NOT NULL,
+        RequirementItemId INT NULL,
+        Title NVARCHAR(250) NOT NULL,
+        LeadEmployeeId INT NOT NULL,
+        DueDate DATE NOT NULL,
+        RequireEvidence BIT NOT NULL CONSTRAINT DF_ProjectDeliverables_RequireEvidence DEFAULT (1),
+        EvidenceFileUrl NVARCHAR(500) NULL,
+        NeedDirectorApproval BIT NOT NULL CONSTRAINT DF_ProjectDeliverables_NeedDirectorApproval DEFAULT (1),
+        Status VARCHAR(30) NOT NULL CONSTRAINT DF_ProjectDeliverables_Status DEFAULT ('IN_PROGRESS'),
+        ProgressPercent INT NOT NULL CONSTRAINT DF_ProjectDeliverables_Progress DEFAULT (0),
+        ApprovedByUserId INT NULL,
+        ApprovedAt DATETIME2(7) NULL,
+        DirectorNote NVARCHAR(500) NULL,
+        CONSTRAINT FK_ProjectDeliverables_Projects FOREIGN KEY (ProjectId) REFERENCES dbo.Projects(Id) ON DELETE CASCADE,
+        CONSTRAINT FK_ProjectDeliverables_Departments FOREIGN KEY (DepartmentId) REFERENCES dbo.Departments(Id),
+        CONSTRAINT FK_ProjectDeliverables_RequirementItems FOREIGN KEY (RequirementItemId) REFERENCES dbo.PositionRequirementItems(Id),
+        CONSTRAINT FK_ProjectDeliverables_LeadEmployees FOREIGN KEY (LeadEmployeeId) REFERENCES dbo.Employees(Id),
+        CONSTRAINT FK_ProjectDeliverables_ApprovedByUsers FOREIGN KEY (ApprovedByUserId) REFERENCES dbo.Users(Id)
+    );
+END
+GO
+
+IF COL_LENGTH(N'dbo.Projects', N'UseDeliverables') IS NULL
+    ALTER TABLE dbo.Projects ADD UseDeliverables BIT NOT NULL CONSTRAINT DF_Projects_UseDeliverables DEFAULT (0);
+IF COL_LENGTH(N'dbo.Projects', N'FinalDeliverableUrl') IS NULL
+    ALTER TABLE dbo.Projects ADD FinalDeliverableUrl NVARCHAR(500) NULL;
+IF COL_LENGTH(N'dbo.Projects', N'DirectorApprovedAt') IS NULL
+    ALTER TABLE dbo.Projects ADD DirectorApprovedAt DATETIME2(7) NULL;
+GO
+
+IF COL_LENGTH(N'dbo.Tasks', N'DeliverableId') IS NULL
+    ALTER TABLE dbo.Tasks ADD DeliverableId INT NULL;
+IF COL_LENGTH(N'dbo.Tasks', N'RequirementItemId') IS NULL
+    ALTER TABLE dbo.Tasks ADD RequirementItemId INT NULL;
+IF COL_LENGTH(N'dbo.Tasks', N'AttachmentType') IS NULL
+    ALTER TABLE dbo.Tasks ADD AttachmentType VARCHAR(10) NULL;
+IF COL_LENGTH(N'dbo.Tasks', N'AttachmentName') IS NULL
+    ALTER TABLE dbo.Tasks ADD AttachmentName NVARCHAR(255) NULL;
+IF COL_LENGTH(N'dbo.Tasks', N'AttachmentUrl') IS NULL
+    ALTER TABLE dbo.Tasks ADD AttachmentUrl NVARCHAR(1000) NULL;
+IF COL_LENGTH(N'dbo.Tasks', N'AttachmentStoredFileName') IS NULL
+    ALTER TABLE dbo.Tasks ADD AttachmentStoredFileName VARCHAR(100) NULL;
+IF COL_LENGTH(N'dbo.Tasks', N'RequireAttachment') IS NULL
+    ALTER TABLE dbo.Tasks ADD RequireAttachment BIT NOT NULL CONSTRAINT DF_hrm_Tasks_RequireAttachment DEFAULT (0);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_Tasks_ProjectDeliverables_DeliverableId')
+    ALTER TABLE dbo.Tasks ADD CONSTRAINT FK_Tasks_ProjectDeliverables_DeliverableId
+        FOREIGN KEY (DeliverableId) REFERENCES dbo.ProjectDeliverables(Id);
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_Tasks_PositionRequirementItems_RequirementItemId')
+    ALTER TABLE dbo.Tasks ADD CONSTRAINT FK_Tasks_PositionRequirementItems_RequirementItemId
+        FOREIGN KEY (RequirementItemId) REFERENCES dbo.PositionRequirementItems(Id);
+GO
+
+IF OBJECT_ID(N'dbo.Tasks', N'U') IS NOT NULL
+BEGIN
+    UPDATE dbo.Tasks
+    SET Status = 'BACKLOG'
+    WHERE UPPER(LTRIM(RTRIM(Status))) = 'REVIEW';
+END
+GO
+
+IF COL_LENGTH(N'dbo.Candidates', N'PositionId') IS NULL
+    ALTER TABLE dbo.Candidates ADD PositionId INT NULL;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_Candidates_JobPositions_PositionId')
+    ALTER TABLE dbo.Candidates ADD CONSTRAINT FK_Candidates_JobPositions_PositionId
+        FOREIGN KEY (PositionId) REFERENCES dbo.JobPositions(Id);
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.Candidates') AND name = N'IX_Candidates_PositionId')
+    CREATE NONCLUSTERED INDEX IX_Candidates_PositionId ON dbo.Candidates(PositionId);
+GO
+
+IF OBJECT_ID(N'dbo.CandidateInterviewScores', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.CandidateInterviewScores (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_CandidateInterviewScores PRIMARY KEY,
+        InterviewId INT NOT NULL,
+        RequirementItemId INT NULL,
+        CriterionTitle NVARCHAR(250) NOT NULL,
+        Score DECIMAL(4,2) NOT NULL,
+        Feedback NVARCHAR(500) NULL,
+        CONSTRAINT FK_CandidateInterviewScores_Interviews FOREIGN KEY (InterviewId)
+            REFERENCES dbo.CandidateInterviews(Id) ON DELETE CASCADE,
+        CONSTRAINT FK_CandidateInterviewScores_RequirementItems FOREIGN KEY (RequirementItemId)
+            REFERENCES dbo.PositionRequirementItems(Id),
+        CONSTRAINT CK_CandidateInterviewScores_Score CHECK (Score >= 1 AND Score <= 10)
+    );
+END
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.CandidateInterviewScores') AND name = N'IX_CandidateInterviewScores_Interview')
+    CREATE NONCLUSTERED INDEX IX_CandidateInterviewScores_Interview ON dbo.CandidateInterviewScores(InterviewId);
+GO

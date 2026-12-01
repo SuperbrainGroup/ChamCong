@@ -14,6 +14,11 @@ namespace ChamCong.Api.Controllers;
 [Authorize]
 public class EmployeesController : ControllerBase
 {
+    private static readonly HashSet<string> SupportedEmployeeTypes = new(StringComparer.Ordinal)
+    {
+        "STANDARD", "REMOTE", "PARTTIME"
+    };
+
     private readonly AppDbContext _db;
     private readonly AccessService _access;
     private readonly AuditService _audit;
@@ -25,6 +30,18 @@ public class EmployeesController : ControllerBase
         _access = access;
         _audit = audit;
         _passwordService = passwordService;
+    }
+
+    private static bool TryNormalizeEmployeeType(string? value, out string employeeType)
+    {
+        employeeType = string.IsNullOrWhiteSpace(value) ? "STANDARD" : value.Trim().ToUpperInvariant();
+        return SupportedEmployeeTypes.Contains(employeeType);
+    }
+
+    private static string ResolveEmployeeType(EmployeeGroup group, string requestedType)
+    {
+        var groupCode = group.Code.Trim().ToUpperInvariant();
+        return SupportedEmployeeTypes.Contains(groupCode) ? groupCode : requestedType;
     }
 
     public record EmployeeDto(
@@ -44,7 +61,14 @@ public class EmployeesController : ControllerBase
         int SortOrder,
         DateTime CreatedAt,
         bool HasAccount,
-        string? Username);
+        string? Username,
+        string? PositionTitle = null,
+        int? ManagerId = null,
+        string? ManagerName = null,
+        int? BackupEmployeeId = null,
+        string? BackupEmployeeName = null,
+        string EmploymentStatus = "PROBATION",
+        int? PositionId = null);
 
     public class SaveEmployeeDto
     {
@@ -61,19 +85,34 @@ public class EmployeesController : ControllerBase
         public bool CreateUserAccount { get; set; } = true;
         public string? Username { get; set; }
         public string? Password { get; set; }
+        public int? PositionId { get; set; }
+        public string? PositionTitle { get; set; }
+        public int? ManagerId { get; set; }
+        public int? BackupEmployeeId { get; set; }
+        public string? EmploymentStatus { get; set; }
     }
 
     public record CreateAccountDto(string? Username, string? Password);
 
     [HttpGet]
-    public async Task<IActionResult> GetAll(int companyId, [FromQuery] string? keyword, CancellationToken ct)
+    [HttpGet("/api/employees")]
+    [HttpGet("/api/v1/employees")]
+    public async Task<IActionResult> GetAll([FromRoute] int? companyId, [FromQuery(Name = "companyId")] int? queryCompanyId, [FromQuery] string? keyword, CancellationToken ct)
     {
         _access.EnsureStaffOrAbove();
-        await _access.EnsureCompanyAsync(companyId, ct);
+        var compId = companyId ?? queryCompanyId;
+        var allowedCompanies = await _access.AllowedCompanyIdsAsync(ct);
 
-        var q = _db.Employees
-            .AsNoTracking()
-            .Where(e => e.CompanyId == companyId);
+        var q = _db.Employees.AsNoTracking();
+        if (compId.HasValue && compId.Value > 0)
+        {
+            await _access.EnsureCompanyAsync(compId.Value, ct);
+            q = q.Where(e => e.CompanyId == compId.Value);
+        }
+        else if (allowedCompanies != null)
+        {
+            q = q.Where(e => allowedCompanies.Contains(e.CompanyId));
+        }
 
         if (!string.IsNullOrWhiteSpace(keyword))
         {
@@ -82,16 +121,20 @@ public class EmployeesController : ControllerBase
         }
 
         var emps = await q.OrderBy(e => e.SortOrder).ThenBy(e => e.EmployeeCode).ToListAsync(ct);
-        var depts = await _db.Departments.AsNoTracking().Where(d => d.CompanyId == companyId).ToDictionaryAsync(d => d.Id, d => d.Name, ct);
-        var grps = await _db.EmployeeGroups.AsNoTracking().Where(g => g.CompanyId == companyId).ToDictionaryAsync(g => g.Id, g => g.Name, ct);
+        var empCompanyIds = emps.Select(e => e.CompanyId).Distinct().ToList();
+
+        var depts = await _db.Departments.AsNoTracking().Where(d => empCompanyIds.Contains(d.CompanyId)).ToDictionaryAsync(d => d.Id, d => d.Name, ct);
+        var grps = await _db.EmployeeGroups.AsNoTracking().Where(g => empCompanyIds.Contains(g.CompanyId)).ToDictionaryAsync(g => g.Id, g => g.Name, ct);
 
         var codes = emps.Select(e => e.EmployeeCode).ToList();
         var userList = await _db.Users.AsNoTracking()
-            .Where(u => u.EmployeeCode != null && codes.Contains(u.EmployeeCode) && u.Companies.Any(c => c.CompanyId == companyId))
+            .Where(u => u.EmployeeCode != null && codes.Contains(u.EmployeeCode) && u.Companies.Any(c => empCompanyIds.Contains(c.CompanyId)))
             .ToListAsync(ct);
         var userMap = userList
             .GroupBy(u => u.EmployeeCode!, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.First().Username, StringComparer.OrdinalIgnoreCase);
+
+        var empNameMap = emps.ToDictionary(e => e.Id, e => e.FullName);
 
         var list = emps.Select(e => new EmployeeDto(
             e.Id,
@@ -105,12 +148,19 @@ public class EmployeesController : ControllerBase
             e.StartDate,
             e.EndDate,
             e.ExemptPunch,
-            e.EmployeeType ?? "STANDARD",
+            e.EmployeeType,
             e.DefaultNote,
             e.SortOrder,
             e.CreatedAt,
             userMap.ContainsKey(e.EmployeeCode),
-            userMap.GetValueOrDefault(e.EmployeeCode)
+            userMap.TryGetValue(e.EmployeeCode, out var un) ? un : null,
+            e.PositionTitle,
+            e.ManagerId,
+            e.ManagerId.HasValue && empNameMap.TryGetValue(e.ManagerId.Value, out var mn) ? mn : null,
+            e.BackupEmployeeId,
+            e.BackupEmployeeId.HasValue && empNameMap.TryGetValue(e.BackupEmployeeId.Value, out var bn) ? bn : null,
+            e.EmploymentStatus,
+            e.PositionId
         )).ToList();
 
         return Ok(list);
@@ -129,6 +179,13 @@ public class EmployeesController : ControllerBase
 
         var u = await _db.Users.AsNoTracking().FirstOrDefaultAsync(x => x.EmployeeCode == e.EmployeeCode && x.Companies.Any(c => c.CompanyId == companyId), ct);
 
+        var manager = e.ManagerId.HasValue
+            ? await _db.Employees.AsNoTracking().FirstOrDefaultAsync(m => m.Id == e.ManagerId.Value, ct)
+            : null;
+        var backup = e.BackupEmployeeId.HasValue
+            ? await _db.Employees.AsNoTracking().FirstOrDefaultAsync(b => b.Id == e.BackupEmployeeId.Value, ct)
+            : null;
+
         return Ok(new EmployeeDto(
             e.Id, e.CompanyId, e.EmployeeCode, e.FullName,
             e.DepartmentId, e.DepartmentId.HasValue && depts.TryGetValue(e.DepartmentId.Value, out var dn) ? dn : null,
@@ -137,7 +194,14 @@ public class EmployeesController : ControllerBase
             e.EmployeeType ?? "STANDARD",
             e.DefaultNote, e.SortOrder, e.CreatedAt,
             u != null,
-            u?.Username
+            u?.Username,
+            e.PositionTitle,
+            e.ManagerId,
+            manager?.FullName,
+            e.BackupEmployeeId,
+            backup?.FullName,
+            e.EmploymentStatus ?? "PROBATION",
+            e.PositionId
         ));
     }
 
@@ -154,20 +218,55 @@ public class EmployeesController : ControllerBase
             return BadRequest(new { message = $"Mã nhân viên '{code}' đã tồn tại trong hội sở." });
         }
 
+        var group = await _db.EmployeeGroups.AsNoTracking()
+            .FirstOrDefaultAsync(g => g.Id == dto.GroupId && g.CompanyId == companyId, ct);
+        if (group == null)
+        {
+            return BadRequest(new { message = "Khối nhân viên không hợp lệ trong hội sở đã chọn." });
+        }
+
+        if (!TryNormalizeEmployeeType(dto.EmployeeType, out var requestedEmployeeType))
+        {
+            return BadRequest(new { message = "Hình thức nhân sự chỉ chấp nhận STANDARD, REMOTE hoặc PARTTIME." });
+        }
+
+        if (!dto.DepartmentId.HasValue ||
+            !await _db.Departments.AsNoTracking().AnyAsync(d => d.Id == dto.DepartmentId.Value && d.CompanyId == companyId, ct))
+        {
+            return BadRequest(new { message = "Vui lòng chọn bộ phận hợp lệ." });
+        }
+
+        var position = dto.PositionId.HasValue
+            ? await _db.JobPositions.AsNoTracking().FirstOrDefaultAsync(p =>
+                p.Id == dto.PositionId.Value &&
+                p.CompanyId == companyId &&
+                p.DepartmentId == dto.DepartmentId.Value &&
+                p.IsActive, ct)
+            : null;
+        if (position == null)
+        {
+            return BadRequest(new { message = "Vui lòng chọn vị trí đang hoạt động thuộc bộ phận đã chọn." });
+        }
+
         var emp = new Employee
         {
             CompanyId = companyId,
             EmployeeCode = code,
             FullName = name,
-            DepartmentId = dto.DepartmentId,
+            DepartmentId = position.DepartmentId,
+            PositionId = position.Id,
             GroupId = dto.GroupId,
             StartDate = dto.StartDate,
             EndDate = dto.EndDate,
             ExemptPunch = dto.ExemptPunch,
-            EmployeeType = string.IsNullOrWhiteSpace(dto.EmployeeType) ? "STANDARD" : dto.EmployeeType.Trim().ToUpperInvariant(),
+            EmployeeType = ResolveEmployeeType(group, requestedEmployeeType),
             DefaultNote = Text.Clean(dto.DefaultNote, 500),
             SortOrder = dto.SortOrder,
             AttendanceSource = "APP",
+            PositionTitle = position.Title,
+            ManagerId = dto.ManagerId,
+            BackupEmployeeId = dto.BackupEmployeeId,
+            EmploymentStatus = string.IsNullOrWhiteSpace(dto.EmploymentStatus) ? "PROBATION" : dto.EmploymentStatus.Trim().ToUpperInvariant(),
             CreatedAt = DateTime.Now
         };
 
@@ -324,6 +423,26 @@ public class EmployeesController : ControllerBase
         var emp = await _db.Employees.FirstOrDefaultAsync(e => e.Id == id && e.CompanyId == companyId, ct);
         if (emp == null) return NotFound();
 
+        var resignationStatus = dto.EmploymentStatus?.Trim().ToUpperInvariant();
+        var leavingCutoff = DateTime.Today.AddDays(30);
+        var isLeavingTransition =
+            (resignationStatus == "RESIGNED" && emp.EmploymentStatus != "RESIGNED") ||
+            (dto.EndDate.HasValue && dto.EndDate.Value.Date <= leavingCutoff &&
+             (!emp.EndDate.HasValue || emp.EndDate.Value.Date > leavingCutoff));
+        if (isLeavingTransition)
+        {
+            var outstandingAssets = await _db.Assets.AsNoTracking()
+                .Where(asset => asset.CurrentEmployeeId == emp.Id && asset.Status == "ASSIGNED")
+                .Select(asset => new { asset.AssetCode, asset.AssetName, asset.Category })
+                .ToListAsync(ct);
+            if (outstandingAssets.Count > 0)
+                return Conflict(new
+                {
+                    message = $"Chưa thể cập nhật nghỉ việc vì nhân viên vẫn đang giữ {outstandingAssets.Count} tài sản. Vui lòng thu hồi trước.",
+                    assets = outstandingAssets
+                });
+        }
+
         var code = Text.Required(dto.EmployeeCode, "Mã nhân viên", 30).Trim();
         var name = Text.Required(dto.FullName, "Họ và tên", 150);
 
@@ -332,18 +451,52 @@ public class EmployeesController : ControllerBase
             return BadRequest(new { message = $"Mã nhân viên '{code}' đã tồn tại trong hội sở." });
         }
 
+        var group = await _db.EmployeeGroups.AsNoTracking()
+            .FirstOrDefaultAsync(g => g.Id == dto.GroupId && g.CompanyId == companyId, ct);
+        if (group == null)
+        {
+            return BadRequest(new { message = "Khối nhân viên không hợp lệ trong hội sở đã chọn." });
+        }
+
+        if (!TryNormalizeEmployeeType(dto.EmployeeType, out var requestedEmployeeType))
+        {
+            return BadRequest(new { message = "Hình thức nhân sự chỉ chấp nhận STANDARD, REMOTE hoặc PARTTIME." });
+        }
+
+        if (!dto.DepartmentId.HasValue ||
+            !await _db.Departments.AsNoTracking().AnyAsync(d => d.Id == dto.DepartmentId.Value && d.CompanyId == companyId, ct))
+        {
+            return BadRequest(new { message = "Vui lòng chọn bộ phận hợp lệ." });
+        }
+
+        var position = dto.PositionId.HasValue
+            ? await _db.JobPositions.AsNoTracking().FirstOrDefaultAsync(p =>
+                p.Id == dto.PositionId.Value &&
+                p.CompanyId == companyId &&
+                p.DepartmentId == dto.DepartmentId.Value, ct)
+            : null;
+        if (position == null || (!position.IsActive && emp.PositionId != position.Id))
+        {
+            return BadRequest(new { message = "Vui lòng chọn vị trí đang hoạt động thuộc bộ phận đã chọn." });
+        }
+
         emp.EmployeeCode = code;
         emp.FullName = name;
-        emp.DepartmentId = dto.DepartmentId;
+        emp.DepartmentId = position.DepartmentId;
+        emp.PositionId = position.Id;
+        emp.PositionTitle = position.Title;
         emp.GroupId = dto.GroupId;
         emp.StartDate = dto.StartDate;
         emp.EndDate = dto.EndDate;
         emp.ExemptPunch = dto.ExemptPunch;
-        if (!string.IsNullOrWhiteSpace(dto.EmployeeType)) emp.EmployeeType = dto.EmployeeType.Trim().ToUpperInvariant();
+        emp.EmployeeType = ResolveEmployeeType(group, requestedEmployeeType);
         emp.DefaultNote = Text.Clean(dto.DefaultNote, 500);
         emp.SortOrder = dto.SortOrder;
+        emp.ManagerId = dto.ManagerId;
+        emp.BackupEmployeeId = dto.BackupEmployeeId;
+        if (!string.IsNullOrWhiteSpace(dto.EmploymentStatus)) emp.EmploymentStatus = dto.EmploymentStatus.Trim().ToUpperInvariant();
 
-        _audit.Log("Employee", emp.Id, "Update", new { code, name, emp.EmployeeType }, companyId: companyId);
+        _audit.Log("Employee", emp.Id, "Update", new { code, name, emp.EmployeeType, emp.EmploymentStatus }, companyId: companyId);
         await _db.SaveChangesAsync(ct);
 
         return Ok(new { message = "Cập nhật nhân viên thành công." });
@@ -638,7 +791,7 @@ public class EmployeesController : ControllerBase
             }
 
             // Xử lý khối nhân viên (Group)
-            int targetGroupId = defaultGroup.Id;
+            var targetGroup = defaultGroup;
             if (!string.IsNullOrEmpty(groupCodeOrName))
             {
                 var matched = groups.FirstOrDefault(g =>
@@ -649,9 +802,12 @@ public class EmployeesController : ControllerBase
                 );
                 if (matched != null)
                 {
-                    targetGroupId = matched.Id;
+                    targetGroup = matched;
                 }
             }
+            var groupEmployeeType = SupportedEmployeeTypes.Contains(targetGroup.Code.Trim().ToUpperInvariant())
+                ? targetGroup.Code.Trim().ToUpperInvariant()
+                : "STANDARD";
 
             // Xử lý ngày vào làm (hỗ trợ định dạng Excel dd/MM/yyyy, d/M/yyyy, yyyy-MM-dd)
             DateTime startDate = DateTime.Now.Date;
@@ -682,9 +838,10 @@ public class EmployeesController : ControllerBase
                 EmployeeCode = empCode,
                 FullName = fullName,
                 DepartmentId = deptId,
-                GroupId = targetGroupId,
+                GroupId = targetGroup.Id,
                 StartDate = startDate,
                 ExemptPunch = exempt,
+                EmployeeType = groupEmployeeType,
                 DefaultNote = string.IsNullOrEmpty(note) ? null : note,
                 SortOrder = importedCount + 1,
                 CreatedAt = DateTime.Now

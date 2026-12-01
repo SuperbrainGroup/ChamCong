@@ -1,12 +1,15 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { Employee, Department, EmployeeGroup, LeaveFund, LeaveLedgerItem, LeaveRequest } from '../../types';
+import { Employee, Department, EmployeeGroup, JobPosition, LeaveFund, LeaveLedgerItem, LeaveRequest } from '../../types';
 import { api, requestsApi } from '../../api/client';
 import { DateInput } from '../../components/DateInput';
 import { PageHeader } from '../../components/PageHeader';
+import { EmployeeProfile360Modal } from './EmployeeProfile360Modal';
+import { JobPositionsManager } from './JobPositionsManager';
 import {
   UserCheck,
+  Briefcase,
   Plus,
   Edit2,
   Trash2,
@@ -30,23 +33,67 @@ import {
   RefreshCw
 } from 'lucide-react';
 
+type EmployeeType = 'STANDARD' | 'REMOTE' | 'PARTTIME';
+type EmployeeManagerTab = 'employees' | 'positions' | 'departments' | 'groups';
+
+const getApiErrorMessage = (error: any, fallback: string) => {
+  const data = error.response?.data;
+  const message = data?.message || fallback;
+  const assets = Array.isArray(data?.assets)
+    ? data.assets.map((asset: { assetCode?: string; assetName?: string }) => `- ${asset.assetCode || ''} ${asset.assetName || ''}`.trim())
+    : [];
+  return assets.length ? `${message}\n${assets.join('\n')}` : message;
+};
+
+const employeeTypeFromGroupCode = (code: string): EmployeeType | undefined => {
+  switch (code.trim().toUpperCase()) {
+    case 'STANDARD':
+      return 'STANDARD';
+    case 'REMOTE':
+      return 'REMOTE';
+    case 'PARTTIME':
+      return 'PARTTIME';
+    default:
+      return undefined;
+  }
+};
+
+const normalizeEmployeeType = (value?: string): EmployeeType => {
+  switch (value?.trim().toUpperCase()) {
+    case 'REMOTE':
+      return 'REMOTE';
+    case 'PARTTIME':
+      return 'PARTTIME';
+    default:
+      return 'STANDARD';
+  }
+};
+
 interface EmployeesManagerProps {
   onBack?: () => void;
+  initialTab?: EmployeeManagerTab;
 }
 
-export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) => {
+export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, initialTab = 'employees' }) => {
   const { selectedCompany, user } = useAuth();
   const isAdmin = user?.role === 'Admin';
   const toast = useToast();
   const currentYear = new Date().getFullYear();
-  const [activeTab, setActiveTab] = useState<'employees' | 'departments' | 'groups'>('employees');
+  const [activeTab, setActiveTab] = useState<EmployeeManagerTab>(initialTab);
 
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
+  const [jobPositions, setJobPositions] = useState<JobPosition[]>([]);
   const [groups, setGroups] = useState<EmployeeGroup[]>([]);
   const [funds, setFunds] = useState<Record<number, LeaveFund>>({});
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [profile360EmpId, setProfile360EmpId] = useState<number | null>(null);
+
+  const getEmployeeTypeForEmployee = (employee: Employee): EmployeeType => {
+    const group = groups.find(item => item.id === employee.groupId);
+    return employeeTypeFromGroupCode(group?.code ?? '') ?? normalizeEmployeeType(employee.employeeType);
+  };
 
   // Modal Employee
   const [showEmpModal, setShowEmpModal] = useState(false);
@@ -54,12 +101,13 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
   const [empCode, setEmpCode] = useState('');
   const [fullName, setFullName] = useState('');
   const [deptId, setDeptId] = useState<number | undefined>(undefined);
+  const [positionId, setPositionId] = useState<number | undefined>(undefined);
   const [groupId, setGroupId] = useState<number>(0);
   const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
   const [endDate, setEndDate] = useState('');
   const [exemptPunch, setExemptPunch] = useState(false);
   const [defaultNote, setDefaultNote] = useState('');
-  const [employeeType, setEmployeeType] = useState<'STANDARD' | 'REMOTE' | 'PARTTIME'>('STANDARD');
+  const [employeeType, setEmployeeType] = useState<EmployeeType>('STANDARD');
   const [filterType, setFilterType] = useState<string>('ALL');
   const [sortOrder, setSortOrder] = useState(0);
   const [createUserAccount, setCreateUserAccount] = useState(true);
@@ -148,14 +196,16 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
     if (!selectedCompany) return;
     setLoading(true);
     try {
-      const [eRes, dRes, gRes, fRes] = await Promise.all([
+      const [eRes, dRes, pRes, gRes, fRes] = await Promise.all([
         api.get<Employee[]>(`/companies/${selectedCompany.id}/employees`),
         api.get<Department[]>(`/companies/${selectedCompany.id}/departments`),
+        api.get<JobPosition[]>(`/job-positions?companyId=${selectedCompany.id}`),
         api.get<EmployeeGroup[]>(`/companies/${selectedCompany.id}/groups`),
         api.get<LeaveFund[]>(`/companies/${selectedCompany.id}/leave/funds?year=${currentYear}`).catch(() => ({ data: [] as LeaveFund[] }))
       ]);
       setEmployees(eRes.data);
       setDepartments(dRes.data);
+      setJobPositions(pRes.data);
       setGroups(gRes.data);
 
       const fMap: Record<number, LeaveFund> = {};
@@ -184,12 +234,18 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
     setEditingEmpId(null);
     setEmpCode('');
     setFullName('');
-    setDeptId(departments.length > 0 ? departments[0].id : undefined);
-    setGroupId(groups.length > 0 ? groups[0].id : 0);
+    const defaultDepartment = departments[0];
+    const defaultPosition = jobPositions.find(position => position.departmentId === defaultDepartment?.id && position.isActive);
+    setDeptId(defaultDepartment?.id);
+    setPositionId(defaultPosition?.id);
+    const defaultGroup = groups.find(group => group.code.trim().toUpperCase() === 'STANDARD')
+      || groups.find(group => group.isDefault)
+      || groups[0];
+    setGroupId(defaultGroup?.id ?? 0);
     setStartDate(new Date().toISOString().split('T')[0]);
     setEndDate('');
     setExemptPunch(false);
-    setEmployeeType('STANDARD');
+    setEmployeeType(employeeTypeFromGroupCode(defaultGroup?.code ?? '') ?? 'STANDARD');
     setDefaultNote('');
     setSortOrder(employees.length + 1);
     setEmpError(null);
@@ -201,15 +257,35 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
     setEmpCode(e.employeeCode);
     setFullName(e.fullName);
     setDeptId(e.departmentId);
+    setPositionId(e.positionId);
     setGroupId(e.groupId);
     setStartDate(e.startDate ? e.startDate.split('T')[0] : '');
     setEndDate(e.endDate ? e.endDate.split('T')[0] : '');
     setExemptPunch(e.exemptPunch);
-    setEmployeeType((e.employeeType as any) || 'STANDARD');
+    setEmployeeType(getEmployeeTypeForEmployee(e));
     setDefaultNote(e.defaultNote || '');
     setSortOrder(e.sortOrder);
     setEmpError(null);
     setShowEmpModal(true);
+  };
+
+  const handleEmployeeTypeChange = (value: string) => {
+    if (value !== 'STANDARD' && value !== 'REMOTE' && value !== 'PARTTIME') return;
+
+    setEmployeeType(value);
+    const matchingGroup = groups.find(group => employeeTypeFromGroupCode(group.code) === value);
+    if (matchingGroup) setGroupId(matchingGroup.id);
+  };
+
+  const handleEmployeeDepartmentChange = (value: string) => {
+    const nextDepartmentId = value ? parseInt(value, 10) : undefined;
+    setDeptId(nextDepartmentId);
+    const firstActivePosition = jobPositions.find(position => position.departmentId === nextDepartmentId && position.isActive);
+    setPositionId(firstActivePosition?.id);
+  };
+
+  const handleEmployeePositionChange = (value: string) => {
+    setPositionId(value ? parseInt(value, 10) : undefined);
   };
 
   const handleSaveEmp = async (e: React.FormEvent) => {
@@ -225,6 +301,7 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
     const payload = {
       employeeCode: empCode.trim(),
       fullName: fullName.trim(),
+      positionId,
       departmentId: deptId,
       groupId: groupId,
       startDate: startDate,
@@ -248,7 +325,7 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
       fetchData();
       toast.success(editingEmpId ? 'Đã cập nhật thông tin nhân viên.' : 'Đã thêm nhân viên và cấp tài khoản thành công!');
     } catch (err: any) {
-      setEmpError(err.response?.data?.message || 'Có lỗi xảy ra khi lưu nhân viên');
+      setEmpError(getApiErrorMessage(err, 'Có lỗi xảy ra khi lưu nhân viên'));
     } finally {
       setSavingEmp(false);
     }
@@ -349,7 +426,7 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
       setShowTerminateModal(false);
       fetchData();
     } catch (err: any) {
-      toast.error(err.response?.data?.message || 'Lỗi khi thiết lập ngày nghỉ việc.');
+      toast.error(getApiErrorMessage(err, 'Lỗi khi thiết lập ngày nghỉ việc.'));
     } finally {
       setSavingTerminate(false);
     }
@@ -497,16 +574,21 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
   };
 
   const today = new Date().toISOString().split('T')[0];
+  const searchTerm = search.trim().toLocaleLowerCase();
   const filteredEmployees = employees.filter((e) => {
     const isTerminated = e.endDate && e.endDate.split('T')[0] <= today;
     if (!showTerminated && isTerminated) return false;
-    if (filterType !== 'ALL' && (e.employeeType || 'STANDARD') !== filterType) return false;
+    if (filterType !== 'ALL' && getEmployeeTypeForEmployee(e) !== filterType) return false;
     return (
-      e.employeeCode.toLowerCase().includes(search.toLowerCase()) ||
-      e.fullName.toLowerCase().includes(search.toLowerCase()) ||
-      (e.departmentName && e.departmentName.toLowerCase().includes(search.toLowerCase()))
+      e.fullName.toLocaleLowerCase().includes(searchTerm) ||
+      (e.positionTitle && e.positionTitle.toLocaleLowerCase().includes(searchTerm)) ||
+      (e.departmentName && e.departmentName.toLocaleLowerCase().includes(searchTerm))
     );
   });
+  const selectedGroup = groups.find(group => group.id === groupId);
+  const hasMappedSelectedGroup = Boolean(
+    selectedGroup && employeeTypeFromGroupCode(selectedGroup.code)
+  );
   const terminatedCount = employees.filter(e => e.endDate && e.endDate.split('T')[0] <= today).length;
 
   if (!selectedCompany) {
@@ -518,13 +600,14 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+    <div className="admin-page-shell" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
       {/* Top Header */}
       <PageHeader
+        className="admin-page-header"
         icon={UserCheck}
         title="Danh Mục Nhân Sự"
-        subtitle="Hồ sơ nhân viên, ngày nghỉ phép, sơ đồ bộ phận và khối nhân viên"
-        actions={
+        subtitle="Hồ sơ nhân viên, chức danh, sơ đồ bộ phận và khối nhân viên"
+        actions={activeTab === 'employees' ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <button
               className="btn btn-secondary btn-sm"
@@ -554,7 +637,7 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
               <span>Thêm nhân viên</span>
             </button>
           </div>
-        }
+        ) : undefined}
       />
 
       {/* Tabs Switcher */}
@@ -566,6 +649,14 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
         >
           <UserCheck size={15} />
           <span>Danh sách Nhân viên ({employees.length})</span>
+        </button>
+        <button
+          className={`btn btn-sm ${activeTab === 'positions' ? 'btn-primary' : 'btn-secondary'}`}
+          onClick={() => setActiveTab('positions')}
+          style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+        >
+          <Briefcase size={15} />
+          <span>Chức danh ({jobPositions.length})</span>
         </button>
         <button
           className={`btn btn-sm ${activeTab === 'departments' ? 'btn-primary' : 'btn-secondary'}`}
@@ -595,7 +686,7 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
                 type="text"
                 className="form-control form-control-sm"
                 style={{ paddingLeft: '32px', paddingRight: '12px' }}
-                placeholder="Tìm mã NV, họ tên, bộ phận..."
+                placeholder="Tìm họ tên, chức danh, bộ phận..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
@@ -637,43 +728,58 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
                 <table className="table">
                   <thead>
                     <tr>
-                      <th style={{ width: '50px', textAlign: 'center' }}>STT</th>
-                      <th style={{ width: '100px' }}>Mã NV</th>
                       <th>Họ và tên</th>
+                      <th>Vị trí</th>
+                      <th>Trạng thái</th>
                       <th>Bộ phận</th>
-                      <th>Khối nhân viên</th>
-                      <th style={{ textAlign: 'center', width: '130px' }}>Phép năm còn</th>
-                      <th style={{ textAlign: 'center', width: '150px' }}>Tài khoản ESS</th>
-                      <th style={{ textAlign: 'center' }}>Ngày bắt đầu</th>
-                      <th style={{ textAlign: 'center' }}>Nghỉ việc</th>
-                      <th style={{ textAlign: 'center' }}>Miễn quẹt</th>
-                      <th style={{ textAlign: 'center', width: '110px' }}>Thao tác</th>
+                      <th>Dự phòng</th>
+                      <th style={{ textAlign: 'center', width: '110px' }}>Phép còn</th>
+                      <th style={{ textAlign: 'center', width: '130px' }}>Tài khoản ESS</th>
+                      <th style={{ textAlign: 'center', width: '140px' }}>Thao tác</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredEmployees.map((e, idx) => {
+                    {filteredEmployees.map((e) => {
                       const fund = funds[e.id];
                       const remaining = fund ? (fund.availableBalance ?? fund.totalRemaining ?? 0) : 0;
+                      const employeeTypeForRow = getEmployeeTypeForEmployee(e);
                       return (
                         <tr key={e.id}>
-                          <td style={{ textAlign: 'center' }}>{e.sortOrder || idx + 1}</td>
-                          <td style={{ fontWeight: 800, color: '#0056B3', fontFamily: 'monospace' }}>{e.employeeCode}</td>
                           <td style={{ fontWeight: 600 }}>
-                            {e.fullName}
-                            {e.employeeType === 'REMOTE' && (
+                            <button
+                              type="button"
+                              onClick={() => setProfile360EmpId(e.id)}
+                              className="text-left font-semibold text-gray-900 hover:text-red-600 transition"
+                              title="Xem Hồ sơ 360°"
+                            >
+                              {e.fullName}
+                            </button>
+                            {employeeTypeForRow === 'REMOTE' && (
                               <span className="badge" style={{ backgroundColor: '#e0f2fe', color: '#0369a1', fontSize: '10px', marginLeft: '6px' }}>
                                 Remote
                               </span>
                             )}
-                            {e.employeeType === 'PARTTIME' && (
+                            {employeeTypeForRow === 'PARTTIME' && (
                               <span className="badge" style={{ backgroundColor: '#fef3c7', color: '#92400e', fontSize: '10px', marginLeft: '6px' }}>
                                 Part-time
                               </span>
                             )}
                           </td>
-                          <td>{e.departmentName || '-'}</td>
+                          <td style={{ fontSize: '12px', fontWeight: 600, color: '#374151' }}>
+                            {e.positionTitle || '-'}
+                          </td>
                           <td>
-                            <span className="badge badge-neutral" style={{ fontSize: '11px' }}>{e.groupName}</span>
+                            <span className={`badge ${
+                              e.employmentStatus === 'OFFICIAL' ? 'badge-success' :
+                              e.employmentStatus === 'PROBATION' ? 'badge-warning' :
+                              e.employmentStatus === 'RESIGNED' ? 'badge-danger' : 'badge-neutral'
+                            }`} style={{ fontSize: '10px', fontWeight: 700 }}>
+                              {e.employmentStatus || 'PROBATION'}
+                            </span>
+                          </td>
+                          <td>{e.departmentName || '-'}</td>
+                          <td style={{ fontSize: '11px', color: '#6b7280' }}>
+                            {e.backupEmployeeName || '-'}
                           </td>
                           <td style={{ textAlign: 'center' }}>
                             <button
@@ -731,21 +837,16 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
                               </button>
                             )}
                           </td>
-                          <td style={{ textAlign: 'center', fontSize: '12px' }}>
-                            {new Date(e.startDate).toLocaleDateString('vi-VN')}
-                          </td>
-                          <td style={{ textAlign: 'center' }}>
-                            {e.endDate ? (
-                              <span className="badge badge-danger">{new Date(e.endDate).toLocaleDateString('vi-VN')}</span>
-                            ) : (
-                              <span style={{ color: 'var(--neutral-400)' }}>-</span>
-                            )}
-                          </td>
-                          <td style={{ textAlign: 'center' }}>
-                            {e.exemptPunch && <span className="badge badge-primary">Miễn quẹt</span>}
-                          </td>
                           <td style={{ textAlign: 'center' }}>
                             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
+                              <button
+                                className="btn btn-secondary btn-sm"
+                                style={{ padding: '4px 6px', color: '#dc2626' }}
+                                title="Xem Hồ sơ Nhân sự Toàn diện 360°"
+                                onClick={() => setProfile360EmpId(e.id)}
+                              >
+                                <UserCheck size={13} />
+                              </button>
                               <button
                                 className="btn btn-secondary btn-sm"
                                 style={{ padding: '4px 6px', color: '#ea580c' }}
@@ -790,6 +891,8 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
           </div>
         </div>
       )}
+
+      {activeTab === 'positions' && <JobPositionsManager onPositionsChanged={setJobPositions} />}
 
       {/* Tab 2: Departments */}
       {activeTab === 'departments' && (
@@ -886,7 +989,7 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
             <form onSubmit={handleSaveEmp}>
               <div className="modal-body">
                 {empError && (
-                  <div style={{ padding: '10px 14px', backgroundColor: 'var(--danger-light)', color: 'var(--danger-text)', borderRadius: 'var(--radius)', fontSize: '13px', marginBottom: '16px' }}>
+                  <div style={{ padding: '10px 14px', backgroundColor: 'var(--danger-light)', color: 'var(--danger-text)', borderRadius: 'var(--radius)', fontSize: '13px', marginBottom: '16px', whiteSpace: 'pre-line' }}>
                     {empError}
                   </div>
                 )}
@@ -916,13 +1019,14 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
                   </div>
 
                   <div className="form-group">
-                    <label className="form-label">Bộ phận / Vị trí</label>
+                    <label className="form-label" style={{ fontWeight: 600 }}>Phòng ban (*)</label>
                     <select
                       className="form-control"
                       value={deptId || ''}
-                      onChange={(e) => setDeptId(e.target.value ? parseInt(e.target.value) : undefined)}
+                      onChange={(e) => handleEmployeeDepartmentChange(e.target.value)}
+                      required
                     >
-                      <option value="">(Không chọn)</option>
+                      <option value="">(Chọn bộ phận)</option>
                       {departments.map((d) => (
                         <option key={d.id} value={d.id}>{d.name}</option>
                       ))}
@@ -930,17 +1034,28 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
                   </div>
 
                   <div className="form-group">
-                    <label className="form-label" style={{ fontWeight: 600 }}>Khối nhân viên (*)</label>
+                    <label className="form-label" style={{ fontWeight: 600 }}>Vị trí / Chức danh (*)</label>
                     <select
                       className="form-control"
-                      value={groupId}
-                      onChange={(e) => setGroupId(parseInt(e.target.value))}
+                      value={positionId || ''}
+                      onChange={(e) => handleEmployeePositionChange(e.target.value)}
                       required
+                      disabled={!deptId}
                     >
-                      {groups.map((g) => (
-                        <option key={g.id} value={g.id}>{g.name}</option>
-                      ))}
+                      <option value="">(Chọn vị trí)</option>
+                      {jobPositions
+                        .filter(position => position.departmentId === deptId && (position.isActive || position.id === positionId))
+                        .map(position => (
+                          <option key={position.id} value={position.id}>
+                            {position.title}{position.isActive ? '' : ' (Ngừng hoạt động)'}
+                          </option>
+                        ))}
                     </select>
+                    {deptId && !jobPositions.some(position => position.departmentId === deptId && position.isActive) && (
+                      <small style={{ display: 'block', marginTop: '6px', color: '#b45309' }}>
+                        Bộ phận chưa có vị trí đang hoạt động. Hãy tạo vị trí trong mục “Danh Mục Vị Trí”.
+                      </small>
+                    )}
                   </div>
 
                   <div className="form-group">
@@ -948,11 +1063,27 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
                     <select
                       className="form-control"
                       value={employeeType}
-                      onChange={(e) => setEmployeeType(e.target.value as any)}
+                      onChange={(e) => handleEmployeeTypeChange(e.target.value)}
+                      required
                     >
-                      <option value="STANDARD">Nhân sự Chuẩn (Toàn thời gian tại cơ sở)</option>
-                      <option value="REMOTE">Nhân sự Remote (Từ xa / Tại nhà)</option>
-                      <option value="PARTTIME">Nhân sự Part-time (Bán thời gian)</option>
+                      <option
+                        value="STANDARD"
+                        disabled={hasMappedSelectedGroup && !groups.some(group => employeeTypeFromGroupCode(group.code) === 'STANDARD')}
+                      >
+                        Nhân sự Chuẩn (Toàn thời gian tại cơ sở)
+                      </option>
+                      <option
+                        value="REMOTE"
+                        disabled={hasMappedSelectedGroup && !groups.some(group => employeeTypeFromGroupCode(group.code) === 'REMOTE')}
+                      >
+                        Nhân sự Remote (Từ xa / Tại nhà)
+                      </option>
+                      <option
+                        value="PARTTIME"
+                        disabled={hasMappedSelectedGroup && !groups.some(group => employeeTypeFromGroupCode(group.code) === 'PARTTIME')}
+                      >
+                        Nhân sự Part-time (Bán thời gian)
+                      </option>
                     </select>
                     <small style={{ fontSize: '11px', color: '#64748b', display: 'block', marginTop: '4px' }}>
                       {employeeType === 'REMOTE' && 'Check-in tại nhà, tính đủ công tháng (ví dụ 25/25 ngày). Đăng ký lịch làm việc trước.'}
@@ -1715,6 +1846,15 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack }) =>
             </div>
           </div>
         </div>
+      )}
+      {/* MODAL HỒ SƠ NHÂN SỰ TOÀN DIỆN 360° */}
+      {profile360EmpId && (
+        <EmployeeProfile360Modal
+          employeeId={profile360EmpId}
+          isOpen={true}
+          onClose={() => setProfile360EmpId(null)}
+          onProfileUpdated={fetchData}
+        />
       )}
     </div>
   );

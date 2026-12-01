@@ -353,8 +353,8 @@ public class GeofenceService : IGeofenceService
                 }
                 else
                 {
-                    // Hội sở chưa cấu hình dải IP
-                    result.IpOk = null;
+                    // Hội sở chưa cấu hình dải IP: coi như hợp lệ IP vì không có ràng buộc IP văn phòng
+                    result.IpOk = true;
                     result.VerificationStatus = "VALID";
                     result.ReviewState = "NONE";
                     result.ReasonCode = "PC_MAC_VERIFIED";

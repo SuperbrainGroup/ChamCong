@@ -47,10 +47,17 @@ var builder = WebApplication.CreateBuilder(args);
 // 1. Database Connection & EF Core SQL Server 2008 Compatibility
 // Ưu tiên: Biến môi trường -> appsettings.json (Không hardcode)
 // ==============================================================================
-var connectionString = Environment.GetEnvironmentVariable("DATABASE_CONNECTION_STRING")
-    ?? Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection")
-    ?? builder.Configuration.GetConnectionString("DefaultConnection")
-    ?? "Server=.\\SQLEXPRESS;Database=ChamCong;Trusted_Connection=True;TrustServerCertificate=True;";
+var connectionString = Environment.GetEnvironmentVariable("DATABASE_CONNECTION_STRING");
+if (string.IsNullOrWhiteSpace(connectionString))
+{
+    connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+}
+
+if (string.IsNullOrWhiteSpace(connectionString))
+{
+    throw new InvalidOperationException(
+        "Database connection is not configured. Set DATABASE_CONNECTION_STRING or ConnectionStrings:DefaultConnection.");
+}
 
 builder.Services.AddDbContext<AppDbContext>(options =>
 {
@@ -126,9 +133,10 @@ builder.Services.AddAuthentication(options =>
 
 builder.Services.AddAuthorization(options =>
 {
+    options.AddPolicy("RequireDirector", policy => policy.RequireRole(Roles.Director, Roles.Admin));
     options.AddPolicy("RequireAdmin", policy => policy.RequireRole(Roles.Admin));
-    options.AddPolicy("RequireHR", policy => policy.RequireRole(Roles.Admin, Roles.HR, "Operator"));
-    options.AddPolicy("RequireEmployee", policy => policy.RequireRole(Roles.Admin, Roles.HR, Roles.Employee));
+    options.AddPolicy("RequireHR", policy => policy.RequireRole(Roles.Director, Roles.Admin, Roles.HR, "Operator"));
+    options.AddPolicy("RequireEmployee", policy => policy.RequireRole(Roles.Director, Roles.Admin, Roles.HR, Roles.Employee));
 });
 
 builder.Services.AddControllers(options =>
@@ -235,6 +243,15 @@ app.UseAuthorization();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 
+// Phục vụ thư mục Storage cho tài liệu HRM như hồ sơ ứng viên và hợp đồng scan.
+var storageDir = Path.Combine(app.Environment.ContentRootPath, "Storage");
+if (!Directory.Exists(storageDir)) Directory.CreateDirectory(storageDir);
+app.UseStaticFiles(new StaticFileOptions
+{
+    FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(storageDir),
+    RequestPath = "/storage"
+});
+
 app.MapControllers();
 
 // SPA Fallback cho React Router
@@ -248,16 +265,16 @@ using (var scope = app.Services.CreateScope())
     var services = scope.ServiceProvider;
     var db = services.GetRequiredService<AppDbContext>();
     var pwd = services.GetRequiredService<IPasswordService>();
-    var config = services.GetRequiredService<IConfiguration>();
     var logger = services.GetRequiredService<ILogger<Program>>();
 
     try
     {
-        await DbSeeder.EnsureDatabaseAndSchemaAsync(db, config, pwd, logger);
+        await DbSeeder.EnsureDatabaseAndSchemaAsync(db, pwd, logger);
     }
     catch (Exception ex)
     {
-        logger.LogError(ex, "Lỗi khởi tạo CSDL và dữ liệu mặc định: {Message}", ex.Message);
+        logger.LogCritical(ex, "Không thể khởi tạo CSDL; ứng dụng sẽ dừng để tránh chạy với schema không đồng bộ.");
+        throw;
     }
 }
 

@@ -107,8 +107,9 @@ export const PlatformSettingsManager: React.FC = () => {
   };
 
   return (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="admin-page-shell" style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
       <PageHeader
+        className="admin-page-header"
         icon={Palette}
         title="Cấu Hình Nền Tảng (Platform Identity)"
         subtitle="Tùy biến thương hiệu White-label: Tiêu đề hệ thống, Logo, Favicon, Bản quyền chân trang"

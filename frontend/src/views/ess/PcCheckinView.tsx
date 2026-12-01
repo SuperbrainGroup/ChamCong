@@ -22,6 +22,7 @@ import { DateInput } from '../../components/DateInput';
 import { EvidenceUpload } from '../../components/EvidenceUpload';
 import { PersonalTimesheetView } from './PersonalTimesheetView';
 import { EmployeeScheduleView } from './EmployeeScheduleView';
+import { EssMyTodayTasksView } from './EssMyTodayTasksView';
 import {
   Clock,
   MapPin,
@@ -52,11 +53,11 @@ import {
   Eye,
   Trash2,
   Edit2,
-  WifiOff
+  WifiOff,
 } from 'lucide-react';
 
 interface PcCheckinViewProps {
-  initialTab?: 'checkin' | 'schedule' | 'history' | 'requests' | 'device';
+  initialTab?: 'checkin' | 'schedule' | 'tasks' | 'history' | 'requests' | 'device';
   onSwitchToMobile?: () => void;
   onNavigate?: (view: string) => void;
 }
@@ -73,7 +74,7 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
   const isEligibleForSchedule = user?.employeeType === 'PARTTIME' || user?.employeeType === 'REMOTE';
   const effectiveInitialTab = (!isEligibleForSchedule && initialTab === 'schedule') ? 'checkin' : initialTab;
 
-  const [activeTab, setActiveTab] = useState<'checkin' | 'schedule' | 'history' | 'requests' | 'device'>(effectiveInitialTab);
+  const [activeTab, setActiveTab] = useState<'checkin' | 'schedule' | 'tasks' | 'history' | 'requests' | 'device'>(effectiveInitialTab);
   const [loading, setLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -659,72 +660,14 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
         </div>
       )}
 
-      {/* THANH ĐIỀU HƯỚNG CÁC TÍNH NĂNG CÁ NHÂN (chỉ hiển thị cho Nhân viên; Quản trị & HR đã có thanh điều hướng Sidebar) */}
-      {user?.role === 'Employee' && (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            backgroundColor: '#FFFFFF',
-            padding: '6px 8px',
-            borderRadius: '12px',
-            border: '1px solid var(--neutral-200)',
-            boxShadow: '0 1px 3px rgba(0,0,0,0.03)',
-            overflowX: 'auto',
-            scrollbarWidth: 'none'
-          }}
-        >
-          {[
-            { id: 'checkin' as const, viewId: 'ess-portal', label: 'Điểm Danh & Chấm Công', icon: Monitor },
-            ...(isEligibleForSchedule ? [{ id: 'schedule' as const, viewId: 'ess-schedules', label: 'Đăng Ký Chỗ Làm & Lịch', icon: Calendar }] : []),
-            { id: 'history' as const, viewId: 'ess-history', label: 'Lịch Sử & Bảng Công', icon: Clock },
-            { id: 'requests' as const, viewId: 'ess-requests', label: 'Đơn Nghỉ Phép & Giải Trình', icon: FileText },
-            { id: 'device' as const, viewId: 'ess-devices', label: 'Thiết Bị & Địa Chỉ MAC', icon: ShieldCheck },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setActiveTab(tab.id);
-                  if (onNavigate) onNavigate(tab.viewId);
-                }}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  padding: '8px 14px',
-                  borderRadius: '8px',
-                  border: 'none',
-                  backgroundColor: isActive ? '#0056B3' : 'transparent',
-                  color: isActive ? '#FFFFFF' : 'var(--neutral-700)',
-                  fontWeight: isActive ? 700 : 600,
-                  fontSize: '13px',
-                  cursor: 'pointer',
-                  whiteSpace: 'nowrap',
-                  transition: 'all 0.15s ease'
-                }}
-                onMouseEnter={(e) => {
-                  if (!isActive) e.currentTarget.style.backgroundColor = '#F1F5F9';
-                }}
-                onMouseLeave={(e) => {
-                  if (!isActive) e.currentTarget.style.backgroundColor = 'transparent';
-                }}
-              >
-                <Icon size={16} color={isActive ? '#FFFFFF' : 'var(--neutral-500)'} />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-
       {/* TAB MỚI: ĐĂNG KÝ CHỖ LÀM & LỊCH LÀM VIỆC DẠNG CALENDAR GRID (CHỈ PARTTIME & REMOTE) */}
       {isEligibleForSchedule && activeTab === 'schedule' && (
         <EmployeeScheduleView />
+      )}
+
+      {/* TAB MỚI: VIỆC HÔM NAY (TO-DO & CHECKLIST ĐỊNH KỲ) */}
+      {activeTab === 'tasks' && (
+        <EssMyTodayTasksView />
       )}
 
       {/* TAB 1: ĐIỂM DANH CHECK-IN / CHECK-OUT TRÊN PC                  */}

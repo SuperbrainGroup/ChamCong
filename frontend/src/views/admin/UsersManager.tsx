@@ -27,7 +27,7 @@ export const UsersManager: React.FC<UsersManagerProps> = ({ onBack }) => {
   const [username, setUsername] = useState('');
   const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
-  const [role, setRole] = useState<'Admin' | 'HR' | 'Employee'>('HR');
+  const [role, setRole] = useState<'Admin' | 'Director' | 'HR' | 'Employee'>('HR');
   const [isActive, setIsActive] = useState(true);
   const [assignedCompanies, setAssignedCompanies] = useState<number[]>([]);
   const [saving, setSaving] = useState(false);
@@ -218,8 +218,9 @@ export const UsersManager: React.FC<UsersManagerProps> = ({ onBack }) => {
   }, [users, selectedCompany, searchKeyword]);
 
   return (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="admin-page-shell" style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
       <PageHeader
+        className="admin-page-header"
         icon={Users}
         title="Quản Trị Tài Khoản & Phân Quyền"
         subtitle="Quản lý tài khoản đăng nhập, gán vai trò Quản trị viên và Hội sở phụ trách"
@@ -300,9 +301,11 @@ export const UsersManager: React.FC<UsersManagerProps> = ({ onBack }) => {
                         <td style={{ textAlign: 'center' }}>
                           <span className={`badge ${
                             u.role === 'Admin' ? 'badge-primary' :
+                            u.role === 'Director' ? 'badge-warning' :
                             u.role === 'HR' ? 'badge-info' : 'badge-neutral'
                           }`}>
                             {u.role === 'Admin' ? 'Quản trị viên (Admin)' :
+                             u.role === 'Director' ? 'Ban Giám Đốc (Director)' :
                              u.role === 'HR' ? 'Nhân sự & Chấm công (HCNS)' : 'NV Tự chấm công (Employee)'}
                           </span>
                         </td>
@@ -483,6 +486,7 @@ export const UsersManager: React.FC<UsersManagerProps> = ({ onBack }) => {
                   >
                     <option value="HR">Nhân sự & Chấm công (HCNS)</option>
                     <option value="Employee">Nhân viên tự chấm công (Employee)</option>
+                    {isCurrentUserAdmin && <option value="Director">Ban Giám Đốc (Director)</option>}
                     {isCurrentUserAdmin && <option value="Admin">Quản trị viên (Admin)</option>}
                   </select>
                 </div>

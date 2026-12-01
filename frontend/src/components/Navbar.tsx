@@ -25,7 +25,12 @@ import {
   Monitor,
   Bell,
   FileSpreadsheet,
-  ClipboardCheck
+  ClipboardCheck,
+  Bot,
+  UserPlus,
+  UserMinus,
+  FolderKanban,
+  Package
 } from 'lucide-react';
 import { notificationsApi } from '../api/client';
 import { AppNotification } from '../types';
@@ -245,6 +250,8 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
 
   const adminNavItems = [
     { id: 'admin-dashboard', label: 'Trang Tổng Quan', icon: LayoutDashboard },
+    { id: 'admin-director-assistant', label: 'Trợ lý', icon: Bot },
+    { id: 'admin-asset-summary', label: 'Báo cáo tài sản', icon: Package },
     { id: 'operator', label: 'Chấm Công', icon: Clock },
     { id: 'admin-employee-timesheet', label: 'Bảng Công Nhân Viên', icon: FileSpreadsheet },
     { id: 'admin-hr-attendance', label: 'Duyệt Chấm Công', icon: ShieldCheck },
@@ -252,6 +259,10 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
     { id: 'admin-companies', label: 'Hội sở / Đơn vị', icon: Building2 },
     { id: 'admin-users', label: 'Tài khoản & Phân quyền', icon: Users },
     { id: 'admin-employees', label: 'Danh mục Nhân sự', icon: UserCheck },
+    { id: 'admin-recruitment', label: 'Tuyển Dụng & CV', icon: UserPlus },
+    { id: 'admin-contracts-insurance', label: 'Hợp Đồng & BHXH', icon: Shield },
+    { id: 'admin-offboarding', label: 'Bàn Giao Nghỉ Việc', icon: UserMinus },
+    ...(isAdmin ? [{ id: 'admin-assets', label: 'Quản lý tài sản', icon: Package }] : []),
     { id: 'admin-codes', label: 'Mã Ký Hiệu Chấm Công', icon: FileText },
     { id: 'admin-parameters', label: 'Cấu Hình Tham Số', icon: Sliders },
     { id: 'admin-calendar', label: 'Lịch Làm Việc & Nghỉ Lễ', icon: Calendar },
@@ -268,6 +279,10 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
     { id: 'admin-regularization', label: 'Duyệt Giải Trình', icon: ClipboardCheck },
     { id: 'admin-users', label: 'Tài khoản & Phân quyền', icon: Users },
     { id: 'admin-employees', label: 'Danh mục Nhân sự', icon: UserCheck },
+    { id: 'admin-recruitment', label: 'Tuyển Dụng & CV', icon: UserPlus },
+    { id: 'admin-contracts-insurance', label: 'Hợp Đồng & BHXH', icon: Shield },
+    { id: 'admin-offboarding', label: 'Bàn Giao Nghỉ Việc', icon: UserMinus },
+    { id: 'admin-assets', label: 'Quản lý tài sản', icon: Package },
     { id: 'admin-calendar', label: 'Lịch Làm Việc & Nghỉ Lễ', icon: Calendar },
     { id: 'admin-leave', label: 'Quản lý nghỉ phép', icon: Wallet },
     { id: 'admin-codes', label: 'Mã Ký Hiệu Chấm Công', icon: FileText },
@@ -276,15 +291,18 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
 
   const employeeNavItems = [
     { id: 'ess-portal', label: 'Điểm Danh & Chấm Công (PC)', icon: Monitor },
+    { id: 'admin-work-projects', label: 'Dự Án & Công Việc', icon: FolderKanban },
+    { id: 'ess-assets', label: 'Tài sản đang giữ', icon: Package },
     ...(isEligibleForSchedule ? [{ id: 'ess-schedules', label: 'Đăng Ký Chỗ Làm & Lịch', icon: Calendar }] : []),
     { id: 'ess-history', label: 'Lịch Sử Chấm Công', icon: Clock },
     { id: 'ess-requests', label: 'Đơn Nghỉ Phép & Giải Trình', icon: Wallet },
     { id: 'ess-devices', label: 'Thiết Bị & Địa Chỉ MAC', icon: ShieldCheck },
   ];
 
+  const isDirector = user?.role === 'Director';
   const activeNavItems = user?.role === 'Employee'
     ? employeeNavItems
-    : isAdmin
+    : (isAdmin || isDirector)
       ? adminNavItems
       : hrNavItems;
 

@@ -1,4 +1,5 @@
 @import '../public/fonts/fonts.css';
+@import "tailwindcss";
 
 :root {
   --font-family: 'Nunito Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -44,17 +45,19 @@
   --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
   --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
 
-  --radius-sm: 6px;
+  --radius-sm: 8px;
   --radius: 8px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  --radius-md: 8px;
+  --radius-lg: 8px;
 }
 
-*, *::before, *::after {
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0;
-  font-family: var(--font-family) !important;
+@layer base {
+  *, *::before, *::after {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    font-family: var(--font-family) !important;
+  }
 }
 
 body {
@@ -68,6 +71,115 @@ body {
 
 input, button, select, textarea, table, th, td, code, pre {
   font-family: var(--font-family) !important;
+}
+
+/* Shared admin page surfaces */
+.admin-page-shell {
+  min-width: 0;
+  background:
+    radial-gradient(circle at top right, rgba(0, 86, 179, 0.035), transparent 240px),
+    transparent;
+}
+
+.admin-page-shell {
+  --admin-card-padding: 16px;
+}
+
+/* Ensure spacing remains present even for inline/admin surfaces that inherit
+   legacy page styles or omit Tailwind utility classes. */
+.admin-page-shell .p-2 {
+  padding: 8px;
+}
+
+.admin-page-shell .p-3,
+.admin-page-shell .p-3\.5 {
+  padding: 14px;
+}
+
+.admin-page-shell .p-4 {
+  padding: 16px;
+}
+
+.admin-page-shell .p-5 {
+  padding: 20px;
+}
+
+.admin-page-shell .p-6 {
+  padding: 24px;
+}
+
+.admin-page-shell .px-2\.5 {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+.admin-page-shell .px-3 {
+  padding-left: 12px;
+  padding-right: 12px;
+}
+
+.admin-page-shell .px-3\.5 {
+  padding-left: 14px;
+  padding-right: 14px;
+}
+
+.admin-page-shell .px-4 {
+  padding-left: 16px;
+  padding-right: 16px;
+}
+
+.admin-page-shell .py-1 {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.admin-page-shell .py-1\.5 {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.admin-page-shell .py-2 {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.admin-page-shell .py-2\.5 {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.admin-page-shell button,
+.admin-page-shell .btn {
+  min-height: 34px;
+  line-height: 1.25;
+}
+
+.admin-page-shell button[class*="p-2"],
+.admin-page-shell button.btn-sm,
+.admin-page-shell button[class*="px-"] {
+  box-sizing: border-box;
+}
+
+.admin-page-shell .admin-page-header,
+.page-header.admin-page-header {
+  padding: 18px 20px;
+  border: 1px solid var(--neutral-200);
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.025);
+  margin-bottom: 0 !important;
+}
+
+.admin-page-shell .admin-control-bar {
+  border: 1px solid var(--neutral-200);
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.025);
+}
+
+.admin-page-shell .card,
+.admin-page-shell [class*="rounded-2xl"][class*="border"] {
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 /* Base Utility Classes */
@@ -527,6 +639,35 @@ button, .btn {
     opacity: 1;
     transform: translateY(0);
   }
+}
+
+/* Project-wide 8px radius for interactive controls and card surfaces. */
+:where(button, .btn, input, select, textarea, .form-control, .card, .modal, .modal-content, .table-container, .toast-item, .toast-confirm-card, .page-header, .admin-control-bar) {
+  border-radius: 8px !important;
+}
+
+:where(
+  [class~="rounded-xs"],
+  [class~="rounded-sm"],
+  [class~="rounded"],
+  [class~="rounded-md"],
+  [class~="rounded-lg"],
+  [class~="rounded-xl"],
+  [class~="rounded-2xl"],
+  [class~="rounded-3xl"]
+) {
+  border-radius: 8px !important;
+}
+
+:where(
+  [style*="border-radius"][style*="box-shadow"],
+  [style*="border-radius"][style*="padding"][style*="background-color"]
+) {
+  border-radius: 8px !important;
+}
+
+[style*="border-radius: 50%"] {
+  border-radius: 50% !important;
 }
 
 @media (min-width: 900px) {

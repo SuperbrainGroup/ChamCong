@@ -143,6 +143,7 @@ public class AuthController : ControllerBase
         {
             myEmp = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.EmployeeCode == user.EmployeeCode, ct);
         }
+        var isDepartmentManager = await IsDepartmentManagerAsync(myEmp, ct);
 
         // Sinh Access Token (8 tiếng nếu thường, 7 ngày nếu RememberMe)
         var tokenLifetime = dto.RememberMe ? TimeSpan.FromDays(7) : TimeSpan.FromHours(8);
@@ -180,6 +181,10 @@ public class AuthController : ControllerBase
                 user.Id,
                 user.EmployeeCode,
                 employeeType = myEmp?.EmployeeType ?? "STANDARD",
+                companyId = myEmp?.CompanyId,
+                departmentId = myEmp?.DepartmentId,
+                positionId = myEmp?.PositionId,
+                isDepartmentManager,
                 user.Username,
                 user.FullName,
                 user.Role,
@@ -332,18 +337,22 @@ public class AuthController : ControllerBase
         var roles = await _db.UserRoles.Where(r => r.UserId == uid).Select(r => r.RoleCode).ToListAsync(ct);
         if (!roles.Any()) roles.Add(user.Role);
 
-        string? employeeType = null;
+        Employee? employee = null;
         if (!string.IsNullOrWhiteSpace(user.EmployeeCode))
         {
-            var emp = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.EmployeeCode == user.EmployeeCode, ct);
-            employeeType = emp?.EmployeeType;
+            employee = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.EmployeeCode == user.EmployeeCode, ct);
         }
+        var isDepartmentManager = await IsDepartmentManagerAsync(employee, ct);
 
         return Ok(new
         {
             user.Id,
             user.EmployeeCode,
-            employeeType = employeeType ?? "STANDARD",
+            employeeType = employee?.EmployeeType ?? "STANDARD",
+            companyId = employee?.CompanyId,
+            departmentId = employee?.DepartmentId,
+            positionId = employee?.PositionId,
+            isDepartmentManager,
             user.Username,
             user.FullName,
             user.Role,
@@ -354,6 +363,20 @@ public class AuthController : ControllerBase
             privacyConsentAtUtc = user.PrivacyConsentAtUtc,
             assignedCompanyIds = user.Companies.Select(c => c.CompanyId).ToList()
         });
+    }
+
+    private async Task<bool> IsDepartmentManagerAsync(Employee? employee, CancellationToken ct)
+    {
+        if (employee?.DepartmentId == null ||
+            employee.PositionId == null ||
+            employee.EndDate < DateTime.Today ||
+            employee.EmploymentStatus == "RESIGNED")
+            return false;
+
+        return await _db.JobPositions.AsNoTracking().AnyAsync(position =>
+            position.CompanyId == employee.CompanyId &&
+            position.DepartmentId == employee.DepartmentId &&
+            position.ParentPositionId == employee.PositionId, ct);
     }
 }
 
