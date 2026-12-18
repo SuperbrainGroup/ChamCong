@@ -2,7 +2,8 @@ import React from 'react';
 import {
   PanelLeft,
   ChevronRight,
-  Building2
+  Building2,
+  Bot
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { NotificationBell } from './NotificationBell';
@@ -10,6 +11,7 @@ import { NotificationBell } from './NotificationBell';
 interface SidebarHeaderProps {
   isCollapsed: boolean;
   onToggleCollapse: () => void;
+  onOpenMobileMenu?: () => void;
   currentView: string;
   onNavigate: (viewId: string) => void;
 }
@@ -32,6 +34,7 @@ const viewBreadcrumbsMap: Record<string, BreadcrumbInfo> = {
   'admin-contracts-insurance': { section: 'Nhân sự', title: 'Hợp Đồng Lao Động & BHXH' },
   'admin-offboarding': { section: 'Nhân sự', title: 'Quy Trình Bàn Giao & Nghỉ Việc' },
   'admin-work-projects': { section: 'Công việc', title: 'Quản Lý Dự Án & Bảng Kanban' },
+  'admin-recurring-services': { section: 'Điều hành', title: 'Dịch Vụ Đăng Ký & Chi Phí Cố Định' },
   'admin-director-assistant': { section: 'Điều hành', title: 'Trợ lý Giám đốc' },
   'admin-leave': { section: 'Nhân sự', title: 'Quản Lý Nghỉ Phép & Quỹ Phép' },
   'admin-calendar': { section: 'Nhân sự', title: 'Lịch Làm Việc & Nghỉ Lễ' },
@@ -47,16 +50,21 @@ const viewBreadcrumbsMap: Record<string, BreadcrumbInfo> = {
   'ess-history': { section: 'Cá nhân', title: 'Lịch Sử Chấm Công' },
   'ess-requests': { section: 'Cá nhân', title: 'Đơn Nghỉ Phép & Giải Trình' },
   'ess-devices': { section: 'Cá nhân', title: 'Thiết Bị & Địa Chỉ MAC' },
+  'ess-offboarding': { section: 'Cá nhân', title: 'Bàn Giao & Tiếp Nhận Tài Liệu' },
 };
 
 export const SidebarHeader: React.FC<SidebarHeaderProps> = ({
   isCollapsed,
   onToggleCollapse,
+  onOpenMobileMenu,
   currentView,
   onNavigate
 }) => {
   const { selectedCompany, user } = useAuth();
   const isAdmin = user?.role === 'Admin';
+  const normalizedRole = user?.role?.toUpperCase() || '';
+  const isDirectorOrAdmin = normalizedRole === 'DIRECTOR' || normalizedRole === 'ADMIN';
+  const isAssistantActive = currentView === 'admin-director-assistant';
   const breadcrumb = viewBreadcrumbsMap[currentView] || { section: 'Quản trị', title: 'Hệ Thống Chấm Công' };
 
   return (
@@ -72,35 +80,59 @@ export const SidebarHeader: React.FC<SidebarHeaderProps> = ({
         position: 'sticky',
         top: 0,
         zIndex: 40,
-        boxShadow: '0 1px 2px rgba(0,0,0,0.02)'
+        boxShadow: 'var(--shadow-4)'
       }}
     >
       {/* LEFT: Sidebar Toggle + Breadcrumb (shadcn sidebar-07 style) */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-        {/* Sidebar Trigger (PanelLeft icon with Ctrl+B tooltip) */}
+        {/* Mobile Drawer Toggle */}
         <button
           type="button"
-          onClick={onToggleCollapse}
+          className="sb-mobile-menu-btn"
+          onClick={() => onOpenMobileMenu?.()}
+          aria-label="Mở menu điều hướng"
           style={{
-            display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            width: '38px',
-            height: '38px',
-            borderRadius: '8px',
-            border: '1px solid var(--neutral-200)',
-            backgroundColor: '#FFFFFF',
-            color: 'var(--neutral-700)',
+            width: '36px',
+            height: '36px',
+            borderRadius: 'var(--radius-xs)',
+            border: '1px solid var(--color-border-subtle)',
+            backgroundColor: 'var(--color-surface-card)',
+            color: 'var(--color-text-inverse)',
             cursor: 'pointer',
-            transition: 'all 0.15s ease'
+            transition: 'all var(--motion-fast) ease'
+          }}
+          title="Mở thanh điều hướng"
+        >
+          <PanelLeft size={18} />
+        </button>
+
+        {/* Desktop Sidebar Trigger (PanelLeft icon with Ctrl+B tooltip) */}
+        <button
+          type="button"
+          className="sb-desktop-collapse-btn"
+          onClick={onToggleCollapse}
+          aria-label={isCollapsed ? "Mở rộng thanh điều hướng" : "Thu gọn thanh điều hướng"}
+          style={{
+            alignItems: 'center',
+            justifyContent: 'center',
+            width: '36px',
+            height: '36px',
+            borderRadius: 'var(--radius-xs)',
+            border: '1px solid var(--color-border-subtle)',
+            backgroundColor: 'var(--color-surface-card)',
+            color: 'var(--color-text-inverse)',
+            cursor: 'pointer',
+            transition: 'all var(--motion-fast) ease'
           }}
           onMouseEnter={(e) => {
             e.currentTarget.style.backgroundColor = 'var(--neutral-100)';
-            e.currentTarget.style.color = '#0056B3';
+            e.currentTarget.style.color = 'var(--color-surface-strong)';
           }}
           onMouseLeave={(e) => {
-            e.currentTarget.style.backgroundColor = '#FFFFFF';
-            e.currentTarget.style.color = 'var(--neutral-700)';
+            e.currentTarget.style.backgroundColor = 'var(--color-surface-card)';
+            e.currentTarget.style.color = 'var(--color-text-inverse)';
           }}
           title={isCollapsed ? "Mở rộng thanh điều hướng (Ctrl+B)" : "Thu gọn thanh điều hướng (Ctrl+B)"}
         >
@@ -191,6 +223,35 @@ export const SidebarHeader: React.FC<SidebarHeaderProps> = ({
             </span>
           </div>
         </div>
+        {/* Trợ lý Cá Nhân button matching Notification Bell size */}
+        {isDirectorOrAdmin && (
+          <button
+            type="button"
+            className="assistant-zoom-btn"
+            onClick={() => onNavigate('admin-director-assistant')}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: '38px',
+              height: '38px',
+              borderRadius: '8px',
+              border: isAssistantActive ? '1px solid #3B82F6' : '1px solid #BFDBFE',
+              background: isAssistantActive
+                ? 'linear-gradient(135deg, #DBEAFE 0%, #BFDBFE 100%)'
+                : 'linear-gradient(135deg, #EFF6FF 0%, #DBEAFE 100%)',
+              color: isAssistantActive ? '#1D4ED8' : '#2563EB',
+              cursor: 'pointer',
+              position: 'relative',
+              transition: 'background 0.2s ease, border-color 0.2s ease, color 0.2s ease',
+              flexShrink: 0
+            }}
+            title="Trợ lý Cá Nhân"
+            aria-label="Trợ lý Cá Nhân"
+          >
+            <Bot size={18} />
+          </button>
+        )}
         {/* Notification Bell with unread count badge & popover */}
         <NotificationBell onNavigate={onNavigate} />
       </div>

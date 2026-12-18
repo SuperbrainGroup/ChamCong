@@ -62,6 +62,7 @@ public sealed class AssetsController : ControllerBase
     {
         public int? EmployeeId { get; init; }
         public int? DepartmentId { get; init; }
+        public DateTime? ActionDate { get; init; }
         [MaxLength(500)]
         public string? ConditionNote { get; init; }
         [MaxLength(500)]
@@ -71,10 +72,25 @@ public sealed class AssetsController : ControllerBase
     /// <summary>Ghi chú khi thu hồi hoặc thay đổi tình trạng tài sản.</summary>
     public sealed record AssetActionRequest
     {
+        public DateTime? ActionDate { get; init; }
         [MaxLength(500)]
         public string? ConditionNote { get; init; }
         [MaxLength(500)]
         public string? HandoverFileUrl { get; init; }
+    }
+
+    /// <summary>Ghi nhận sửa chữa và chi phí phát sinh trong quá trình sử dụng hoặc tại kho.</summary>
+    public sealed record RecordRepairRequest
+    {
+        public DateTime? RepairDate { get; init; }
+        public decimal RepairCost { get; init; }
+        [MaxLength(200)]
+        public string? RepairVendor { get; init; }
+        [Required, MaxLength(500)]
+        public required string ConditionNote { get; init; }
+        [MaxLength(500)]
+        public string? HandoverFileUrl { get; init; }
+        public bool MarkAsMaintenance { get; init; }
     }
 
     /// <summary>Lọc tài sản theo cơ sở, loại, trạng thái và từ khóa.</summary>
@@ -156,7 +172,47 @@ public sealed class AssetsController : ControllerBase
                 (asset.CurrentDepartmentName != null && asset.CurrentDepartmentName.Contains(search)));
         }
 
-        var items = await q.OrderBy(asset => asset.AssetCode).ToListAsync(ct);
+        var itemsList = await q.OrderBy(asset => asset.AssetCode).ToListAsync(ct);
+        var assetIds = itemsList.Select(x => x.Id).ToList();
+        var repairStats = assetIds.Count > 0
+            ? await _db.AssetHistories.AsNoTracking()
+                .Where(h => assetIds.Contains(h.AssetId) && (h.ActionType == "REPAIR" || h.ActionType == "MAINTENANCE" || h.ActionType == "REPAIR_COMPLETED"))
+                .GroupBy(h => h.AssetId)
+                .Select(g => new
+                {
+                    AssetId = g.Key,
+                    RepairCount = g.Count(x => x.ActionType == "REPAIR" || x.ActionType == "MAINTENANCE"),
+                    TotalRepairCost = g.Sum(x => x.RepairCost ?? 0m)
+                })
+                .ToDictionaryAsync(x => x.AssetId, ct)
+            : new();
+
+        var items = itemsList.Select(a =>
+        {
+            repairStats.TryGetValue(a.Id, out var stat);
+            return new
+            {
+                a.Id,
+                a.CompanyId,
+                a.CompanyName,
+                a.AssetCode,
+                a.AssetName,
+                a.Category,
+                a.IdentifierInfo,
+                a.Specifications,
+                a.WarrantyUntil,
+                a.Status,
+                a.CurrentEmployeeId,
+                a.CurrentEmployeeName,
+                a.CurrentDepartmentId,
+                a.CurrentDepartmentName,
+                a.AssignedDate,
+                a.ConditionNote,
+                a.CreatedAt,
+                TotalRepairCount = stat?.RepairCount ?? 0,
+                TotalRepairCost = stat?.TotalRepairCost ?? 0m
+            };
+        });
         return Ok(new { items, statistics = new { statusCounts, categoryCounts } });
     }
 
@@ -243,12 +299,13 @@ public sealed class AssetsController : ControllerBase
 
         var target = await ValidateAssignmentTargetAsync(asset.CompanyId, request.EmployeeId, request.DepartmentId, ct);
         if (target.Error != null) return BadRequest(new { message = target.Error });
+        var actionDate = request.ActionDate ?? DateTime.Now;
         asset.Status = "ASSIGNED";
         asset.CurrentEmployeeId = request.EmployeeId;
         asset.CurrentDepartmentId = request.DepartmentId;
-        asset.AssignedDate = DateTime.Today;
+        asset.AssignedDate = actionDate.Date;
         asset.ConditionNote = Text.Clean(request.ConditionNote, 500);
-        await AddHistoryAsync(asset, "ASSIGN", request.EmployeeId, request.DepartmentId, request.ConditionNote, request.HandoverFileUrl, ct);
+        await AddHistoryAsync(asset, "ASSIGN", request.EmployeeId, request.DepartmentId, request.ConditionNote, request.HandoverFileUrl, ct, actionDate);
         await _db.SaveChangesAsync(ct);
         return Ok(new { message = "Đã cấp phát tài sản.", asset });
     }
@@ -267,6 +324,7 @@ public sealed class AssetsController : ControllerBase
         if (asset.Category is "SIM_CARD" or "ACCOUNT" && string.IsNullOrWhiteSpace(request.ConditionNote))
             return BadRequest(new { message = "Vui lòng xác nhận đã thu hồi SIM vật lý hoặc đổi mật khẩu tài khoản trong ghi chú." });
 
+        var actionDate = request.ActionDate ?? DateTime.Now;
         var previousEmployeeId = asset.CurrentEmployeeId;
         var previousDepartmentId = asset.CurrentDepartmentId;
         asset.Status = "AVAILABLE";
@@ -274,7 +332,7 @@ public sealed class AssetsController : ControllerBase
         asset.CurrentDepartmentId = null;
         asset.AssignedDate = null;
         asset.ConditionNote = Text.Clean(request.ConditionNote, 500);
-        await AddHistoryAsync(asset, "RETURN", previousEmployeeId, previousDepartmentId, request.ConditionNote, request.HandoverFileUrl, ct);
+        await AddHistoryAsync(asset, "RETURN", previousEmployeeId, previousDepartmentId, request.ConditionNote, request.HandoverFileUrl, ct, actionDate);
         await _db.SaveChangesAsync(ct);
         return Ok(new { message = "Đã thu hồi tài sản về kho.", asset });
     }
@@ -293,13 +351,50 @@ public sealed class AssetsController : ControllerBase
 
         var target = await ValidateAssignmentTargetAsync(asset.CompanyId, request.EmployeeId, request.DepartmentId, ct);
         if (target.Error != null) return BadRequest(new { message = target.Error });
+        var actionDate = request.ActionDate ?? DateTime.Now;
         asset.CurrentEmployeeId = request.EmployeeId;
         asset.CurrentDepartmentId = request.DepartmentId;
-        asset.AssignedDate = DateTime.Today;
+        asset.AssignedDate = actionDate.Date;
         asset.ConditionNote = Text.Clean(request.ConditionNote, 500);
-        await AddHistoryAsync(asset, "TRANSFER", request.EmployeeId, request.DepartmentId, request.ConditionNote, request.HandoverFileUrl, ct);
+        await AddHistoryAsync(asset, "TRANSFER", request.EmployeeId, request.DepartmentId, request.ConditionNote, request.HandoverFileUrl, ct, actionDate);
         await _db.SaveChangesAsync(ct);
         return Ok(new { message = "Đã điều chuyển tài sản.", asset });
+    }
+
+    /// <summary>Ghi nhận sửa chữa & chi phí phát sinh (cho phép ghi nhận ngay cả khi tài sản đang được cấp phát).</summary>
+    [HttpPost("{id:int}/repair")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<IActionResult> RecordRepair(int id, [FromBody] RecordRepairRequest request, CancellationToken ct)
+    {
+        _access.EnsureHR();
+        var asset = await GetAssetForWriteAsync(id, ct);
+        if (asset == null) return NotFound(new { message = "Không tìm thấy tài sản." });
+        if (asset.Status == "INACTIVE")
+            return Conflict(new { message = "Tài sản đã ngưng sử dụng, không thể ghi nhận sửa chữa." });
+        if (request.RepairCost < 0)
+            return BadRequest(new { message = "Chi phí sửa chữa không được nhỏ hơn 0." });
+        if (string.IsNullOrWhiteSpace(request.ConditionNote))
+            return BadRequest(new { message = "Vui lòng nhập mô tả tình trạng / nội dung sửa chữa." });
+
+        var repairDate = request.RepairDate ?? DateTime.Now;
+        if (request.MarkAsMaintenance)
+            asset.Status = "MAINTENANCE";
+        asset.ConditionNote = Text.Clean(request.ConditionNote, 500);
+
+        await AddHistoryAsync(
+            asset,
+            "REPAIR",
+            asset.CurrentEmployeeId,
+            asset.CurrentDepartmentId,
+            request.ConditionNote,
+            request.HandoverFileUrl,
+            ct,
+            repairDate,
+            request.RepairCost,
+            request.RepairVendor);
+        await _db.SaveChangesAsync(ct);
+        return Ok(new { message = "Đã ghi nhận lịch sử sửa chữa tài sản.", asset });
     }
 
     /// <summary>Chuyển tài sản sang bảo trì, đưa tài sản đã sửa về kho hoặc ngưng sử dụng.</summary>
@@ -314,6 +409,8 @@ public sealed class AssetsController : ControllerBase
         var status = request.Status.Trim().ToUpperInvariant();
         if (status is not ("MAINTENANCE" or "INACTIVE" or "AVAILABLE"))
             return BadRequest(new { message = "Tình trạng tài sản không hợp lệ." });
+        if (request.RepairCost is < 0)
+            return BadRequest(new { message = "Chi phí sửa chữa không được nhỏ hơn 0." });
         if (asset.Status == "ASSIGNED")
             return Conflict(new { message = "Thu hồi hoặc điều chuyển tài sản trước khi báo sửa/ngưng sử dụng." });
         if (status == "AVAILABLE" && asset.Status != "MAINTENANCE")
@@ -327,7 +424,17 @@ public sealed class AssetsController : ControllerBase
             "AVAILABLE" => "REPAIR_COMPLETED",
             _ => "DEACTIVATE"
         };
-        await AddHistoryAsync(asset, actionType, null, null, request.ConditionNote, request.HandoverFileUrl, ct);
+        await AddHistoryAsync(
+            asset,
+            actionType,
+            null,
+            null,
+            request.ConditionNote,
+            request.HandoverFileUrl,
+            ct,
+            DateTime.Now,
+            request.RepairCost,
+            request.RepairVendor);
         await _db.SaveChangesAsync(ct);
         return Ok(new { message = "Đã cập nhật tình trạng tài sản.", asset });
     }
@@ -346,13 +453,20 @@ public sealed class AssetsController : ControllerBase
         var history = await _db.AssetHistories.AsNoTracking()
             .Where(item => item.AssetId == id)
             .OrderByDescending(item => item.ActionDate)
+            .ThenByDescending(item => item.Id)
             .ToListAsync(ct);
-        var employeeIds = history.Where(item => item.EmployeeId.HasValue).Select(item => item.EmployeeId!.Value).Distinct().ToList();
-        var departmentIds = history.Where(item => item.DepartmentId.HasValue).Select(item => item.DepartmentId!.Value).Distinct().ToList();
+        var employeeIds = history.Where(item => item.EmployeeId.HasValue).Select(item => item.EmployeeId!.Value).ToList();
+        if (asset.CurrentEmployeeId.HasValue) employeeIds.Add(asset.CurrentEmployeeId.Value);
+        employeeIds = employeeIds.Distinct().ToList();
+
+        var departmentIds = history.Where(item => item.DepartmentId.HasValue).Select(item => item.DepartmentId!.Value).ToList();
+        if (asset.CurrentDepartmentId.HasValue) departmentIds.Add(asset.CurrentDepartmentId.Value);
+        departmentIds = departmentIds.Distinct().ToList();
+
         var userIds = history.Select(item => item.PerformedByUserId).Distinct().ToList();
-        var employeeNames = await _db.Employees.AsNoTracking()
+        var employeeInfo = await _db.Employees.AsNoTracking()
             .Where(item => employeeIds.Contains(item.Id))
-            .ToDictionaryAsync(item => item.Id, item => item.FullName, ct);
+            .ToDictionaryAsync(item => item.Id, item => new { item.FullName, item.EmployeeCode }, ct);
         var departmentNames = await _db.Departments.AsNoTracking()
             .Where(item => departmentIds.Contains(item.Id))
             .ToDictionaryAsync(item => item.Id, item => item.Name, ct);
@@ -360,20 +474,143 @@ public sealed class AssetsController : ControllerBase
             .Where(item => userIds.Contains(item.Id))
             .ToDictionaryAsync(item => item.Id, item => item.FullName, ct);
 
+        // Tính toán các giai đoạn bàn giao (Từ ngày -> Đến ngày) & sửa chữa phát sinh trong từng giai đoạn
+        var chronological = history.OrderBy(item => item.ActionDate).ThenBy(item => item.Id).ToList();
+        var periods = new List<HandoverPeriodBuilder>();
+        var warehouseRepairs = new List<AssetHistory>();
+        HandoverPeriodBuilder? activePeriod = null;
+
+        foreach (var item in chronological)
+        {
+            switch (item.ActionType)
+            {
+                case "ASSIGN":
+                case "TRANSFER":
+                    if (activePeriod != null)
+                    {
+                        activePeriod.ToDate = item.ActionDate;
+                        activePeriod.ReturnNote = item.ConditionNote;
+                        periods.Add(activePeriod);
+                    }
+                    activePeriod = new HandoverPeriodBuilder
+                    {
+                        EmployeeId = item.EmployeeId,
+                        DepartmentId = item.DepartmentId,
+                        FromDate = item.ActionDate,
+                        HandoverNote = item.ConditionNote,
+                        HandoverFileUrl = item.HandoverFileUrl
+                    };
+                    break;
+                case "RETURN":
+                    if (activePeriod != null)
+                    {
+                        activePeriod.ToDate = item.ActionDate;
+                        activePeriod.ReturnNote = item.ConditionNote;
+                        activePeriod.ReturnFileUrl = item.HandoverFileUrl;
+                        periods.Add(activePeriod);
+                        activePeriod = null;
+                    }
+                    break;
+                case "REPAIR":
+                case "MAINTENANCE":
+                case "REPAIR_COMPLETED":
+                    if (activePeriod != null)
+                        activePeriod.Repairs.Add(item);
+                    else
+                        warehouseRepairs.Add(item);
+                    break;
+            }
+        }
+
+        if (activePeriod != null)
+        {
+            periods.Add(activePeriod);
+        }
+        else if (asset.Status == "ASSIGNED" && (asset.CurrentEmployeeId.HasValue || asset.CurrentDepartmentId.HasValue))
+        {
+            periods.Add(new HandoverPeriodBuilder
+            {
+                EmployeeId = asset.CurrentEmployeeId,
+                DepartmentId = asset.CurrentDepartmentId,
+                FromDate = asset.AssignedDate ?? asset.CreatedAt,
+                HandoverNote = asset.ConditionNote
+            });
+        }
+
+        object MapRepairItem(AssetHistory r) => new
+        {
+            r.Id,
+            r.ActionType,
+            r.ActionDate,
+            r.ConditionNote,
+            r.RepairCost,
+            r.RepairVendor,
+            r.HandoverFileUrl,
+            PerformedByName = userNames.TryGetValue(r.PerformedByUserId, out var uName) ? uName : null
+        };
+
+        var formattedPeriods = periods
+            .OrderByDescending(p => p.FromDate)
+            .Select(p =>
+            {
+                var endForDuration = (p.ToDate ?? DateTime.Now).Date;
+                var durationDays = Math.Max(1, (int)(endForDuration - p.FromDate.Date).TotalDays + 1);
+                var emp = p.EmployeeId.HasValue && employeeInfo.TryGetValue(p.EmployeeId.Value, out var eVal) ? eVal : null;
+                var deptName = p.DepartmentId.HasValue && departmentNames.TryGetValue(p.DepartmentId.Value, out var dName) ? dName : null;
+                var periodRepairCost = p.Repairs.Sum(r => r.RepairCost ?? 0m);
+                var repairEventsCount = p.Repairs.Count(r => r.ActionType is "REPAIR" or "MAINTENANCE");
+
+                return new
+                {
+                    p.EmployeeId,
+                    EmployeeName = emp?.FullName,
+                    EmployeeCode = emp?.EmployeeCode,
+                    p.DepartmentId,
+                    DepartmentName = deptName,
+                    p.FromDate,
+                    p.ToDate,
+                    IsCurrent = p.ToDate == null,
+                    DurationDays = durationDays,
+                    p.HandoverNote,
+                    p.ReturnNote,
+                    p.HandoverFileUrl,
+                    p.ReturnFileUrl,
+                    HasRepairs = p.Repairs.Count > 0,
+                    RepairCount = repairEventsCount > 0 ? repairEventsCount : p.Repairs.Count,
+                    PeriodRepairCost = periodRepairCost,
+                    Repairs = p.Repairs.OrderByDescending(r => r.ActionDate).Select(MapRepairItem)
+                };
+            })
+            .ToList();
+
+        var totalRepairCount = history.Count(h => h.ActionType is "REPAIR" or "MAINTENANCE");
+        var totalRepairCost = history.Sum(h => h.RepairCost ?? 0m);
+
         return Ok(new
         {
-            asset = new { asset.Id, asset.AssetCode, asset.AssetName, asset.Category },
+            asset = new { asset.Id, asset.AssetCode, asset.AssetName, asset.Category, asset.Status },
+            summary = new
+            {
+                totalAssignments = formattedPeriods.Count,
+                totalRepairs = totalRepairCount,
+                totalRepairCost,
+                warehouseRepairsCount = warehouseRepairs.Count
+            },
+            periods = formattedPeriods,
+            warehouseRepairs = warehouseRepairs.OrderByDescending(r => r.ActionDate).Select(MapRepairItem),
             items = history.Select(item => new
             {
                 item.Id,
                 item.ActionType,
                 item.EmployeeId,
-                EmployeeName = item.EmployeeId.HasValue && employeeNames.TryGetValue(item.EmployeeId.Value, out var employeeName) ? employeeName : null,
+                EmployeeName = item.EmployeeId.HasValue && employeeInfo.TryGetValue(item.EmployeeId.Value, out var emp) ? emp.FullName : null,
                 item.DepartmentId,
                 DepartmentName = item.DepartmentId.HasValue && departmentNames.TryGetValue(item.DepartmentId.Value, out var departmentName) ? departmentName : null,
                 item.ActionDate,
                 item.ConditionNote,
                 item.HandoverFileUrl,
+                item.RepairCost,
+                item.RepairVendor,
                 item.PerformedByUserId,
                 PerformedByName = userNames.TryGetValue(item.PerformedByUserId, out var userName) ? userName : null
             })
@@ -419,7 +656,10 @@ public sealed class AssetsController : ControllerBase
         int? departmentId,
         string? conditionNote,
         string? handoverFileUrl,
-        CancellationToken ct)
+        CancellationToken ct,
+        DateTime? actionDate = null,
+        decimal? repairCost = null,
+        string? repairVendor = null)
     {
         _db.AssetHistories.Add(new AssetHistory
         {
@@ -427,13 +667,28 @@ public sealed class AssetsController : ControllerBase
             ActionType = actionType,
             EmployeeId = employeeId,
             DepartmentId = departmentId,
-            ActionDate = DateTime.Now,
+            ActionDate = actionDate ?? DateTime.Now,
             ConditionNote = Text.Clean(conditionNote, 500),
             HandoverFileUrl = Text.Clean(handoverFileUrl, 500),
+            RepairCost = repairCost,
+            RepairVendor = Text.Clean(repairVendor, 200),
             PerformedByUserId = _access.User.UserId()
         });
         await _db.SaveChangesAsync(ct);
-        _audit.Log("Asset", asset.Id, actionType, new { asset.AssetCode, employeeId, departmentId }, companyId: asset.CompanyId);
+        _audit.Log("Asset", asset.Id, actionType, new { asset.AssetCode, employeeId, departmentId, repairCost }, companyId: asset.CompanyId);
+    }
+
+    private sealed class HandoverPeriodBuilder
+    {
+        public int? EmployeeId { get; init; }
+        public int? DepartmentId { get; init; }
+        public DateTime FromDate { get; init; }
+        public DateTime? ToDate { get; set; }
+        public string? HandoverNote { get; init; }
+        public string? ReturnNote { get; set; }
+        public string? HandoverFileUrl { get; init; }
+        public string? ReturnFileUrl { get; set; }
+        public List<AssetHistory> Repairs { get; } = new();
     }
 
     private async Task<string> GenerateAssetCodeAsync(string category, CancellationToken ct)
@@ -478,5 +733,8 @@ public sealed class AssetsController : ControllerBase
         public string? ConditionNote { get; init; }
         [MaxLength(500)]
         public string? HandoverFileUrl { get; init; }
+        public decimal? RepairCost { get; init; }
+        [MaxLength(200)]
+        public string? RepairVendor { get; init; }
     }
 }

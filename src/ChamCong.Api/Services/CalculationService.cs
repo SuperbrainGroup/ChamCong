@@ -229,8 +229,11 @@ public class CalculationService : ICalculationService
         foreach (var emp in employees)
         {
             // Phân giải tham số của nhân viên: System -> Company -> Group
-            var resolvedParams = new Dictionary<string, string>(sysParams);
-            foreach (var kvp in comParams) resolvedParams[kvp.Key] = kvp.Value;
+            var companyResolvedParams = new Dictionary<string, string>(sysParams);
+            foreach (var kvp in comParams) companyResolvedParams[kvp.Key] = kvp.Value;
+            var companyEngParams = EngineParams.FromValues(companyResolvedParams);
+
+            var resolvedParams = new Dictionary<string, string>(companyResolvedParams);
             foreach (var pDef in ParamCatalog.All)
             {
                 if (grpParams.TryGetValue((emp.GroupId, pDef.Code), out var gv))
@@ -256,6 +259,27 @@ public class CalculationService : ICalculationService
                 var dt = period.FromDate.Date.AddDays(i);
                 var cal = calendarDays[dt];
 
+                scheduleMap.TryGetValue((emp.EmployeeCode, dt.Date), out var daySchedule);
+                var effectiveCal = cal;
+                if (daySchedule != null &&
+                    !cal.ShiftStart.HasValue &&
+                    !cal.ShiftEnd.HasValue &&
+                    TimeUtil.TryParseHm(daySchedule.StartTime, out var schedStartMin) &&
+                    TimeUtil.TryParseHm(daySchedule.EndTime, out var schedEndMin) &&
+                    schedEndMin > schedStartMin)
+                {
+                    effectiveCal = new CalendarDay
+                    {
+                        Date = cal.Date,
+                        Type = cal.Type,
+                        HalfSession = cal.HalfSession,
+                        ShiftStart = schedStartMin,
+                        ShiftEnd = schedEndMin,
+                        CompanyOffCode = cal.CompanyOffCode,
+                        Note = cal.Note
+                    };
+                }
+
                 punchMap.TryGetValue((emp.Id, dt), out var rawPunch);
                 leaveMap.TryGetValue((emp.Id, dt), out var leaveCode);
 
@@ -267,9 +291,9 @@ public class CalculationService : ICalculationService
                 {
                     int pin = rawPunch.InMin.Value;
                     int? pout = rawPunch.OutMin;
-                    bool halfWorkDay = cal.Type == DayType.HalfWork;
-                    int sStart = cal.ShiftStart ?? (halfWorkDay ? (cal.HalfSession == "PM" ? engParams.LunchEnd : engParams.ShiftStart) : engParams.ShiftStart);
-                    int sEnd = cal.ShiftEnd ?? (halfWorkDay ? (cal.HalfSession == "PM" ? engParams.ShiftEnd : engParams.LunchStart) : engParams.ShiftEnd);
+                    bool halfWorkDay = effectiveCal.Type == DayType.HalfWork;
+                    int sStart = effectiveCal.ShiftStart ?? (halfWorkDay ? (effectiveCal.HalfSession == "PM" ? engParams.LunchEnd : engParams.ShiftStart) : engParams.ShiftStart);
+                    int sEnd = effectiveCal.ShiftEnd ?? (halfWorkDay ? (effectiveCal.HalfSession == "PM" ? engParams.ShiftEnd : engParams.LunchStart) : engParams.ShiftEnd);
                     int rawLate = Math.Max(0, pin - sStart);
 
                     if (rawLate > 0 && rawLate <= engParams.GraceMinutes)
@@ -291,15 +315,138 @@ public class CalculationService : ICalculationService
                     }
                 }
 
-                var outcome = DayCalculator.Calculate(empInfo, cal, pObj, leaveCode, codesMap, isGracePardoned);
+                var outcome = DayCalculator.Calculate(empInfo, effectiveCal, pObj, leaveCode, codesMap, isGracePardoned);
 
-                // Quy tắc đặc thù cho nhân sự Part-time và Remote:
+                // Quy tắc đặc thù cho nhân sự Part-time (theo ngày / theo giờ) và Remote:
                 bool isParttime = string.Equals(emp.EmployeeType, "PARTTIME", StringComparison.OrdinalIgnoreCase);
+                bool isParttimeHourly = string.Equals(emp.EmployeeType, "PARTTIME_HOURLY", StringComparison.OrdinalIgnoreCase);
                 bool isRemote = string.Equals(emp.EmployeeType, "REMOTE", StringComparison.OrdinalIgnoreCase);
                 bool isScheduled = scheduleMap.ContainsKey((emp.EmployeeCode, dt.Date));
                 bool hasPunch = rawPunch != null && (rawPunch.InMin.HasValue || rawPunch.OutMin.HasValue);
 
-                if (isParttime)
+                if (isParttimeHourly && !outcome.OutOfEmployment)
+                {
+                    bool hasValidSchedule = daySchedule != null &&
+                                            TimeUtil.TryParseHm(daySchedule.StartTime, out var hrSchedStartMin) &&
+                                            TimeUtil.TryParseHm(daySchedule.EndTime, out var hrSchedEndMin) &&
+                                            hrSchedEndMin > hrSchedStartMin;
+
+                    if (!hasValidSchedule)
+                    {
+                        if (!hasPunch)
+                        {
+                            outcome.Code = null;
+                            outcome.PaidValue = 0m;
+                            outcome.WorkedMinutes = null;
+                            outcome.LateMinutes = 0;
+                            outcome.EarlyMinutes = 0;
+                            outcome.OtMinutes = 0;
+                            outcome.Warnings.Clear();
+                        }
+                        else if (leaveCode == null)
+                        {
+                            outcome.Code = null;
+                            outcome.PaidValue = 0m;
+                            outcome.WorkedMinutes = 0;
+                            outcome.LateMinutes = 0;
+                            outcome.EarlyMinutes = 0;
+                            outcome.OtMinutes = 0;
+                            outcome.Warnings.Clear();
+                            outcome.Warnings.Add("Có chấm công nhưng chưa đăng ký lịch làm việc (Part-time theo giờ).");
+                        }
+                    }
+                    else if (!hasPunch)
+                    {
+                        if (leaveCode == null)
+                        {
+                            outcome.Code = Codes.Vacant;
+                            outcome.PaidValue = 0m;
+                            outcome.WorkedMinutes = 0;
+                            outcome.LateMinutes = 0;
+                            outcome.EarlyMinutes = 0;
+                        }
+                    }
+                    else if (!rawPunch!.InMin.HasValue || !rawPunch.OutMin.HasValue)
+                    {
+                        outcome.Code = Codes.Missing;
+                        outcome.PaidValue = 0m;
+                        outcome.WorkedMinutes = null;
+                        outcome.LateMinutes = 0;
+                        outcome.EarlyMinutes = 0;
+                        outcome.OtMinutes = 0;
+                        outcome.Warnings.Clear();
+                        outcome.Warnings.Add("Thiếu lượt vào/ra để tính công theo giờ (Part-time theo giờ).");
+                    }
+                    else
+                    {
+                        TimeUtil.TryParseHm(daySchedule!.StartTime, out var sStartMin);
+                        TimeUtil.TryParseHm(daySchedule.EndTime, out var sEndMin);
+
+                        int pin = rawPunch.InMin.Value;
+                        int pout = rawPunch.OutMin.Value;
+                        const int reasonableEarlyMinutes = 60;
+
+                        if (pin < sStartMin - reasonableEarlyMinutes)
+                        {
+                            outcome.Code = Codes.Vacant;
+                            outcome.PaidValue = 0m;
+                            outcome.WorkedMinutes = 0;
+                            outcome.LateMinutes = 0;
+                            outcome.EarlyMinutes = 0;
+                            outcome.OtMinutes = 0;
+                            outcome.Warnings.Clear();
+                            outcome.Warnings.Add($"Check-in ({TimeUtil.FormatHm(pin)}) sớm hơn {reasonableEarlyMinutes} phút so với ca đăng ký ({daySchedule.StartTime} - {daySchedule.EndTime}).");
+                        }
+                        else
+                        {
+                            int effStart = Math.Max(pin, sStartMin);
+                            int effEnd = Math.Min(pout, sEndMin);
+                            int overlapLunch = engParams.LunchMinutes > 0
+                                ? DayCalculator.Overlap(effStart, effEnd, engParams.LunchStart, engParams.LunchEnd)
+                                : 0;
+                            int workedMins = Math.Max(0, effEnd - effStart - overlapLunch);
+
+                            if (workedMins <= 0)
+                            {
+                                outcome.Code = Codes.Vacant;
+                                outcome.PaidValue = 0m;
+                                outcome.WorkedMinutes = 0;
+                                outcome.LateMinutes = 0;
+                                outcome.EarlyMinutes = 0;
+                                outcome.OtMinutes = 0;
+                                outcome.Warnings.Clear();
+                                outcome.Warnings.Add($"Giờ chấm công nằm ngoài khung giờ ca đã đăng ký ({daySchedule.StartTime} - {daySchedule.EndTime}).");
+                            }
+                            else if (workedMins < 30)
+                            {
+                                outcome.Code = Codes.Missing;
+                                outcome.PaidValue = 0m;
+                                outcome.WorkedMinutes = workedMins;
+                                outcome.LateMinutes = 0;
+                                outcome.EarlyMinutes = 0;
+                                outcome.OtMinutes = 0;
+                                outcome.Warnings.Clear();
+                                outcome.Warnings.Add($"Thời lượng làm việc hợp lệ trong ca ({workedMins} phút) chưa đạt tối thiểu 30 phút.");
+                            }
+                            else
+                            {
+                                int companyLunch = companyEngParams.LunchMinutes > 0
+                                    ? DayCalculator.Overlap(companyEngParams.ShiftStart, companyEngParams.ShiftEnd, companyEngParams.LunchStart, companyEngParams.LunchEnd)
+                                    : 0;
+                                int stdShiftMinutes = Math.Max(60, (companyEngParams.ShiftEnd - companyEngParams.ShiftStart) - companyLunch);
+                                decimal workedHours = Math.Round(workedMins / 60m, 2, MidpointRounding.AwayFromZero);
+                                outcome.Code = $"{workedHours.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)}h";
+                                outcome.PaidValue = Math.Round((decimal)workedMins / stdShiftMinutes, 2, MidpointRounding.AwayFromZero);
+                                outcome.WorkedMinutes = workedMins;
+                                outcome.LateMinutes = pin > sStartMin + engParams.GraceMinutes ? pin - sStartMin : 0;
+                                outcome.EarlyMinutes = pout < sEndMin ? sEndMin - pout : 0;
+                                outcome.OtMinutes = 0;
+                                outcome.Warnings.Clear();
+                            }
+                        }
+                    }
+                }
+                else if (isParttime)
                 {
                     // 1. Trường hợp part-time có quẹt thẻ (đăng ký 8 ngày nhưng làm 9 hay 10 ngày vẫn tính đủ công)
                     if (hasPunch)

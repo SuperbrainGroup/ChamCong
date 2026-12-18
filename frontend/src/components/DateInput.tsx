@@ -12,6 +12,7 @@ interface DateInputProps {
   max?: string;
   id?: string;
   style?: React.CSSProperties;
+  inputStyle?: React.CSSProperties;
 }
 
 /**
@@ -65,6 +66,7 @@ export const DateInput: React.FC<DateInputProps> = ({
   max,
   id,
   style,
+  inputStyle,
 }) => {
   const [displayText, setDisplayText] = useState(() => isoToDisplay(value));
   const [isInvalid, setIsInvalid] = useState(false);
@@ -174,8 +176,10 @@ export const DateInput: React.FC<DateInputProps> = ({
         required={required}
         maxLength={10}
         style={{
+          boxSizing: 'border-box',
+          ...inputStyle,
           paddingRight: '36px',
-          borderColor: isInvalid ? 'var(--danger, #ef4444)' : undefined,
+          borderColor: isInvalid ? 'var(--danger, #ef4444)' : inputStyle?.borderColor,
           width: '100%',
         }}
         title="Nhập theo định dạng ngày/tháng/năm (dd/mm/yyyy)"
@@ -188,14 +192,17 @@ export const DateInput: React.FC<DateInputProps> = ({
         disabled={disabled}
         style={{
           position: 'absolute',
-          right: '8px',
+          right: '6px',
           top: '50%',
           transform: 'translateY(-50%)',
           background: 'none',
           border: 'none',
           color: disabled ? '#94a3b8' : 'var(--neutral-500, #64748b)',
           cursor: disabled ? 'not-allowed' : 'pointer',
-          padding: '4px',
+          padding: '2px',
+          width: '24px',
+          height: '24px',
+          minHeight: '24px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -203,7 +210,7 @@ export const DateInput: React.FC<DateInputProps> = ({
         }}
         title="Mở lịch chọn ngày"
       >
-        <Calendar size={16} />
+        <Calendar size={15} />
       </button>
 
       {/* Input date ẩn hỗ trợ popup lịch mặc định của trình duyệt */}

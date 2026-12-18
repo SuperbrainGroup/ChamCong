@@ -3,7 +3,9 @@ import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { Department, JobPosition } from '../../types';
-import { Edit2, Plus, Trash2, X } from 'lucide-react';
+import { Plus, X } from 'lucide-react';
+import { DataTable, DataTableColumn } from '../../components/DataTable';
+import { TableActionButtons } from '../../components/TableActionButtons';
 
 type PositionForm = {
   departmentId: number;
@@ -180,63 +182,66 @@ export const JobPositionsManager: React.FC<{
       {!selectedCompany ? (
         <div className="card" style={{ padding: '24px', color: '#64748b' }}>Vui lòng chọn hội sở để quản lý danh mục vị trí.</div>
       ) : (
-        <div className="card">
-          <div className="card-header">
-            <div className="card-title">Danh mục Chức danh</div>
-            <button className="btn btn-primary btn-sm" onClick={openCreate} disabled={departments.length === 0}>
-              <Plus size={15} />
-              <span>Thêm chức danh</span>
-            </button>
-          </div>
-          <div className="card-body" style={{ padding: 0 }}>
-            {loading ? (
-              <div style={{ padding: '40px', textAlign: 'center', color: 'var(--neutral-500)' }}>Đang tải danh mục chức danh...</div>
-            ) : positions.length === 0 ? (
-              <div style={{ padding: '40px', textAlign: 'center', color: 'var(--neutral-500)' }}>
-                Chưa có chức danh nào. Hãy thêm chức danh đầu tiên.
-              </div>
-            ) : (
-              <div className="table-container" style={{ border: 'none' }}>
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th>Bộ phận</th>
-                      <th>Chức danh</th>
-                      <th style={{ width: '150px', textAlign: 'center' }}>Số lượng</th>
-                      <th style={{ width: '140px', textAlign: 'center' }}>Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {positions.map(position => (
-                      <tr key={position.id}>
-                        <td>{position.departmentName}</td>
-                        <td style={{ fontWeight: 600 }}>
-                          {position.title}
-                          {position.parentPositionTitle && (
-                            <small style={{ display: 'block', marginTop: '3px', color: '#64748b', fontWeight: 400 }}>
-                              Báo cáo cho: {position.parentPositionTitle}
-                            </small>
-                          )}
-                        </td>
-                        <td style={{ textAlign: 'center' }}>{position.currentCount} / {position.headcountQuota}</td>
-                        <td style={{ textAlign: 'center' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
-                            <button className="btn btn-secondary btn-sm" onClick={() => openEdit(position)} aria-label={`Sửa ${position.title}`}>
-                              <Edit2 size={13} />
-                            </button>
-                            <button className="btn btn-secondary btn-sm" onClick={() => handleDelete(position)} aria-label={`Xóa ${position.title}`}>
-                              <Trash2 size={13} color="var(--danger)" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-        </div>
+        <DataTable<JobPosition>
+          data={positions}
+          loading={loading}
+          loadingText="Đang tải danh mục chức danh..."
+          emptyMessage="Chưa có chức danh nào. Hãy thêm chức danh đầu tiên."
+          rowKey={(p) => p.id}
+          itemLabel="chức danh"
+          toolbar={
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+              <div className="card-title" style={{ fontSize: '15px' }}>Danh mục Chức danh</div>
+              <button className="btn btn-primary btn-sm" onClick={openCreate} disabled={departments.length === 0}>
+                <Plus size={15} />
+                <span>Thêm chức danh</span>
+              </button>
+            </div>
+          }
+          columns={[
+            {
+              key: 'department',
+              header: 'Bộ phận',
+              render: (p) => p.departmentName,
+            },
+            {
+              key: 'title',
+              header: 'Chức danh',
+              render: (p) => (
+                <div>
+                  <span style={{ fontWeight: 600 }}>{p.title}</span>
+                  {p.parentPositionTitle && (
+                    <small style={{ display: 'block', marginTop: '3px', color: '#64748b', fontWeight: 400 }}>
+                      Báo cáo cho: {p.parentPositionTitle}
+                    </small>
+                  )}
+                </div>
+              ),
+            },
+            {
+              key: 'quota',
+              header: 'Số lượng',
+              width: 150,
+              align: 'center',
+              render: (p) => `${p.currentCount} / ${p.headcountQuota}`,
+            },
+            {
+              key: 'actions',
+              header: 'Thao tác',
+              width: 110,
+              align: 'right',
+              nowrap: true,
+              render: (p) => (
+                <TableActionButtons
+                  onEdit={() => openEdit(p)}
+                  editTitle={`Chỉnh sửa ${p.title}`}
+                  onDelete={() => handleDelete(p)}
+                  deleteTitle={`Xóa ${p.title}`}
+                />
+              ),
+            },
+          ] as DataTableColumn<JobPosition>[]}
+        />
       )}
 
       {showForm && (

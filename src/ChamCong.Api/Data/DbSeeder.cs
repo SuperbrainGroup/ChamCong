@@ -319,6 +319,8 @@ public static class DbSeeder
                           EmployeeCode NVARCHAR(30) NOT NULL,
                           WorkDate DATE NOT NULL,
                           ShiftCode NVARCHAR(20) NOT NULL CONSTRAINT DF_tbl_WorkSchedules_Shift DEFAULT (N'FULL'),
+                          StartTime NVARCHAR(10) NULL,
+                          EndTime NVARCHAR(10) NULL,
                           Note NVARCHAR(250) NULL,
                           Status NVARCHAR(20) NOT NULL CONSTRAINT DF_tbl_WorkSchedules_Status DEFAULT (N'REGISTERED'),
                           RegisteredAtUtc DATETIME NOT NULL CONSTRAINT DF_tbl_WorkSchedules_RegAt DEFAULT (GETDATE()),
@@ -328,12 +330,17 @@ public static class DbSeeder
                       CREATE NONCLUSTERED INDEX IX_tbl_WorkSchedules_CompDate ON dbo.WorkSchedules (CompanyId, WorkDate, EmployeeCode);
                   END",
 
+                @"IF OBJECT_ID(N'dbo.WorkSchedules', N'U') IS NOT NULL AND COL_LENGTH('dbo.WorkSchedules', 'StartTime') IS NULL
+                  BEGIN
+                      ALTER TABLE dbo.WorkSchedules ADD StartTime NVARCHAR(10) NULL, EndTime NVARCHAR(10) NULL;
+                  END",
+
                 @"IF OBJECT_ID(N'dbo.AttendanceCodes', N'U') IS NOT NULL
                   BEGIN
                       INSERT INTO dbo.AttendanceCodes (CompanyId, Code, Name, WorkValue, HolidayValue, AnnualLeaveValue, PaidLeaveValue, FundType, FundDeduct, IsHalfLeave, Color, SortOrder, IsSystem, Condition)
                       SELECT c.Id, N'KL', N'Nghỉ không hưởng lương', 0, 0, 0, 0, 0, 0, 0, N'E2EFDA', 13, 1, N'Đã hết phép năm hoặc nghỉ việc riêng không hưởng lương; có đơn xin phép được duyệt'
                       FROM dbo.Companies c
-                      WHERE NOT EXISTS (SELECT 1 FROM dbo.AttendanceCodes a WHERE a.CompanyId = c.Id AND a.Code = N'KL');
+                      WHERE NOT EXISTS (SELECT 1 FROM dbo.AttendanceCodes a WHERE a.CompanyId = c.Id);
                   END",
 
                 @"IF OBJECT_ID(N'dbo.HrAlerts', N'U') IS NULL
@@ -348,6 +355,45 @@ public static class DbSeeder
                           AckedAtUtc DATETIME2(0) NULL,
                           CreatedAtUtc DATETIME2(0) NOT NULL CONSTRAINT DF_tbl_HrAlerts_Created DEFAULT (SYSUTCDATETIME())
                       );
+                  END",
+
+                @"IF OBJECT_ID(N'dbo.EmployeeGroups', N'U') IS NOT NULL
+                  BEGIN
+                      INSERT INTO dbo.EmployeeGroups (CompanyId, Code, Name, IsDefault)
+                      SELECT c.Id, N'PARTTIME_HOURLY', N'Part-time (Theo giờ)', 0
+                      FROM dbo.Companies c
+                      WHERE NOT EXISTS (
+                          SELECT 1 FROM dbo.EmployeeGroups g WHERE g.CompanyId = c.Id AND g.Code = N'PARTTIME_HOURLY'
+                      );
+                  END",
+
+                @"IF OBJECT_ID(N'dbo.Projects', N'U') IS NOT NULL
+                  BEGIN
+                      IF COL_LENGTH(N'dbo.Projects', N'Objectives') IS NULL
+                          ALTER TABLE dbo.Projects ADD Objectives NVARCHAR(2000) NULL;
+                      IF COL_LENGTH(N'dbo.Projects', N'ExpectedBenefits') IS NULL
+                          ALTER TABLE dbo.Projects ADD ExpectedBenefits NVARCHAR(2000) NULL;
+                      IF COL_LENGTH(N'dbo.Projects', N'ActualOutcomes') IS NULL
+                          ALTER TABLE dbo.Projects ADD ActualOutcomes NVARCHAR(2000) NULL;
+                      IF COL_LENGTH(N'dbo.Projects', N'CompletionScore') IS NULL
+                          ALTER TABLE dbo.Projects ADD CompletionScore INT NULL;
+                      IF COL_LENGTH(N'dbo.Projects', N'CompletionRating') IS NULL
+                          ALTER TABLE dbo.Projects ADD CompletionRating VARCHAR(30) NULL;
+                      IF COL_LENGTH(N'dbo.Projects', N'EvaluationNotes') IS NULL
+                          ALTER TABLE dbo.Projects ADD EvaluationNotes NVARCHAR(2000) NULL;
+                      IF COL_LENGTH(N'dbo.Projects', N'EvaluatedByUserId') IS NULL
+                          ALTER TABLE dbo.Projects ADD EvaluatedByUserId INT NULL;
+                      IF COL_LENGTH(N'dbo.Projects', N'EvaluatedAtUtc') IS NULL
+                          ALTER TABLE dbo.Projects ADD EvaluatedAtUtc DATETIME2(0) NULL;
+                      IF COL_LENGTH(N'dbo.Projects', N'CompletedAtUtc') IS NULL
+                          ALTER TABLE dbo.Projects ADD CompletedAtUtc DATETIME2(0) NULL;
+                  END",
+                @"IF OBJECT_ID(N'dbo.Companies', N'U') IS NOT NULL
+                  BEGIN
+                      IF COL_LENGTH(N'dbo.Companies', N'Address') IS NULL
+                          ALTER TABLE dbo.Companies ADD Address NVARCHAR(500) NULL;
+                      IF COL_LENGTH(N'dbo.Companies', N'Hotline') IS NULL
+                          ALTER TABLE dbo.Companies ADD Hotline VARCHAR(50) NULL;
                   END"
             };
 
@@ -656,6 +702,14 @@ public static class DbSeeder
             await db.SaveChangesAsync();
             logger.LogInformation("Đã cấp sổ quỹ phép năm {Year} cho nhân viên NV01: 12 ngày phép", currentYear);
         }
+
+        // 8. Seed 4 biểu mẫu động chuẩn cho mọi hội sở đang hoạt động
+        var allCompanies = await db.Companies.AsNoTracking().Select(c => c.Id).ToListAsync();
+        var adminUserId = await db.Users.AsNoTracking().Where(u => u.Role == Roles.Admin).Select(u => u.Id).FirstOrDefaultAsync();
+        foreach (var cid in allCompanies)
+        {
+            await FormTemplateSeeder.SeedDefaultsForCompanyAsync(db, cid, adminUserId > 0 ? adminUserId : 1);
+        }
     }
 
     /// <summary>
@@ -668,9 +722,10 @@ public static class DbSeeder
         {
             var standard = new EmployeeGroup { CompanyId = companyId, Code = "STANDARD", Name = "Chuẩn (Global)", IsDefault = true };
             var parttime = new EmployeeGroup { CompanyId = companyId, Code = "PARTTIME", Name = "Part-time / Tạp vụ", IsDefault = false };
+            var parttimeHourly = new EmployeeGroup { CompanyId = companyId, Code = "PARTTIME_HOURLY", Name = "Part-time (Theo giờ)", IsDefault = false };
             var remote = new EmployeeGroup { CompanyId = companyId, Code = "REMOTE", Name = "Remote / Online", IsDefault = false };
 
-            db.EmployeeGroups.AddRange(standard, parttime, remote);
+            db.EmployeeGroups.AddRange(standard, parttime, parttimeHourly, remote);
             await db.SaveChangesAsync();
 
             // Khởi tạo các tham số ghi đè cho khối Part-time và Remote theo ParamCatalog.GroupDefaults
@@ -680,6 +735,20 @@ public static class DbSeeder
                 {
                     CompanyId = companyId,
                     GroupId = parttime.Id,
+                    Code = kvp.Key,
+                    Value = kvp.Value,
+                    EffectiveFrom = new DateTime(2020, 1, 1),
+                    UpdatedBy = user,
+                    UpdatedAt = DateTime.Now
+                });
+            }
+
+            foreach (var kvp in ParamCatalog.GroupDefaults("PARTTIME_HOURLY"))
+            {
+                db.ParameterValues.Add(new ParameterValue
+                {
+                    CompanyId = companyId,
+                    GroupId = parttimeHourly.Id,
                     Code = kvp.Key,
                     Value = kvp.Value,
                     EffectiveFrom = new DateTime(2020, 1, 1),
@@ -730,7 +799,7 @@ public static class DbSeeder
         }
         else
         {
-            // Tự động nâng cấp mã cũ: V -> KP, xóa NL, 1/2P -> P/2
+            // Giữ nguyên các mã ký hiệu đã được Admin thêm/sửa/xóa cho từng hội sở
             var oldV = await db.AttendanceCodes.FirstOrDefaultAsync(c => c.CompanyId == companyId && c.Code == "V");
             if (oldV != null && !await db.AttendanceCodes.AnyAsync(c => c.CompanyId == companyId && c.Code == Codes.Vacant))
             {
@@ -748,30 +817,9 @@ public static class DbSeeder
                 oldHalf.Code = "P/2";
                 oldHalf.Name = "Nghỉ phép năm 1/2 ngày";
             }
-
-            var klCode = await db.AttendanceCodes.FirstOrDefaultAsync(c => c.CompanyId == companyId && c.Code == "KL");
-            if (klCode == null)
-            {
-                db.AttendanceCodes.Add(new AttendanceCode
-                {
-                    CompanyId = companyId,
-                    Code = Codes.UnpaidLeave,
-                    Name = "Nghỉ không hưởng lương",
-                    WorkValue = 0,
-                    HolidayValue = 0,
-                    AnnualLeaveValue = 0,
-                    PaidLeaveValue = 0,
-                    FundType = 0,
-                    FundDeduct = 0,
-                    IsHalfLeave = false,
-                    Color = "E2EFDA",
-                    SortOrder = 13,
-                    IsSystem = true,
-                    Condition = "Đã hết phép năm hoặc nghỉ việc riêng không hưởng lương; có đơn xin phép được duyệt"
-                });
-            }
         }
 
         await db.SaveChangesAsync();
+        await FormTemplateSeeder.SeedDefaultsForCompanyAsync(db, companyId, 1);
     }
 }

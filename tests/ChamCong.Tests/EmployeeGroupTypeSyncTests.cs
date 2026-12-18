@@ -14,6 +14,7 @@ public class EmployeeGroupTypeSyncTests
     [InlineData("STANDARD", "REMOTE", "STANDARD")]
     [InlineData("REMOTE", "STANDARD", "REMOTE")]
     [InlineData("PARTTIME", "STANDARD", "PARTTIME")]
+    [InlineData("PARTTIME_HOURLY", "STANDARD", "PARTTIME_HOURLY")]
     public async Task Create_UsesCanonicalGroupCodeAsEmployeeType(
         string groupCode,
         string requestedType,

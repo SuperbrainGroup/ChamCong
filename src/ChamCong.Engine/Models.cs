@@ -157,6 +157,8 @@ public sealed class MonthSummary
     public decimal PaidLeaveDays { get; set; }   // L
     public decimal UnpaidDays { get; set; }      // M
     public decimal PaidDays { get; set; }        // N
+    public int TotalWorkedMinutes { get; set; }
+    public decimal TotalWorkedHours { get; set; }
     public int LateEarlyMinutes { get; set; }
     public decimal LateEarlyHours { get; set; }
     public int OtMinutes { get; set; }

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader } from '../../components/PageHeader';
+import { EmptyState, SkeletonCardGrid } from '../../components/ui/DesignPrimitives';
 import { CalendarDays, Laptop, Package, Smartphone, UserRound } from 'lucide-react';
 
 interface HeldAsset {
@@ -60,21 +61,22 @@ export const EssMyAssetsView: React.FC = () => {
   }, [fetchAssets]);
 
   return (
-    <div className="mx-auto w-full max-w-6xl space-y-5 p-4 sm:p-6">
+    <div className="admin-page-shell" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
       <PageHeader
+        className="admin-page-header"
         icon={Package}
         title="Tài sản đang giữ"
         subtitle="Danh sách thiết bị, SIM và tài khoản công ty đang cấp phát cho bạn"
       />
       {loading ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500 shadow-sm">
-          Đang tải danh sách tài sản...
-        </div>
+        <SkeletonCardGrid count={4} columnsClassName="grid gap-3 md:grid-cols-2" />
       ) : assets.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center shadow-sm">
-          <Package className="mx-auto h-9 w-9 text-slate-300" />
-          <p className="mt-3 text-sm font-bold text-slate-700">Bạn chưa được cấp phát tài sản nào.</p>
-          <p className="mt-1 text-xs text-slate-500">Nếu thông tin chưa chính xác, vui lòng liên hệ HCNS.</p>
+        <div className="sb-section-card">
+          <EmptyState
+            icon={Package}
+            title="Bạn chưa được cấp phát tài sản nào"
+            description="Nếu thông tin chưa chính xác, vui lòng liên hệ bộ phận Hành chính Nhân sự (HCNS)."
+          />
         </div>
       ) : (
         <div className="grid gap-3 md:grid-cols-2">

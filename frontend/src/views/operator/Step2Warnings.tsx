@@ -2,7 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { Period, WarningItem, AttendanceCode } from '../../types';
 import { api } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
-import { AlertTriangle, CheckCircle, Edit, Download, Filter, HelpCircle, ArrowRight } from 'lucide-react';
+import { AlertTriangle, Download, ArrowRight } from 'lucide-react';
+import { DataTable, DataTableColumn } from '../../components/DataTable';
+import { TableActionButtons } from '../../components/TableActionButtons';
 
 interface Step2WarningsProps {
   period: Period;
@@ -207,103 +209,130 @@ export const Step2Warnings: React.FC<Step2WarningsProps> = ({ period, onNextStep
           </div>
 
           {/* Table */}
-          {loading ? (
-            <div style={{ padding: '40px', textAlign: 'center', color: 'var(--neutral-500)' }}>
-              Đang tải danh sách cảnh báo...
-            </div>
-          ) : filteredItems.length === 0 ? (
-            <div style={{ padding: '40px', textAlign: 'center', color: 'var(--neutral-500)' }}>
-              Không có trường hợp cảnh báo nào phù hợp với bộ lọc.
-            </div>
-          ) : (
-            <div className="table-container">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th style={{ width: '50px', textAlign: 'center' }}>STT</th>
-                    <th>Nhân viên</th>
-                    <th style={{ textAlign: 'center' }}>Ngày công</th>
-                    <th style={{ textAlign: 'center' }}>Giờ vào - ra</th>
-                    <th style={{ textAlign: 'center' }}>Mã hiện tại</th>
-                    <th>Nội dung cảnh báo</th>
-                    <th>Giải trình / Chỉnh sửa</th>
-                    <th style={{ textAlign: 'center', width: '100px' }}>Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredItems.map((item, idx) => {
-                    const isUnres = (item.code === '?' || item.code === 'V' || item.code === 'KP') && !item.isManual;
-                    return (
-                      <tr key={item.id} style={{ backgroundColor: isUnres ? '#fffbeb' : undefined }}>
-                        <td style={{ textAlign: 'center' }}>{idx + 1}</td>
-                        <td>
-                          <div style={{ fontWeight: 700, color: 'var(--neutral-900)' }}>{item.fullName}</div>
-                          <div style={{ fontSize: '11px', color: 'var(--neutral-500)' }}>
-                            Mã: {item.employeeCode} {item.machineCode ? `· Máy: ${item.machineCode}` : ''}
-                          </div>
-                        </td>
-                        <td style={{ textAlign: 'center', fontWeight: 600 }}>
-                          {new Date(item.date).toLocaleDateString('vi-VN')}
-                        </td>
-                        <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                          <span style={{ color: item.inTime ? 'var(--neutral-900)' : 'var(--danger)', fontWeight: 600 }}>
-                            {item.inTime || '--:--:--'}
-                          </span>
-                          {' → '}
-                          <span style={{ color: item.outTime ? 'var(--neutral-900)' : 'var(--danger)', fontWeight: 600 }}>
-                            {item.outTime || '--:--:--'}
-                          </span>
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <span
-                            className="badge"
-                            style={{
-                              backgroundColor: item.code === '?' ? '#fef3c7' : (item.code === 'V' || item.code === 'KP' ? '#fee2e2' : 'var(--neutral-100)'),
-                              color: item.code === '?' ? '#92400e' : (item.code === 'V' || item.code === 'KP' ? '#991b1b' : 'var(--neutral-800)'),
-                              fontWeight: 800,
-                              fontSize: '13px'
-                            }}
-                          >
-                            {item.code || '-'}
-                          </span>
-                        </td>
-                        <td style={{ maxWidth: '280px' }}>
-                          <div style={{ color: isUnres ? 'var(--danger-text)' : 'var(--neutral-700)', fontSize: '12px' }}>
-                            {item.warnings || (item.code === '?' ? 'Nghi vấn thiếu lượt quẹt' : 'Không có dữ liệu quẹt trong ngày')}
-                          </div>
-                        </td>
-                        <td style={{ maxWidth: '240px' }}>
-                          {item.isManual ? (
-                            <div>
-                              <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--success-text)' }}>
-                                {item.manualReason}
-                              </div>
-                              <div style={{ fontSize: '10px', color: 'var(--neutral-500)' }}>
-                                Bởi {item.manualBy}
-                              </div>
-                            </div>
-                          ) : (
-                            <span style={{ fontSize: '12px', color: 'var(--neutral-400)', fontStyle: 'italic' }}>
-                              Chưa có giải trình
-                            </span>
-                          )}
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <button
-                            className={`btn btn-sm ${isUnres ? 'btn-primary' : 'btn-secondary'}`}
-                            onClick={() => handleOpenModal(item)}
-                          >
-                            <Edit size={14} />
-                            <span>{isUnres ? 'Xử lý' : 'Sửa'}</span>
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <DataTable<WarningItem>
+            flat
+            data={filteredItems}
+            loading={loading}
+            loadingText="Đang tải danh sách cảnh báo..."
+            emptyMessage="Không có trường hợp cảnh báo nào phù hợp với bộ lọc."
+            rowKey={(item) => item.id}
+            itemLabel="cảnh báo"
+            rowClassName={(item) => {
+              const isUnres = (item.code === '?' || item.code === 'V' || item.code === 'KP') && !item.isManual;
+              return isUnres ? 'bg-amber-50/70' : '';
+            }}
+            columns={[
+              { key: 'stt', header: 'STT', width: 52, align: 'center', render: (_item, idx) => idx + 1 },
+              {
+                key: 'employee',
+                header: 'Nhân viên',
+                render: (item) => (
+                  <div>
+                    <div style={{ fontWeight: 700, color: 'var(--neutral-900)' }}>{item.fullName}</div>
+                    <div style={{ fontSize: '11px', color: 'var(--neutral-500)' }}>
+                      Mã: {item.employeeCode} {item.machineCode ? `· Máy: ${item.machineCode}` : ''}
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                key: 'date',
+                header: 'Ngày công',
+                align: 'center',
+                nowrap: true,
+                render: (item) => <span style={{ fontWeight: 600 }}>{new Date(item.date).toLocaleDateString('vi-VN')}</span>,
+              },
+              {
+                key: 'time',
+                header: 'Giờ vào - ra',
+                align: 'center',
+                nowrap: true,
+                render: (item) => (
+                  <>
+                    <span style={{ color: item.inTime ? 'var(--neutral-900)' : 'var(--danger)', fontWeight: 600 }}>
+                      {item.inTime || '--:--:--'}
+                    </span>
+                    {' → '}
+                    <span style={{ color: item.outTime ? 'var(--neutral-900)' : 'var(--danger)', fontWeight: 600 }}>
+                      {item.outTime || '--:--:--'}
+                    </span>
+                  </>
+                ),
+              },
+              {
+                key: 'code',
+                header: 'Mã hiện tại',
+                align: 'center',
+                nowrap: true,
+                render: (item) => (
+                  <span
+                    className="badge"
+                    style={{
+                      backgroundColor:
+                        item.code === '?'
+                          ? '#fef3c7'
+                          : item.code === 'V' || item.code === 'KP'
+                          ? '#fee2e2'
+                          : 'var(--neutral-100)',
+                      color:
+                        item.code === '?'
+                          ? '#92400e'
+                          : item.code === 'V' || item.code === 'KP'
+                          ? '#991b1b'
+                          : 'var(--neutral-800)',
+                      fontWeight: 800,
+                      fontSize: '13px',
+                    }}
+                  >
+                    {item.code || '-'}
+                  </span>
+                ),
+              },
+              {
+                key: 'warning',
+                header: 'Nội dung cảnh báo',
+                render: (item) => {
+                  const isUnres = (item.code === '?' || item.code === 'V' || item.code === 'KP') && !item.isManual;
+                  return (
+                    <div style={{ color: isUnres ? 'var(--danger-text)' : 'var(--neutral-700)', fontSize: '12px', maxWidth: '260px' }}>
+                      {item.warnings || (item.code === '?' ? 'Nghi vấn thiếu lượt quẹt' : 'Không có dữ liệu quẹt trong ngày')}
+                    </div>
+                  );
+                },
+              },
+              {
+                key: 'manual',
+                header: 'Giải trình / Chỉnh sửa',
+                render: (item) =>
+                  item.isManual ? (
+                    <div style={{ maxWidth: '240px' }}>
+                      <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--success-text)' }}>{item.manualReason}</div>
+                      <div style={{ fontSize: '10px', color: 'var(--neutral-500)' }}>Bởi {item.manualBy}</div>
+                    </div>
+                  ) : (
+                    <span style={{ fontSize: '12px', color: 'var(--neutral-400)', fontStyle: 'italic' }}>
+                      Chưa có giải trình
+                    </span>
+                  ),
+              },
+              {
+                key: 'actions',
+                header: 'Thao tác',
+                width: 85,
+                align: 'right',
+                nowrap: true,
+                render: (item) => {
+                  const isUnres = (item.code === '?' || item.code === 'V' || item.code === 'KP') && !item.isManual;
+                  return (
+                    <TableActionButtons
+                      onEdit={() => handleOpenModal(item)}
+                      editTitle={isUnres ? 'Xử lý & giải trình ngày công' : 'Chỉnh sửa giải trình'}
+                    />
+                  );
+                },
+              },
+            ] as DataTableColumn<WarningItem>[]}
+          />
         </div>
       </div>
 

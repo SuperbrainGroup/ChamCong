@@ -44,6 +44,9 @@ import { api } from '../../api/client';
 import { Candidate, CandidateInterview, CandidatePipelineStage, Department, Employee, JobPosition, User } from '../../types';
 import { PageHeader } from '../../components/PageHeader';
 import { AdminModal } from '../../components/AdminModal';
+import { DateInput } from '../../components/DateInput';
+import { DataTable, DataTableColumn } from '../../components/DataTable';
+import { TableActionButtons } from '../../components/TableActionButtons';
 
 interface RecruitmentManagerProps {
   onBack?: () => void;
@@ -81,84 +84,84 @@ const PIPELINE_STAGES: {
   badgeColor: string;
   description: string;
 }[] = [
-  {
-    key: 'NEW',
-    label: 'Tiếp nhận mới',
-    stepNum: 1,
-    color: '#0056B3',
-    borderColor: '#93C5FD',
-    bgLight: '#EFF6FF',
-    badgeBg: '#DBEAFE',
-    badgeColor: '#1E40AF',
-    description: 'Hồ sơ mới gửi về từ các kênh'
-  },
-  {
-    key: 'SCREENING',
-    label: 'Sàng lọc hồ sơ',
-    stepNum: 2,
-    color: '#0284C7',
-    borderColor: '#BAE6FD',
-    bgLight: '#F0F9FF',
-    badgeBg: '#E0F2FE',
-    badgeColor: '#0369A1',
-    description: 'Đánh giá CV & liên hệ sơ bộ'
-  },
-  {
-    key: 'INTERVIEW_1',
-    label: 'Phỏng vấn Vòng 1',
-    stepNum: 3,
-    color: '#7C3AED',
-    borderColor: '#DDD6FE',
-    bgLight: '#FAF5FF',
-    badgeBg: '#EDE9FE',
-    badgeColor: '#6D28D9',
-    description: 'Đánh giá thái độ, văn hóa & ngoại hình'
-  },
-  {
-    key: 'INTERVIEW_2',
-    label: 'Vòng 2 / Dạy thử',
-    stepNum: 4,
-    color: '#9333EA',
-    borderColor: '#E9D5FF',
-    bgLight: '#FAF5FF',
-    badgeBg: '#F3E8FF',
-    badgeColor: '#7E22CE',
-    description: 'Dạy thử toán trí tuệ & kỹ năng sư phạm'
-  },
-  {
-    key: 'OFFER',
-    label: 'Đề nghị nhận việc',
-    stepNum: 5,
-    color: '#D97706',
-    borderColor: '#FDE68A',
-    bgLight: '#FFFBEB',
-    badgeBg: '#FEF3C7',
-    badgeColor: '#B45309',
-    description: 'Gửi thư mời nhận việc & lương thưởng'
-  },
-  {
-    key: 'HIRED',
-    label: 'Đã trúng tuyển',
-    stepNum: 6,
-    color: '#16A34A',
-    borderColor: '#A7F3D0',
-    bgLight: '#F0FDF4',
-    badgeBg: '#DCFCE7',
-    badgeColor: '#15803D',
-    description: 'Đồng ý nhận việc, chờ Onboarding'
-  },
-  {
-    key: 'TALENT_POOL',
-    label: 'Kho tiềm năng',
-    stepNum: 7,
-    color: '#475569',
-    borderColor: '#CBD5E1',
-    bgLight: '#F8FAFC',
-    badgeBg: '#E2E8F0',
-    badgeColor: '#334155',
-    description: 'Lưu trữ để liên hệ cho các đợt tuyển sau'
-  }
-];
+    {
+      key: 'NEW',
+      label: 'Tiếp nhận mới',
+      stepNum: 1,
+      color: '#0056B3',
+      borderColor: '#93C5FD',
+      bgLight: '#EFF6FF',
+      badgeBg: '#DBEAFE',
+      badgeColor: '#1E40AF',
+      description: 'Hồ sơ mới gửi về từ các kênh'
+    },
+    {
+      key: 'SCREENING',
+      label: 'Sàng lọc hồ sơ',
+      stepNum: 2,
+      color: '#0284C7',
+      borderColor: '#BAE6FD',
+      bgLight: '#F0F9FF',
+      badgeBg: '#E0F2FE',
+      badgeColor: '#0369A1',
+      description: 'Đánh giá CV & liên hệ sơ bộ'
+    },
+    {
+      key: 'INTERVIEW_1',
+      label: 'Phỏng vấn Vòng 1',
+      stepNum: 3,
+      color: '#7C3AED',
+      borderColor: '#DDD6FE',
+      bgLight: '#FAF5FF',
+      badgeBg: '#EDE9FE',
+      badgeColor: '#6D28D9',
+      description: 'Đánh giá thái độ, văn hóa & ngoại hình'
+    },
+    {
+      key: 'INTERVIEW_2',
+      label: 'Vòng 2 / Dạy thử',
+      stepNum: 4,
+      color: '#9333EA',
+      borderColor: '#E9D5FF',
+      bgLight: '#FAF5FF',
+      badgeBg: '#F3E8FF',
+      badgeColor: '#7E22CE',
+      description: 'Dạy thử toán trí tuệ & kỹ năng sư phạm'
+    },
+    {
+      key: 'OFFER',
+      label: 'Đề nghị nhận việc',
+      stepNum: 5,
+      color: '#D97706',
+      borderColor: '#FDE68A',
+      bgLight: '#FFFBEB',
+      badgeBg: '#FEF3C7',
+      badgeColor: '#B45309',
+      description: 'Gửi thư mời nhận việc & lương thưởng'
+    },
+    {
+      key: 'HIRED',
+      label: 'Đã trúng tuyển',
+      stepNum: 6,
+      color: '#16A34A',
+      borderColor: '#A7F3D0',
+      bgLight: '#F0FDF4',
+      badgeBg: '#DCFCE7',
+      badgeColor: '#15803D',
+      description: 'Đồng ý nhận việc, chờ Onboarding'
+    },
+    {
+      key: 'TALENT_POOL',
+      label: 'Kho tiềm năng',
+      stepNum: 7,
+      color: '#475569',
+      borderColor: '#CBD5E1',
+      bgLight: '#F8FAFC',
+      badgeBg: '#E2E8F0',
+      badgeColor: '#334155',
+      description: 'Lưu trữ để liên hệ cho các đợt tuyển sau'
+    }
+  ];
 
 export const RecruitmentManager: React.FC<RecruitmentManagerProps> = ({ onBack }) => {
   const { user, selectedCompany, companies } = useAuth();
@@ -686,7 +689,7 @@ export const RecruitmentManager: React.FC<RecruitmentManagerProps> = ({ onBack }
       />
 
       {/* 5 thẻ chỉ số tuyển dụng */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5 gap-4 mt-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5 gap-4">
         {/* Card 1: Tổng ứng viên */}
         <div className="card p-4 hover:shadow-md transition-all shadow-xs flex items-center justify-between">
           <div className="min-w-0">
@@ -1302,252 +1305,245 @@ export const RecruitmentManager: React.FC<RecruitmentManagerProps> = ({ onBack }
 
       {/* VIEW 2: BẢNG DANH SÁCH CHI TIẾT */}
       {viewMode === 'table' && (
-        <div className="card" style={{ borderRadius: '16px', border: '1px solid #E2E8F0', overflow: 'hidden' }}>
-          <div style={{ overflowX: 'auto' }}>
-            <table className="table" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-              <thead>
-                <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', textAlign: 'left' }}>
-                  <th style={{ padding: '14px 16px', width: '50px', textAlign: 'center' }}>STT</th>
-                  <th style={{ padding: '14px 16px' }}>ỨNG VIÊN</th>
-                  <th style={{ padding: '14px 16px' }}>VỊ TRÍ TUYỂN DỤNG</th>
-                  <th style={{ padding: '14px 16px' }}>LIÊN HỆ & NGUỒN</th>
-                  <th style={{ padding: '14px 16px', textAlign: 'center' }}>GIAI ĐOẠN PHỄU</th>
-                  <th style={{ padding: '14px 16px', textAlign: 'center' }}>ĐÁNH GIÁ PV</th>
-                  <th style={{ padding: '14px 16px', textAlign: 'center' }}>HỒ SƠ CV</th>
-                  <th style={{ padding: '14px 16px', textAlign: 'center' }}>TIẾP NHẬN CHÍNH THỨC</th>
-                  <th style={{ padding: '14px 16px', textAlign: 'center', width: '120px' }}>THAO TÁC</th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading ? (
-                  <tr>
-                    <td colSpan={9} style={{ padding: '50px', textAlign: 'center', color: '#94A3B8' }}>
-                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
-                        <div style={{ width: '32px', height: '32px', border: '3px solid #E2E8F0', borderTopColor: '#0056B3', borderRadius: '50%', animation: 'spin 1s linear infinite' }} />
-                        <span>Đang tải danh sách hồ sơ ứng viên...</span>
-                      </div>
-                    </td>
-                  </tr>
-                ) : filteredCandidates.length === 0 ? (
-                  <tr>
-                    <td colSpan={9} style={{ padding: '50px', textAlign: 'center', color: '#94A3B8' }}>
-                      Không tìm thấy ứng viên nào phù hợp với bộ lọc hiện tại.
-                    </td>
-                  </tr>
+        <DataTable<Candidate>
+          data={filteredCandidates}
+          loading={loading}
+          loadingText="Đang tải danh sách hồ sơ ứng viên..."
+          emptyMessage="Không tìm thấy ứng viên nào phù hợp với bộ lọc hiện tại."
+          rowKey={(c) => c.id}
+          itemLabel="ứng viên"
+          columns={[
+            {
+              key: 'stt',
+              header: 'STT',
+              width: 56,
+              align: 'center',
+              render: (_c, idx) => <span style={{ color: '#94A3B8', fontWeight: 600 }}>{idx + 1}</span>,
+            },
+            {
+              key: 'candidate',
+              header: 'Ứng viên',
+              render: (c) => (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                  <div
+                    style={{
+                      width: '38px',
+                      height: '38px',
+                      borderRadius: '10px',
+                      background: getAvatarGradient(c.fullName),
+                      color: '#fff',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontWeight: 800,
+                      fontSize: '13px',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {getInitials(c.fullName)}
+                  </div>
+                  <div>
+                    <div
+                      style={{ fontWeight: 800, color: '#0F172A', cursor: 'pointer' }}
+                      onClick={() => handleOpenDetailModal(c)}
+                    >
+                      {c.fullName}
+                    </div>
+                    <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
+                      {c.gender ? `${c.gender} • ` : ''}
+                      {c.dateOfBirth ? `${new Date(c.dateOfBirth).toLocaleDateString('vi-VN')} ` : ''}
+                      {c.expectedSalary ? `• Lương: ${c.expectedSalary.toLocaleString('vi-VN')} đ` : ''}
+                    </div>
+                  </div>
+                </div>
+              ),
+            },
+            {
+              key: 'position',
+              header: 'Vị trí tuyển dụng',
+              render: (c) => (
+                <div>
+                  <div style={{ fontWeight: 700, color: '#0056B3' }}>
+                    {c.positionTitle || 'Chưa nhập chức danh'}
+                  </div>
+                  <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
+                    {c.companyName}
+                  </div>
+                </div>
+              ),
+            },
+            {
+              key: 'contact',
+              header: 'Liên hệ & Nguồn',
+              render: (c) => (
+                <div>
+                  <div style={{ fontWeight: 600, color: '#0F172A' }}>{c.phone}</div>
+                  <div style={{ fontSize: '11px', color: '#64748B' }}>{c.email || 'Chưa có email'}</div>
+                  {c.source && (
+                    <span
+                      style={{
+                        display: 'inline-block',
+                        fontSize: '10px',
+                        color: '#0369A1',
+                        background: '#E0F2FE',
+                        padding: '1px 6px',
+                        borderRadius: '4px',
+                        marginTop: '3px',
+                        fontWeight: 600,
+                      }}
+                    >
+                      {c.source}
+                    </span>
+                  )}
+                </div>
+              ),
+            },
+            {
+              key: 'stage',
+              header: 'Giai đoạn phễu',
+              align: 'center',
+              nowrap: true,
+              render: (c) => {
+                const stageConfig = PIPELINE_STAGES.find((s) => s.key === c.pipelineStage);
+                return (
+                  <select
+                    className="form-control form-control-sm"
+                    value={c.pipelineStage}
+                    onChange={(e) => handleQuickChangeStage(c.id, e.target.value as any)}
+                    style={{
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      padding: '4px 10px',
+                      width: '160px',
+                      borderRadius: '8px',
+                      borderColor: stageConfig?.borderColor || '#CBD5E1',
+                      background: stageConfig?.bgLight || '#FFFFFF',
+                      color: stageConfig?.color || '#0F172A',
+                    }}
+                  >
+                    {PIPELINE_STAGES.map((s) => (
+                      <option key={s.key} value={s.key}>
+                        {s.stepNum}. {s.label}
+                      </option>
+                    ))}
+                  </select>
+                );
+              },
+            },
+            {
+              key: 'interviews',
+              header: 'Đánh giá PV',
+              align: 'center',
+              nowrap: true,
+              render: (c) => (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-xs"
+                  onClick={() => handleOpenDetailModal(c)}
+                  style={{
+                    borderRadius: '8px',
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '5px',
+                  }}
+                >
+                  <MessageSquare size={13} color="#7C3AED" />
+                  <span>{c.interviewCount} vòng</span>
+                </button>
+              ),
+            },
+            {
+              key: 'cv',
+              header: 'Hồ sơ CV',
+              align: 'center',
+              nowrap: true,
+              render: (c) =>
+                c.cvFilePath ? (
+                  <a
+                    href={c.cvFilePath}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-secondary btn-xs"
+                    style={{
+                      borderRadius: '8px',
+                      color: '#0056B3',
+                      borderColor: '#BFDBFE',
+                      background: '#EFF6FF',
+                      fontWeight: 700,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                    }}
+                  >
+                    <FileText size={12} />
+                    <span>Xem CV</span>
+                  </a>
                 ) : (
-                  filteredCandidates.map((c, idx) => {
-                    const stageConfig = PIPELINE_STAGES.find((s) => s.key === c.pipelineStage);
-                    return (
-                      <tr key={c.id} style={{ borderBottom: '1px solid #F1F5F9', transition: 'background 0.15s' }}>
-                        <td style={{ padding: '14px 16px', textAlign: 'center', color: '#94A3B8', fontWeight: 600 }}>
-                          {idx + 1}
-                        </td>
-
-                        {/* Ứng viên */}
-                        <td style={{ padding: '14px 16px' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                            <div style={{
-                              width: '38px',
-                              height: '38px',
-                              borderRadius: '10px',
-                              background: getAvatarGradient(c.fullName),
-                              color: '#fff',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              fontWeight: 800,
-                              fontSize: '13px',
-                              flexShrink: 0
-                            }}>
-                              {getInitials(c.fullName)}
-                            </div>
-                            <div>
-                              <div
-                                style={{ fontWeight: 800, color: '#0F172A', cursor: 'pointer' }}
-                                onClick={() => handleOpenDetailModal(c)}
-                              >
-                                {c.fullName}
-                              </div>
-                              <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
-                                {c.gender ? `${c.gender} • ` : ''}
-                                {c.dateOfBirth ? `${new Date(c.dateOfBirth).toLocaleDateString('vi-VN')} ` : ''}
-                                {c.expectedSalary ? `• Lương: ${c.expectedSalary.toLocaleString('vi-VN')} đ` : ''}
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-
-                        {/* Vị trí tuyển dụng */}
-                        <td style={{ padding: '14px 16px' }}>
-                          <div style={{ fontWeight: 700, color: '#0056B3' }}>
-                            {c.positionTitle || 'Chưa nhập chức danh'}
-                          </div>
-                          <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
-                            {c.companyName}
-                          </div>
-                        </td>
-
-                        {/* Liên hệ & Nguồn */}
-                        <td style={{ padding: '14px 16px' }}>
-                          <div style={{ fontWeight: 600, color: '#0F172A' }}>{c.phone}</div>
-                          <div style={{ fontSize: '11px', color: '#64748B' }}>{c.email || 'Chưa có email'}</div>
-                          {c.source && (
-                            <span style={{
-                              display: 'inline-block',
-                              fontSize: '10px',
-                              color: '#0369A1',
-                              background: '#E0F2FE',
-                              padding: '1px 6px',
-                              borderRadius: '4px',
-                              marginTop: '3px',
-                              fontWeight: 600
-                            }}>
-                              {c.source}
-                            </span>
-                          )}
-                        </td>
-
-                        {/* Trạng thái phễu */}
-                        <td style={{ padding: '14px 16px', textAlign: 'center' }}>
-                          <select
-                            className="form-control form-control-sm"
-                            value={c.pipelineStage}
-                            onChange={(e) => handleQuickChangeStage(c.id, e.target.value as any)}
-                            style={{
-                              fontSize: '12px',
-                              fontWeight: 700,
-                              padding: '4px 10px',
-                              width: '160px',
-                              borderRadius: '8px',
-                              borderColor: stageConfig?.borderColor || '#CBD5E1',
-                              background: stageConfig?.bgLight || '#FFFFFF',
-                              color: stageConfig?.color || '#0F172A'
-                            }}
-                          >
-                            {PIPELINE_STAGES.map((s) => (
-                              <option key={s.key} value={s.key}>{s.stepNum}. {s.label}</option>
-                            ))}
-                          </select>
-                        </td>
-
-                        {/* Vòng PV */}
-                        <td style={{ padding: '14px 16px', textAlign: 'center' }}>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-xs"
-                            onClick={() => handleOpenDetailModal(c)}
-                            style={{
-                              borderRadius: '8px',
-                              fontWeight: 700,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '5px'
-                            }}
-                          >
-                            <MessageSquare size={13} color="#7C3AED" />
-                            <span>{c.interviewCount} vòng</span>
-                          </button>
-                        </td>
-
-                        {/* Xem CV */}
-                        <td style={{ padding: '14px 16px', textAlign: 'center' }}>
-                          {c.cvFilePath ? (
-                            <a
-                              href={c.cvFilePath}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="btn btn-secondary btn-xs"
-                              style={{
-                                borderRadius: '8px',
-                                color: '#0056B3',
-                                borderColor: '#BFDBFE',
-                                background: '#EFF6FF',
-                                fontWeight: 700,
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px'
-                              }}
-                            >
-                              <FileText size={12} />
-                              <span>Xem CV</span>
-                            </a>
-                          ) : (
-                            <span style={{ fontSize: '11px', color: '#94A3B8' }}>Chưa nộp</span>
-                          )}
-                        </td>
-
-                        {/* Tiếp nhận chính thức */}
-                        <td style={{ padding: '14px 16px', textAlign: 'center' }}>
-                          {c.convertedEmployeeId ? (
-                            <span style={{
-                              fontSize: '11px',
-                              fontWeight: 800,
-                              color: '#15803D',
-                              background: '#DCFCE7',
-                              border: '1px solid #86EFAC',
-                              padding: '3px 8px',
-                              borderRadius: '6px',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px'
-                            }}>
-                              <Check size={12} /> NV: {c.convertedEmployeeCode}
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              className="btn btn-xs"
-                              onClick={() => handleOpenConvertModal(c)}
-                              style={{
-                                background: 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
-                                color: '#ffffff',
-                                border: 'none',
-                                borderRadius: '7px',
-                                padding: '4px 10px',
-                                fontWeight: 800,
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                boxShadow: '0 2px 6px rgba(22, 163, 74, 0.25)'
-                              }}
-                            >
-                              <Sparkles size={12} color="#FFC72C" />
-                              <span>1-Click Convert</span>
-                            </button>
-                          )}
-                        </td>
-
-                        {/* Thao tác */}
-                        <td style={{ padding: '14px 16px', textAlign: 'center' }}>
-                          <div style={{ display: 'flex', gap: '6px', justifyContent: 'center' }}>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-xs"
-                              title="Chỉnh sửa hồ sơ"
-                              onClick={() => handleOpenCandidateModal(c)}
-                              style={{ borderRadius: '7px', padding: '5px' }}
-                            >
-                              <Edit2 size={13} />
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-danger btn-xs"
-                              title="Xóa hồ sơ ứng viên"
-                              onClick={() => handleDeleteCandidate(c)}
-                              style={{ borderRadius: '7px', padding: '5px' }}
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                  <span style={{ fontSize: '11px', color: '#94A3B8' }}>Chưa nộp</span>
+                ),
+            },
+            {
+              key: 'converted',
+              header: 'Tiếp nhận chính thức',
+              align: 'center',
+              nowrap: true,
+              render: (c) =>
+                c.convertedEmployeeId ? (
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: 800,
+                      color: '#15803D',
+                      background: '#DCFCE7',
+                      border: '1px solid #86EFAC',
+                      padding: '3px 8px',
+                      borderRadius: '6px',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '4px',
+                    }}
+                  >
+                    <Check size={12} /> NV: {c.convertedEmployeeCode}
+                  </span>
+                ) : (
+                  <span style={{ fontSize: '11px', color: '#94A3B8' }}>Chưa chuyển đổi</span>
+                ),
+            },
+            {
+              key: 'actions',
+              header: 'Thao tác',
+              width: 130,
+              align: 'right',
+              nowrap: true,
+              render: (c) => (
+                <TableActionButtons
+                  onEdit={() => handleOpenCandidateModal(c)}
+                  editTitle="Chỉnh sửa hồ sơ ứng viên"
+                  onDelete={() => handleDeleteCandidate(c)}
+                  deleteTitle="Xóa hồ sơ ứng viên"
+                  extraActions={[
+                    {
+                      key: 'detail',
+                      label: 'Chi tiết & Đánh giá PV',
+                      icon: <Eye size={14} />,
+                      variant: 'primary',
+                      onClick: () => handleOpenDetailModal(c),
+                    },
+                    {
+                      key: 'convert',
+                      label: 'Tiếp nhận chính thức (1-Click)',
+                      icon: <Sparkles size={14} />,
+                      variant: 'success',
+                      hidden: Boolean(c.convertedEmployeeId),
+                      onClick: () => handleOpenConvertModal(c),
+                    },
+                  ]}
+                />
+              ),
+            },
+          ] as DataTableColumn<Candidate>[]}
+        />
       )}
 
       {/* Thêm / chỉnh sửa ứng viên */}
@@ -1560,267 +1556,267 @@ export const RecruitmentManager: React.FC<RecruitmentManagerProps> = ({ onBack }
           maxWidth="680px"
           onClose={() => setShowCandidateModal(false)}
         >
-            <form onSubmit={handleSaveCandidate} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Cơ sở ứng tuyển *</label>
-                  <select
-                    className="form-control"
-                    value={candCompanyId}
-                    onChange={async (e) => {
-                      const companyId = Number(e.target.value);
-                      setCandCompanyId(companyId);
-                      setCandPositionId('');
-                      setCandPositionTitle('');
-                      try {
-                        const response = await api.get<JobPosition[]>(`/job-positions?companyId=${companyId}`);
-                        setJobPositions(response.data);
-                      } catch (error: any) {
-                        toast.error(error.response?.data?.message || 'Không thể tải danh mục vị trí.');
-                      }
-                    }}
-                    required
-                    style={{ borderRadius: '10px' }}
-                  >
-                    {companies.map((company) => (
-                      <option key={company.id} value={company.id}>{company.name}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Vị trí ứng tuyển</label>
-                  <select
-                    className="form-control"
-                    value={candPositionId}
-                    onChange={(e) => {
-                      const positionId = e.target.value ? Number(e.target.value) : '';
-                      setCandPositionId(positionId);
-                      setCandPositionTitle(positionId ? jobPositions.find(position => position.id === positionId)?.title || '' : '');
-                    }}
-                    style={{ borderRadius: '10px' }}
-                  >
-                    <option value="">-- Chưa gắn vị trí chuẩn --</option>
-                    {jobPositions.filter(position => position.companyId === candCompanyId && position.isActive).map(position => (
-                      <option key={position.id} value={position.id}>{position.departmentName} · {position.title}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-              {!candPositionId && (
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Chức danh tự do (tương thích hồ sơ cũ)</label>
-                  <input
-                    className="form-control"
-                    value={candPositionTitle}
-                    onChange={(e) => setCandPositionTitle(e.target.value)}
-                    maxLength={150}
-                    placeholder="Ví dụ: Giáo viên, Tư vấn tuyển sinh"
-                    style={{ borderRadius: '10px' }}
-                  />
-                </div>
-              )}
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Họ và tên ứng viên *</label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    placeholder="VD: Trần Thu Thảo"
-                    value={candFullName}
-                    onChange={(e) => setCandFullName(e.target.value)}
-                    required
-                    style={{ borderRadius: '10px' }}
-                  />
-                </div>
-
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Số điện thoại liên hệ *</label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    placeholder="VD: 0918 234 567"
-                    value={candPhone}
-                    onChange={(e) => setCandPhone(e.target.value)}
-                    required
-                    style={{ borderRadius: '10px' }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Email liên hệ</label>
-                  <input
-                    type="email"
-                    className="form-control"
-                    placeholder="ungvien@gmail.com"
-                    value={candEmail}
-                    onChange={(e) => setCandEmail(e.target.value)}
-                    style={{ borderRadius: '10px' }}
-                  />
-                </div>
-
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Giới tính & Ngày sinh</label>
-                  <div style={{ display: 'flex', gap: '10px' }}>
-                    <select
-                      className="form-control"
-                      value={candGender}
-                      onChange={(e) => setCandGender(e.target.value as any)}
-                      style={{ width: '95px', borderRadius: '10px' }}
-                    >
-                      <option value="">Giới tính</option>
-                      <option value="Nam">Nam</option>
-                      <option value="Nữ">Nữ</option>
-                    </select>
-                    <input
-                      type="date"
-                      className="form-control"
-                      value={candDob}
-                      onChange={(e) => setCandDob(e.target.value)}
-                      style={{ borderRadius: '10px' }}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Kênh nguồn ứng tuyển</label>
-                  <select
-                    className="form-control"
-                    value={candSource}
-                    onChange={(e) => setCandSource(e.target.value)}
-                    style={{ borderRadius: '10px' }}
-                  >
-                    <option value="Facebook">Facebook Ads / Fanpage Superbrain</option>
-                    <option value="TopCV">TopCV</option>
-                    <option value="VietnamWorks">VietnamWorks</option>
-                    <option value="Referral">Người quen giới thiệu</option>
-                    <option value="Walkin">Nộp trực tiếp tại trung tâm</option>
-                    <option value="Other">Kênh khác</option>
-                  </select>
-                </div>
-
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Mức lương mong muốn (VNĐ)</label>
-                  <input
-                    type="number"
-                    className="form-control"
-                    placeholder="VD: 12000000"
-                    value={candExpectedSalary}
-                    onChange={(e) => setCandExpectedSalary(e.target.value ? Number(e.target.value) : '')}
-                    style={{ borderRadius: '10px' }}
-                  />
-                </div>
-              </div>
-
-              {/* Tags & Kỹ năng nổi bật */}
+          <form onSubmit={handleSaveCandidate} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
               <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>
-                  Kỹ năng & Điểm nổi bật (Tags)
-                </label>
-                <input
-                  type="text"
-                  className="form-control"
-                  placeholder="Toán trí tuệ, Kỹ năng sư phạm, Giọng chuẩn, 2 năm kinh nghiệm (ngăn cách bằng dấu phẩy)"
-                  value={candTags}
-                  onChange={(e) => setCandTags(e.target.value)}
-                  style={{ borderRadius: '10px' }}
-                />
-              </div>
-
-              {/* Upload CV Dropzone */}
-              <div style={{
-                background: '#F8FAFC',
-                padding: '16px 18px',
-                borderRadius: '12px',
-                border: '1.5px dashed #CBD5E1',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '10px'
-              }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <label className="form-label" style={{ fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '6px', color: '#0056B3' }}>
-                    <FileText size={16} />
-                    <span>Tài Liệu Hồ Sơ CV Ứng Viên (PDF / Word)</span>
-                  </label>
-                  {candCvFilePath && (
-                    <a
-                      href={candCvFilePath}
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{ fontSize: '12px', color: '#0056B3', fontWeight: 700, textDecoration: 'underline' }}
-                    >
-                      Xem file CV đã tải
-                    </a>
-                  )}
-                </div>
-
-                <input
-                  type="file"
-                  ref={fileInputRef}
-                  onChange={handleCvUpload}
-                  style={{ display: 'none' }}
-                  accept=".pdf,.docx,.doc,.png,.jpg,.jpeg"
-                />
-
-                <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    disabled={uploadingCv}
-                    onClick={() => fileInputRef.current?.click()}
-                    style={{ display: 'flex', alignItems: 'center', gap: '6px', borderRadius: '8px' }}
-                  >
-                    <Upload size={14} />
-                    <span>{uploadingCv ? 'Đang tải lên...' : 'Chọn file CV tải lên'}</span>
-                  </button>
-                  <span style={{ fontSize: '12px', color: '#64748B' }}>
-                    Hỗ trợ tệp PDF, DOCX dung lượng tối đa 20MB
-                  </span>
-                </div>
-              </div>
-
-              {/* Giai đoạn phễu */}
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Giai đoạn khởi đầu trên phễu</label>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Cơ sở ứng tuyển *</label>
                 <select
                   className="form-control"
-                  value={candPipelineStage}
-                  onChange={(e) => setCandPipelineStage(e.target.value as any)}
+                  value={candCompanyId}
+                  onChange={async (e) => {
+                    const companyId = Number(e.target.value);
+                    setCandCompanyId(companyId);
+                    setCandPositionId('');
+                    setCandPositionTitle('');
+                    try {
+                      const response = await api.get<JobPosition[]>(`/job-positions?companyId=${companyId}`);
+                      setJobPositions(response.data);
+                    } catch (error: any) {
+                      toast.error(error.response?.data?.message || 'Không thể tải danh mục vị trí.');
+                    }
+                  }}
+                  required
                   style={{ borderRadius: '10px' }}
                 >
-                  {PIPELINE_STAGES.map((s) => (
-                    <option key={s.key} value={s.key}>{s.stepNum}. {s.label}</option>
+                  {companies.map((company) => (
+                    <option key={company.id} value={company.id}>{company.name}</option>
                   ))}
                 </select>
               </div>
 
-              {/* Action Buttons */}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Vị trí ứng tuyển</label>
+                <select
+                  className="form-control"
+                  value={candPositionId}
+                  onChange={(e) => {
+                    const positionId = e.target.value ? Number(e.target.value) : '';
+                    setCandPositionId(positionId);
+                    setCandPositionTitle(positionId ? jobPositions.find(position => position.id === positionId)?.title || '' : '');
+                  }}
+                  style={{ borderRadius: '10px' }}
+                >
+                  <option value="">-- Chưa gắn vị trí chuẩn --</option>
+                  {jobPositions.filter(position => position.companyId === candCompanyId && position.isActive).map(position => (
+                    <option key={position.id} value={position.id}>{position.departmentName} · {position.title}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            {!candPositionId && (
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Chức danh tự do (tương thích hồ sơ cũ)</label>
+                <input
+                  className="form-control"
+                  value={candPositionTitle}
+                  onChange={(e) => setCandPositionTitle(e.target.value)}
+                  maxLength={150}
+                  placeholder="Ví dụ: Giáo viên, Tư vấn tuyển sinh"
+                  style={{ borderRadius: '10px' }}
+                />
+              </div>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Họ và tên ứng viên *</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder="VD: Trần Thu Thảo"
+                  value={candFullName}
+                  onChange={(e) => setCandFullName(e.target.value)}
+                  required
+                  style={{ borderRadius: '10px' }}
+                />
+              </div>
+
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Số điện thoại liên hệ *</label>
+                <input
+                  type="text"
+                  className="form-control"
+                  placeholder="VD: 0918 234 567"
+                  value={candPhone}
+                  onChange={(e) => setCandPhone(e.target.value)}
+                  required
+                  style={{ borderRadius: '10px' }}
+                />
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Email liên hệ</label>
+                <input
+                  type="email"
+                  className="form-control"
+                  placeholder="ungvien@gmail.com"
+                  value={candEmail}
+                  onChange={(e) => setCandEmail(e.target.value)}
+                  style={{ borderRadius: '10px' }}
+                />
+              </div>
+
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Giới tính & Ngày sinh</label>
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <select
+                    className="form-control"
+                    value={candGender}
+                    onChange={(e) => setCandGender(e.target.value as any)}
+                    style={{ width: '95px', borderRadius: '10px' }}
+                  >
+                    <option value="">Giới tính</option>
+                    <option value="Nam">Nam</option>
+                    <option value="Nữ">Nữ</option>
+                  </select>
+                  <DateInput
+                    className="form-control"
+                    value={candDob || ''}
+                    onChange={(val) => setCandDob(val)}
+                    style={{ flex: 1 }}
+                    inputStyle={{ borderRadius: '10px' }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Kênh nguồn ứng tuyển</label>
+                <select
+                  className="form-control"
+                  value={candSource}
+                  onChange={(e) => setCandSource(e.target.value)}
+                  style={{ borderRadius: '10px' }}
+                >
+                  <option value="Facebook">Facebook Ads / Fanpage Superbrain</option>
+                  <option value="TopCV">TopCV</option>
+                  <option value="VietnamWorks">VietnamWorks</option>
+                  <option value="Referral">Người quen giới thiệu</option>
+                  <option value="Walkin">Nộp trực tiếp tại trung tâm</option>
+                  <option value="Other">Kênh khác</option>
+                </select>
+              </div>
+
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Mức lương mong muốn (VNĐ)</label>
+                <input
+                  type="number"
+                  className="form-control"
+                  placeholder="VD: 12000000"
+                  value={candExpectedSalary}
+                  onChange={(e) => setCandExpectedSalary(e.target.value ? Number(e.target.value) : '')}
+                  style={{ borderRadius: '10px' }}
+                />
+              </div>
+            </div>
+
+            {/* Tags & Kỹ năng nổi bật */}
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>
+                Kỹ năng & Điểm nổi bật (Tags)
+              </label>
+              <input
+                type="text"
+                className="form-control"
+                placeholder="Toán trí tuệ, Kỹ năng sư phạm, Giọng chuẩn, 2 năm kinh nghiệm (ngăn cách bằng dấu phẩy)"
+                value={candTags}
+                onChange={(e) => setCandTags(e.target.value)}
+                style={{ borderRadius: '10px' }}
+              />
+            </div>
+
+            {/* Upload CV Dropzone */}
+            <div style={{
+              background: '#F8FAFC',
+              padding: '16px 18px',
+              borderRadius: '12px',
+              border: '1.5px dashed #CBD5E1',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '10px'
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <label className="form-label" style={{ fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '6px', color: '#0056B3' }}>
+                  <FileText size={16} />
+                  <span>Tài Liệu Hồ Sơ CV Ứng Viên (PDF / Word)</span>
+                </label>
+                {candCvFilePath && (
+                  <a
+                    href={candCvFilePath}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ fontSize: '12px', color: '#0056B3', fontWeight: 700, textDecoration: 'underline' }}
+                  >
+                    Xem file CV đã tải
+                  </a>
+                )}
+              </div>
+
+              <input
+                type="file"
+                ref={fileInputRef}
+                onChange={handleCvUpload}
+                style={{ display: 'none' }}
+                accept=".pdf,.docx,.doc,.png,.jpg,.jpeg"
+              />
+
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
-                  onClick={() => setShowCandidateModal(false)}
-                  disabled={savingCandidate}
-                  style={{ borderRadius: '8px' }}
+                  disabled={uploadingCv}
+                  onClick={() => fileInputRef.current?.click()}
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px', borderRadius: '8px' }}
                 >
-                  Hủy Bỏ
+                  <Upload size={14} />
+                  <span>{uploadingCv ? 'Đang tải lên...' : 'Chọn file CV tải lên'}</span>
                 </button>
-                <button
-                  type="submit"
-                  className="btn btn-primary btn-sm"
-                  disabled={savingCandidate || uploadingCv}
-                  style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}
-                >
-                  <CheckCircle2 size={16} />
-                  <span>{savingCandidate ? 'Đang lưu...' : 'Lưu Hồ Sơ Ứng Viên'}</span>
-                </button>
+                <span style={{ fontSize: '12px', color: '#64748B' }}>
+                  Hỗ trợ tệp PDF, DOCX dung lượng tối đa 20MB
+                </span>
               </div>
-            </form>
+            </div>
+
+            {/* Giai đoạn phễu */}
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Giai đoạn khởi đầu trên phễu</label>
+              <select
+                className="form-control"
+                value={candPipelineStage}
+                onChange={(e) => setCandPipelineStage(e.target.value as any)}
+                style={{ borderRadius: '10px' }}
+              >
+                {PIPELINE_STAGES.map((s) => (
+                  <option key={s.key} value={s.key}>{s.stepNum}. {s.label}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Action Buttons */}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setShowCandidateModal(false)}
+                disabled={savingCandidate}
+                style={{ borderRadius: '8px' }}
+              >
+                Hủy Bỏ
+              </button>
+              <button
+                type="submit"
+                className="btn btn-primary btn-sm"
+                disabled={savingCandidate || uploadingCv}
+                style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}
+              >
+                <CheckCircle2 size={16} />
+                <span>{savingCandidate ? 'Đang lưu...' : 'Lưu Hồ Sơ Ứng Viên'}</span>
+              </button>
+            </div>
+          </form>
         </AdminModal>
       )}
 
@@ -1834,439 +1830,439 @@ export const RecruitmentManager: React.FC<RecruitmentManagerProps> = ({ onBack }
           maxWidth="820px"
           onClose={() => setSelectedCandidate(null)}
         >
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-              {/* Thẻ Hero Thông Tin Ứng Viên */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            {/* Thẻ Hero Thông Tin Ứng Viên */}
+            <div style={{
+              background: '#F8FAFC',
+              padding: '16px 20px',
+              borderRadius: '14px',
+              border: '1px solid #E2E8F0',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+              gap: '14px',
+              fontSize: '13px'
+            }}>
+              <div>
+                <span style={{ color: '#64748B' }}>Số điện thoại:</span>{' '}
+                <strong style={{ color: '#0F172A' }}>{selectedCandidate.phone}</strong>
+              </div>
+              <div>
+                <span style={{ color: '#64748B' }}>Email:</span>{' '}
+                <strong style={{ color: '#0F172A' }}>{selectedCandidate.email || 'Chưa có email'}</strong>
+              </div>
+              <div>
+                <span style={{ color: '#64748B' }}>Lương mong muốn:</span>{' '}
+                <strong style={{ color: '#B45309' }}>
+                  {selectedCandidate.expectedSalary ? selectedCandidate.expectedSalary.toLocaleString('vi-VN') + ' đ' : 'Thỏa thuận'}
+                </strong>
+              </div>
+              <div>
+                <span style={{ color: '#64748B' }}>Hồ sơ CV:</span>{' '}
+                {selectedCandidate.cvFilePath ? (
+                  <a
+                    href={selectedCandidate.cvFilePath}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ color: '#0056B3', fontWeight: 800, textDecoration: 'underline' }}
+                  >
+                    Mở tài liệu CV
+                  </a>
+                ) : (
+                  <span style={{ color: '#94A3B8' }}>Chưa có file</span>
+                )}
+              </div>
+            </div>
+
+            {/* Nút 1-Click Convert Sang Trọng nếu đang ở HIRED */}
+            {selectedCandidate.convertedEmployeeId ? (
               <div style={{
-                background: '#F8FAFC',
                 padding: '16px 20px',
                 borderRadius: '14px',
-                border: '1px solid #E2E8F0',
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-                gap: '14px',
-                fontSize: '13px'
+                background: '#F0FDF4',
+                border: '1.5px solid #86EFAC',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '14px'
               }}>
-                <div>
-                  <span style={{ color: '#64748B' }}>Số điện thoại:</span>{' '}
-                  <strong style={{ color: '#0F172A' }}>{selectedCandidate.phone}</strong>
+                <div style={{
+                  width: '42px',
+                  height: '42px',
+                  borderRadius: '10px',
+                  background: '#DCFCE7',
+                  color: '#16A34A',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0
+                }}>
+                  <UserCheck size={24} />
                 </div>
                 <div>
-                  <span style={{ color: '#64748B' }}>Email:</span>{' '}
-                  <strong style={{ color: '#0F172A' }}>{selectedCandidate.email || 'Chưa có email'}</strong>
-                </div>
-                <div>
-                  <span style={{ color: '#64748B' }}>Lương mong muốn:</span>{' '}
-                  <strong style={{ color: '#B45309' }}>
-                    {selectedCandidate.expectedSalary ? selectedCandidate.expectedSalary.toLocaleString('vi-VN') + ' đ' : 'Thỏa thuận'}
-                  </strong>
-                </div>
-                <div>
-                  <span style={{ color: '#64748B' }}>Hồ sơ CV:</span>{' '}
-                  {selectedCandidate.cvFilePath ? (
-                    <a
-                      href={selectedCandidate.cvFilePath}
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{ color: '#0056B3', fontWeight: 800, textDecoration: 'underline' }}
-                    >
-                      Mở tài liệu CV
-                    </a>
-                  ) : (
-                    <span style={{ color: '#94A3B8' }}>Chưa có file</span>
-                  )}
+                  <div style={{ fontSize: '14px', color: '#166534', fontWeight: 800 }}>
+                    Ứng viên đã được chuyển đổi thành Nhân sự chính thức!
+                  </div>
+                  <div style={{ fontSize: '12px', color: '#15803D', marginTop: '2px' }}>
+                    Mã nhân viên: <strong>{selectedCandidate.convertedEmployeeCode}</strong>. Hồ sơ 360, Quỹ phép và Tài khoản đã kích hoạt đầy đủ.
+                  </div>
                 </div>
               </div>
-
-              {/* Nút 1-Click Convert Sang Trọng nếu đang ở HIRED */}
-              {selectedCandidate.convertedEmployeeId ? (
-                <div style={{
-                  padding: '16px 20px',
-                  borderRadius: '14px',
-                  background: '#F0FDF4',
-                  border: '1.5px solid #86EFAC',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '14px'
-                }}>
-                  <div style={{
-                    width: '42px',
-                    height: '42px',
+            ) : (
+              <div style={{
+                padding: '18px 22px',
+                borderRadius: '14px',
+                background: 'linear-gradient(135deg, rgba(22, 163, 74, 0.08) 0%, rgba(0, 86, 179, 0.08) 100%)',
+                border: '1.5px solid #86EFAC',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '14px'
+              }}>
+                <div>
+                  <div style={{ fontSize: '15px', fontWeight: 800, color: '#166534', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <Sparkles size={18} color="#FFC72C" />
+                    Ứng viên đạt yêu cầu tuyển dụng Superbrain?
+                  </div>
+                  <div style={{ fontSize: '12px', color: '#475569', marginTop: '4px' }}>
+                    Tự động tạo nhân sự, hồ sơ 360, quỹ phép năm, tài khoản đăng nhập và dòng Onboarding chỉ với 1 cú click!
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => handleOpenConvertModal(selectedCandidate)}
+                  style={{
+                    background: 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
+                    color: '#ffffff',
+                    border: 'none',
                     borderRadius: '10px',
-                    background: '#DCFCE7',
-                    color: '#16A34A',
+                    padding: '8px 16px',
+                    fontSize: '13px',
+                    fontWeight: 800,
                     display: 'flex',
                     alignItems: 'center',
-                    justifyContent: 'center',
-                    flexShrink: 0
-                  }}>
-                    <UserCheck size={24} />
-                  </div>
-                  <div>
-                    <div style={{ fontSize: '14px', color: '#166534', fontWeight: 800 }}>
-                      Ứng viên đã được chuyển đổi thành Nhân sự chính thức!
-                    </div>
-                    <div style={{ fontSize: '12px', color: '#15803D', marginTop: '2px' }}>
-                      Mã nhân viên: <strong>{selectedCandidate.convertedEmployeeCode}</strong>. Hồ sơ 360, Quỹ phép và Tài khoản đã kích hoạt đầy đủ.
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                <div style={{
-                  padding: '18px 22px',
-                  borderRadius: '14px',
-                  background: 'linear-gradient(135deg, rgba(22, 163, 74, 0.08) 0%, rgba(0, 86, 179, 0.08) 100%)',
-                  border: '1.5px solid #86EFAC',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  flexWrap: 'wrap',
-                  gap: '14px'
-                }}>
-                  <div>
-                    <div style={{ fontSize: '15px', fontWeight: 800, color: '#166534', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <Sparkles size={18} color="#FFC72C" />
-                      Ứng viên đạt yêu cầu tuyển dụng Superbrain?
-                    </div>
-                    <div style={{ fontSize: '12px', color: '#475569', marginTop: '4px' }}>
-                      Tự động tạo nhân sự, hồ sơ 360, quỹ phép năm, tài khoản đăng nhập và dòng Onboarding chỉ với 1 cú click!
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    onClick={() => handleOpenConvertModal(selectedCandidate)}
-                    style={{
-                      background: 'linear-gradient(135deg, #16A34A 0%, #15803D 100%)',
-                      color: '#ffffff',
-                      border: 'none',
-                      borderRadius: '10px',
-                      padding: '8px 16px',
-                      fontSize: '13px',
-                      fontWeight: 800,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px',
-                      boxShadow: '0 4px 12px rgba(22, 163, 74, 0.3)'
-                    }}
-                  >
-                    <Sparkles size={16} color="#FFC72C" />
-                    <span>Tiếp Nhận Nhân Sự (1-Click)</span>
-                  </button>
-                </div>
-              )}
+                    gap: '8px',
+                    boxShadow: '0 4px 12px rgba(22, 163, 74, 0.3)'
+                  }}
+                >
+                  <Sparkles size={16} color="#FFC72C" />
+                  <span>Tiếp Nhận Nhân Sự (1-Click)</span>
+                </button>
+              </div>
+            )}
 
-              {/* Lịch Sử Các Vòng Phỏng Vấn */}
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-                  <h4 style={{ margin: 0, fontSize: '16px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px', color: '#0F172A' }}>
-                    <Award size={18} color="#7C3AED" />
-                    <span>Lịch Sử Phỏng Vấn & Đánh Giá Đa Vòng ({interviews.length})</span>
-                  </h4>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-xs"
-                    onClick={() => void handleOpenInterviewForm()}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      borderRadius: '8px',
-                      fontWeight: 700,
-                      color: '#7C3AED',
-                      borderColor: '#DDD6FE',
-                      background: '#FAF5FF'
-                    }}
-                  >
-                    <Plus size={14} />
-                    <span>Thêm vòng phỏng vấn mới</span>
-                  </button>
-                </div>
-
-                {/* Form Thêm Vòng Phỏng Vấn */}
-                {showAddInterview && (
-                  <form onSubmit={handleSaveInterview} style={{
-                    background: '#FAF5FF',
-                    padding: '18px',
-                    borderRadius: '14px',
-                    border: '1.5px solid #DDD6FE',
+            {/* Lịch Sử Các Vòng Phỏng Vấn */}
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+                <h4 style={{ margin: 0, fontSize: '16px', fontWeight: 800, display: 'flex', alignItems: 'center', gap: '8px', color: '#0F172A' }}>
+                  <Award size={18} color="#7C3AED" />
+                  <span>Lịch Sử Phỏng Vấn & Đánh Giá Đa Vòng ({interviews.length})</span>
+                </h4>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-xs"
+                  onClick={() => void handleOpenInterviewForm()}
+                  style={{
                     display: 'flex',
-                    flexDirection: 'column',
-                    gap: '14px',
-                    marginBottom: '16px'
-                  }}>
-                    <div style={{ fontWeight: 800, fontSize: '14px', color: '#7C3AED' }}>
-                      Ghi nhận vòng phỏng vấn mới
-                    </div>
+                    alignItems: 'center',
+                    gap: '5px',
+                    borderRadius: '8px',
+                    fontWeight: 700,
+                    color: '#7C3AED',
+                    borderColor: '#DDD6FE',
+                    background: '#FAF5FF'
+                  }}
+                >
+                  <Plus size={14} />
+                  <span>Thêm vòng phỏng vấn mới</span>
+                </button>
+              </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr 1fr', gap: '12px' }}>
+              {/* Form Thêm Vòng Phỏng Vấn */}
+              {showAddInterview && (
+                <form onSubmit={handleSaveInterview} style={{
+                  background: '#FAF5FF',
+                  padding: '18px',
+                  borderRadius: '14px',
+                  border: '1.5px solid #DDD6FE',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '14px',
+                  marginBottom: '16px'
+                }}>
+                  <div style={{ fontWeight: 800, fontSize: '14px', color: '#7C3AED' }}>
+                    Ghi nhận vòng phỏng vấn mới
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr 1fr', gap: '12px' }}>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label" style={{ fontWeight: 700, fontSize: '12px' }}>Vòng số</label>
+                      <input
+                        type="number"
+                        className="form-control form-control-sm"
+                        value={intRound}
+                        onChange={(e) => setIntRound(Number(e.target.value))}
+                        required
+                        style={{ borderRadius: '8px' }}
+                      />
+                    </div>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label" style={{ fontWeight: 700, fontSize: '12px' }}>Thời gian hẹn PV *</label>
+                      <input
+                        type="datetime-local"
+                        className="form-control form-control-sm"
+                        value={intScheduledAt}
+                        onChange={(e) => setIntScheduledAt(e.target.value)}
+                        required
+                        style={{ borderRadius: '8px' }}
+                      />
+                    </div>
+                    {intCriteria.length === 0 ? (
                       <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label" style={{ fontWeight: 700, fontSize: '12px' }}>Vòng số</label>
+                        <label className="form-label" style={{ fontWeight: 700, fontSize: '12px' }}>Điểm tổng (thang 10)</label>
                         <input
                           type="number"
+                          min="1"
+                          max="10"
+                          step="0.1"
                           className="form-control form-control-sm"
-                          value={intRound}
-                          onChange={(e) => setIntRound(Number(e.target.value))}
-                          required
+                          placeholder="VD: 8.5"
+                          value={intScore}
+                          onChange={(e) => setIntScore(e.target.value ? Number(e.target.value) : '')}
                           style={{ borderRadius: '8px' }}
                         />
                       </div>
-                      <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label" style={{ fontWeight: 700, fontSize: '12px' }}>Thời gian hẹn PV *</label>
-                        <input
-                          type="datetime-local"
-                          className="form-control form-control-sm"
-                          value={intScheduledAt}
-                          onChange={(e) => setIntScheduledAt(e.target.value)}
-                          required
-                          style={{ borderRadius: '8px' }}
-                        />
+                    ) : (
+                      <div className="form-group" style={{ marginBottom: 0, display: 'flex', alignItems: 'center', color: '#475569', fontSize: '12px' }}>
+                        Điểm tổng sẽ được tính trung bình từ các tiêu chí bên dưới.
                       </div>
-                      {intCriteria.length === 0 ? (
-                        <div className="form-group" style={{ marginBottom: 0 }}>
-                          <label className="form-label" style={{ fontWeight: 700, fontSize: '12px' }}>Điểm tổng (thang 10)</label>
+                    )}
+                  </div>
+
+                  {intCriteria.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', padding: '14px', background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px' }}>
+                      <div style={{ fontWeight: 800, fontSize: '13px', color: '#334155' }}>
+                        Phiếu chấm theo yêu cầu công việc · Điểm trung bình tự động
+                      </div>
+                      {interviewHiringSkills.length > 0 && (
+                        <p style={{ margin: 0, color: '#64748B', fontSize: '11px' }}>
+                          Kỹ năng tuyển dụng: {interviewHiringSkills.join(' · ')}
+                        </p>
+                      )}
+                      {intCriteria.map((criterion, index) => (
+                        <div key={`${criterion.requirementItemId || 'skill'}-${criterion.criterionTitle}`} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 100px', gap: '8px 12px', alignItems: 'center', borderTop: '1px solid #F1F5F9', paddingTop: '10px' }}>
+                          <label htmlFor={`interview-criterion-${index}`} style={{ fontWeight: 700, fontSize: '12px', color: '#334155' }}>
+                            {criterion.criterionTitle}
+                          </label>
                           <input
+                            id={`interview-criterion-${index}`}
                             type="number"
                             min="1"
                             max="10"
                             step="0.1"
+                            required
+                            value={criterion.score}
+                            onChange={event => {
+                              const score = event.target.value ? Number(event.target.value) : '';
+                              setIntCriteria(current => current.map((item, itemIndex) => itemIndex === index ? { ...item, score } : item));
+                            }}
                             className="form-control form-control-sm"
-                            placeholder="VD: 8.5"
-                            value={intScore}
-                            onChange={(e) => setIntScore(e.target.value ? Number(e.target.value) : '')}
+                            placeholder="1–10"
                             style={{ borderRadius: '8px' }}
                           />
+                          <input
+                            value={criterion.feedback}
+                            onChange={event => setIntCriteria(current => current.map((item, itemIndex) => itemIndex === index ? { ...item, feedback: event.target.value } : item))}
+                            className="form-control form-control-sm"
+                            placeholder="Nhận xét riêng (không bắt buộc)"
+                            style={{ borderRadius: '8px', gridColumn: '1 / -1' }}
+                          />
                         </div>
-                      ) : (
-                        <div className="form-group" style={{ marginBottom: 0, display: 'flex', alignItems: 'center', color: '#475569', fontSize: '12px' }}>
-                          Điểm tổng sẽ được tính trung bình từ các tiêu chí bên dưới.
-                        </div>
-                      )}
+                      ))}
                     </div>
+                  )}
 
-                    {intCriteria.length > 0 && (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', padding: '14px', background: '#FFFFFF', border: '1px solid #E2E8F0', borderRadius: '12px' }}>
-                        <div style={{ fontWeight: 800, fontSize: '13px', color: '#334155' }}>
-                          Phiếu chấm theo yêu cầu công việc · Điểm trung bình tự động
-                        </div>
-                        {interviewHiringSkills.length > 0 && (
-                          <p style={{ margin: 0, color: '#64748B', fontSize: '11px' }}>
-                            Kỹ năng tuyển dụng: {interviewHiringSkills.join(' · ')}
-                          </p>
-                        )}
-                        {intCriteria.map((criterion, index) => (
-                          <div key={`${criterion.requirementItemId || 'skill'}-${criterion.criterionTitle}`} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 100px', gap: '8px 12px', alignItems: 'center', borderTop: '1px solid #F1F5F9', paddingTop: '10px' }}>
-                            <label htmlFor={`interview-criterion-${index}`} style={{ fontWeight: 700, fontSize: '12px', color: '#334155' }}>
-                              {criterion.criterionTitle}
-                            </label>
-                            <input
-                              id={`interview-criterion-${index}`}
-                              type="number"
-                              min="1"
-                              max="10"
-                              step="0.1"
-                              required
-                              value={criterion.score}
-                              onChange={event => {
-                                const score = event.target.value ? Number(event.target.value) : '';
-                                setIntCriteria(current => current.map((item, itemIndex) => itemIndex === index ? { ...item, score } : item));
-                              }}
-                              className="form-control form-control-sm"
-                              placeholder="1–10"
-                              style={{ borderRadius: '8px' }}
-                            />
-                            <input
-                              value={criterion.feedback}
-                              onChange={event => setIntCriteria(current => current.map((item, itemIndex) => itemIndex === index ? { ...item, feedback: event.target.value } : item))}
-                              className="form-control form-control-sm"
-                              placeholder="Nhận xét riêng (không bắt buộc)"
-                              style={{ borderRadius: '8px', gridColumn: '1 / -1' }}
-                            />
-                          </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '12px' }}>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label" style={{ fontWeight: 700, fontSize: '12px' }}>Cán bộ phỏng vấn</label>
+                      <select
+                        className="form-control form-control-sm"
+                        value={intInterviewerId}
+                        onChange={(e) => setIntInterviewerId(e.target.value ? Number(e.target.value) : '')}
+                        style={{ borderRadius: '8px' }}
+                      >
+                        <option value="">-- Chọn cán bộ phỏng vấn --</option>
+                        {systemUsers.map((u) => (
+                          <option key={u.id} value={u.id}>{u.fullName} (@{u.username})</option>
                         ))}
-                      </div>
-                    )}
-
-                    <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '12px' }}>
-                      <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label" style={{ fontWeight: 700, fontSize: '12px' }}>Cán bộ phỏng vấn</label>
-                        <select
-                          className="form-control form-control-sm"
-                          value={intInterviewerId}
-                          onChange={(e) => setIntInterviewerId(e.target.value ? Number(e.target.value) : '')}
-                          style={{ borderRadius: '8px' }}
-                        >
-                          <option value="">-- Chọn cán bộ phỏng vấn --</option>
-                          {systemUsers.map((u) => (
-                            <option key={u.id} value={u.id}>{u.fullName} (@{u.username})</option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div className="form-group" style={{ marginBottom: 0 }}>
-                        <label className="form-label" style={{ fontWeight: 700, fontSize: '12px' }}>Kết quả vòng</label>
-                        <select
-                          className="form-control form-control-sm"
-                          value={intResult}
-                          onChange={(e) => setIntResult(e.target.value as any)}
-                          style={{ borderRadius: '8px' }}
-                        >
-                          <option value="PENDING">Chờ đánh giá</option>
-                          <option value="PASS">Đạt (PASS)</option>
-                          <option value="FAIL">Không đạt (FAIL)</option>
-                        </select>
-                      </div>
+                      </select>
                     </div>
 
                     <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label" style={{ fontWeight: 700, fontSize: '12px' }}>Nhận xét / Đánh giá chi tiết (Nội dung dạy thử, phương pháp giảng dạy, phong thái...)</label>
-                      <textarea
+                      <label className="form-label" style={{ fontWeight: 700, fontSize: '12px' }}>Kết quả vòng</label>
+                      <select
                         className="form-control form-control-sm"
-                        rows={2}
-                        placeholder="Ghi nhận thái độ, năng khiếu toán trí tuệ, kỹ năng tương tác với trẻ em, phản hồi..."
-                        value={intFeedback}
-                        onChange={(e) => setIntFeedback(e.target.value)}
-                        style={{ borderRadius: '8px' }}
-                      />
-                    </div>
-
-                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-xs"
-                        onClick={() => setShowAddInterview(false)}
-                        disabled={savingInterview}
+                        value={intResult}
+                        onChange={(e) => setIntResult(e.target.value as any)}
                         style={{ borderRadius: '8px' }}
                       >
-                        Hủy
-                      </button>
-                      <button
-                        type="submit"
-                        className="btn btn-primary btn-xs"
-                        disabled={savingInterview}
-                        style={{
-                          borderRadius: '8px',
-                          background: 'linear-gradient(135deg, #7C3AED 0%, #6D28D9 100%)',
-                          border: 'none',
-                          fontWeight: 700
-                        }}
-                      >
-                        {savingInterview ? 'Đang lưu...' : 'Lưu Đánh Giá Phỏng Vấn'}
-                      </button>
+                        <option value="PENDING">Chờ đánh giá</option>
+                        <option value="PASS">Đạt (PASS)</option>
+                        <option value="FAIL">Không đạt (FAIL)</option>
+                      </select>
                     </div>
-                  </form>
-                )}
+                  </div>
 
-                {/* Danh Sách Vòng Phỏng Vấn */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  {loadingInterviews ? (
-                    <div style={{ padding: '24px', textAlign: 'center', color: '#94A3B8' }}>
-                      Đang nạp lịch sử phỏng vấn...
-                    </div>
-                  ) : interviews.length === 0 ? (
-                    <div style={{
-                      padding: '30px',
-                      textAlign: 'center',
-                      color: '#94A3B8',
-                      background: '#F8FAFC',
-                      borderRadius: '12px',
-                      border: '1px dashed #CBD5E1'
-                    }}>
-                      Chưa có vòng phỏng vấn nào được ghi nhận cho ứng viên này.
-                    </div>
-                  ) : (
-                    interviews.map((item) => (
-                      <div
-                        key={item.id}
-                        style={{
-                          padding: '14px 18px',
-                          borderRadius: '12px',
-                          border: '1px solid #E2E8F0',
-                          background: '#FFFFFF',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          gap: '8px',
-                          boxShadow: '0 2px 4px rgba(0,0,0,0.02)'
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                            <span style={{
-                              padding: '3px 9px',
-                              borderRadius: '7px',
-                              background: '#FAF5FF',
-                              color: '#7C3AED',
-                              border: '1px solid #DDD6FE',
-                              fontWeight: 800,
-                              fontSize: '12px'
-                            }}>
-                              VÒNG {item.roundNumber}
-                            </span>
-                            <span style={{ fontSize: '13px', color: '#334155', fontWeight: 600 }}>
-                              {new Date(item.scheduledAt).toLocaleString('vi-VN')}
-                            </span>
-                            {item.interviewerName && (
-                              <span style={{ fontSize: '12px', color: '#64748B' }}>
-                                • Cán bộ PV: <strong style={{ color: '#0F172A' }}>{item.interviewerName}</strong>
-                              </span>
-                            )}
-                          </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label" style={{ fontWeight: 700, fontSize: '12px' }}>Nhận xét / Đánh giá chi tiết (Nội dung dạy thử, phương pháp giảng dạy, phong thái...)</label>
+                    <textarea
+                      className="form-control form-control-sm"
+                      rows={2}
+                      placeholder="Ghi nhận thái độ, năng khiếu toán trí tuệ, kỹ năng tương tác với trẻ em, phản hồi..."
+                      value={intFeedback}
+                      onChange={(e) => setIntFeedback(e.target.value)}
+                      style={{ borderRadius: '8px' }}
+                    />
+                  </div>
 
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                            {item.score !== null && item.score !== undefined && (
-                              <span style={{
-                                fontWeight: 900,
-                                fontSize: '13px',
-                                color: '#0056B3',
-                                background: '#EFF6FF',
-                                padding: '2px 8px',
-                                borderRadius: '6px'
-                              }}>
-                                ⭐ {item.score}/10
-                              </span>
-                            )}
-                            <span style={{
-                              padding: '3px 8px',
-                              borderRadius: '6px',
-                              fontSize: '11px',
-                              fontWeight: 800,
-                              background: item.result === 'PASS' ? '#DCFCE7' : item.result === 'FAIL' ? '#FEE2E2' : '#F1F5F9',
-                              color: item.result === 'PASS' ? '#15803D' : item.result === 'FAIL' ? '#B91C1C' : '#475569',
-                              border: `1px solid ${item.result === 'PASS' ? '#86EFAC' : item.result === 'FAIL' ? '#FCA5A5' : '#CBD5E1'}`
-                            }}>
-                              {item.result === 'PASS' ? 'ĐẠT (PASS)' : item.result === 'FAIL' ? 'KHÔNG ĐẠT' : 'CHỜ ĐÁNH GIÁ'}
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-xs"
+                      onClick={() => setShowAddInterview(false)}
+                      disabled={savingInterview}
+                      style={{ borderRadius: '8px' }}
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="submit"
+                      className="btn btn-primary btn-xs"
+                      disabled={savingInterview}
+                      style={{
+                        borderRadius: '8px',
+                        background: 'linear-gradient(135deg, #7C3AED 0%, #6D28D9 100%)',
+                        border: 'none',
+                        fontWeight: 700
+                      }}
+                    >
+                      {savingInterview ? 'Đang lưu...' : 'Lưu Đánh Giá Phỏng Vấn'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Danh Sách Vòng Phỏng Vấn */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                {loadingInterviews ? (
+                  <div style={{ padding: '24px', textAlign: 'center', color: '#94A3B8' }}>
+                    Đang nạp lịch sử phỏng vấn...
+                  </div>
+                ) : interviews.length === 0 ? (
+                  <div style={{
+                    padding: '30px',
+                    textAlign: 'center',
+                    color: '#94A3B8',
+                    background: '#F8FAFC',
+                    borderRadius: '12px',
+                    border: '1px dashed #CBD5E1'
+                  }}>
+                    Chưa có vòng phỏng vấn nào được ghi nhận cho ứng viên này.
+                  </div>
+                ) : (
+                  interviews.map((item) => (
+                    <div
+                      key={item.id}
+                      style={{
+                        padding: '14px 18px',
+                        borderRadius: '12px',
+                        border: '1px solid #E2E8F0',
+                        background: '#FFFFFF',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                        boxShadow: '0 2px 4px rgba(0,0,0,0.02)'
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                          <span style={{
+                            padding: '3px 9px',
+                            borderRadius: '7px',
+                            background: '#FAF5FF',
+                            color: '#7C3AED',
+                            border: '1px solid #DDD6FE',
+                            fontWeight: 800,
+                            fontSize: '12px'
+                          }}>
+                            VÒNG {item.roundNumber}
+                          </span>
+                          <span style={{ fontSize: '13px', color: '#334155', fontWeight: 600 }}>
+                            {new Date(item.scheduledAt).toLocaleString('vi-VN')}
+                          </span>
+                          {item.interviewerName && (
+                            <span style={{ fontSize: '12px', color: '#64748B' }}>
+                              • Cán bộ PV: <strong style={{ color: '#0F172A' }}>{item.interviewerName}</strong>
                             </span>
-                          </div>
+                          )}
                         </div>
 
-                        {item.feedback && (
-                          <div style={{
-                            fontSize: '12px',
-                            color: '#475569',
-                            background: '#F8FAFC',
-                            padding: '10px 14px',
-                            borderRadius: '8px',
-                            lineHeight: 1.5,
-                            borderLeft: '3px solid #7C3AED'
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                          {item.score !== null && item.score !== undefined && (
+                            <span style={{
+                              fontWeight: 900,
+                              fontSize: '13px',
+                              color: '#0056B3',
+                              background: '#EFF6FF',
+                              padding: '2px 8px',
+                              borderRadius: '6px'
+                            }}>
+                              ⭐ {item.score}/10
+                            </span>
+                          )}
+                          <span style={{
+                            padding: '3px 8px',
+                            borderRadius: '6px',
+                            fontSize: '11px',
+                            fontWeight: 800,
+                            background: item.result === 'PASS' ? '#DCFCE7' : item.result === 'FAIL' ? '#FEE2E2' : '#F1F5F9',
+                            color: item.result === 'PASS' ? '#15803D' : item.result === 'FAIL' ? '#B91C1C' : '#475569',
+                            border: `1px solid ${item.result === 'PASS' ? '#86EFAC' : item.result === 'FAIL' ? '#FCA5A5' : '#CBD5E1'}`
                           }}>
-                            "{item.feedback}"
-                          </div>
-                        )}
-                        {item.criteria && item.criteria.length > 0 && (
-                          <div className="grid gap-1.5 sm:grid-cols-2">
-                            {item.criteria.map((criterion, index) => (
-                              <div key={`${criterion.requirementItemId || 'skill'}-${index}`} className="flex items-start justify-between gap-3 p-2 rounded-lg bg-violet-50 border border-violet-100">
-                                <span className="text-[11px] text-slate-700">{criterion.criterionTitle}</span>
-                                <strong className="text-xs text-violet-800 shrink-0">{criterion.score}/10</strong>
-                              </div>
-                            ))}
-                          </div>
-                        )}
+                            {item.result === 'PASS' ? 'ĐẠT (PASS)' : item.result === 'FAIL' ? 'KHÔNG ĐẠT' : 'CHỜ ĐÁNH GIÁ'}
+                          </span>
+                        </div>
                       </div>
-                    ))
-                  )}
-                </div>
+
+                      {item.feedback && (
+                        <div style={{
+                          fontSize: '12px',
+                          color: '#475569',
+                          background: '#F8FAFC',
+                          padding: '10px 14px',
+                          borderRadius: '8px',
+                          lineHeight: 1.5,
+                          borderLeft: '3px solid #7C3AED'
+                        }}>
+                          "{item.feedback}"
+                        </div>
+                      )}
+                      {item.criteria && item.criteria.length > 0 && (
+                        <div className="grid gap-1.5 sm:grid-cols-2">
+                          {item.criteria.map((criterion, index) => (
+                            <div key={`${criterion.requirementItemId || 'skill'}-${index}`} className="flex items-start justify-between gap-3 p-2 rounded-lg bg-violet-50 border border-violet-100">
+                              <span className="text-[11px] text-slate-700">{criterion.criterionTitle}</span>
+                              <strong className="text-xs text-violet-800 shrink-0">{criterion.score}/10</strong>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
               </div>
             </div>
+          </div>
         </AdminModal>
       )}
 
@@ -2281,155 +2277,154 @@ export const RecruitmentManager: React.FC<RecruitmentManagerProps> = ({ onBack }
           onClose={() => setConvertingCandidate(null)}
           zIndex={1100}
         >
-            <form onSubmit={handleExecuteConvert} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              {/* Checklist Đồng Bộ */}
-              <div style={{
-                background: '#F0FDF4',
-                padding: '14px 18px',
-                borderRadius: '12px',
-                border: '1px solid #86EFAC',
-                fontSize: '12px',
-                color: '#166534',
-                lineHeight: 1.6
-              }}>
-                <div style={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
-                  <CheckCircle2 size={15} color="#16A34A" />
-                  Hệ thống Superbrain sẽ tự động kích hoạt 5 liên kết dữ liệu:
-                </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
-                  <div>• Thêm hồ sơ vào <code>Employees</code></div>
-                  <div>• Khởi tạo <code>EmployeeProfile 360</code></div>
-                  <div>• Mở quỹ phép năm <code>LeaveFunds</code></div>
-                  <div>• Cấp tài khoản đăng nhập portal</div>
-                  <div style={{ gridColumn: 'span 2' }}>• Ghi mốc sự kiện <code>ONBOARDING</code> vào lịch sử công tác</div>
+          <form onSubmit={handleExecuteConvert} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            {/* Checklist Đồng Bộ */}
+            <div style={{
+              background: '#F0FDF4',
+              padding: '14px 18px',
+              borderRadius: '12px',
+              border: '1px solid #86EFAC',
+              fontSize: '12px',
+              color: '#166534',
+              lineHeight: 1.6
+            }}>
+              <div style={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '6px' }}>
+                <CheckCircle2 size={15} color="#16A34A" />
+                Hệ thống Superbrain sẽ tự động kích hoạt 5 liên kết dữ liệu:
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px' }}>
+                <div>• Thêm hồ sơ vào <code>Employees</code></div>
+                <div>• Khởi tạo <code>EmployeeProfile 360</code></div>
+                <div>• Mở quỹ phép năm <code>LeaveFunds</code></div>
+                <div>• Cấp tài khoản đăng nhập portal</div>
+                <div style={{ gridColumn: 'span 2' }}>• Ghi mốc sự kiện <code>ONBOARDING</code> vào lịch sử công tác</div>
+              </div>
+            </div>
+
+            {/* Thông tin tóm tắt ứng viên */}
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: '12px',
+              background: '#F8FAFC',
+              padding: '12px 16px',
+              borderRadius: '10px',
+              border: '1px solid #E2E8F0'
+            }}>
+              <div>
+                <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>Họ và tên:</div>
+                <div style={{ fontWeight: 800, fontSize: '15px', color: '#0F172A', marginTop: '2px' }}>
+                  {convertingCandidate.fullName}
                 </div>
               </div>
-
-              {/* Thông tin tóm tắt ứng viên */}
-              <div style={{
-                display: 'grid',
-                gridTemplateColumns: '1fr 1fr',
-                gap: '12px',
-                background: '#F8FAFC',
-                padding: '12px 16px',
-                borderRadius: '10px',
-                border: '1px solid #E2E8F0'
-              }}>
-                <div>
-                  <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>Họ và tên:</div>
-                  <div style={{ fontWeight: 800, fontSize: '15px', color: '#0F172A', marginTop: '2px' }}>
-                    {convertingCandidate.fullName}
-                  </div>
-                </div>
-                <div>
-                  <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>Vị trí đảm nhiệm:</div>
-                  <div style={{ fontWeight: 800, color: '#0056B3', fontSize: '14px', marginTop: '2px' }}>
-                    {convertingCandidate.positionTitle || 'Chưa nhập'}
-                  </div>
+              <div>
+                <div style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>Vị trí đảm nhiệm:</div>
+                <div style={{ fontWeight: 800, color: '#0056B3', fontSize: '14px', marginTop: '2px' }}>
+                  {convertingCandidate.positionTitle || 'Chưa nhập'}
                 </div>
               </div>
+            </div>
 
-              {/* Mã nhân viên & Ngày bắt đầu */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Mã nhân sự (EmployeeCode) *</label>
-                  <input
-                    type="text"
-                    className="form-control"
-                    value={convEmployeeCode}
-                    onChange={(e) => setConvEmployeeCode(e.target.value)}
-                    required
-                    style={{ borderRadius: '10px', fontWeight: 800, letterSpacing: '0.05em' }}
-                  />
-                  <div style={{ fontSize: '11px', color: '#64748B', marginTop: '3px' }}>
-                    Tự động gợi ý mã kế tiếp của cơ sở
-                  </div>
-                </div>
-
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Ngày bắt đầu làm việc (Start Date) *</label>
-                  <input
-                    type="date"
-                    className="form-control"
-                    value={convStartDate}
-                    onChange={(e) => setConvStartDate(e.target.value)}
-                    required
-                    style={{ borderRadius: '10px' }}
-                  />
-                </div>
-              </div>
-
-              {/* Phòng ban & Quản lý trực tiếp */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Phòng ban / Bộ phận</label>
-                  <select
-                    className="form-control"
-                    value={convDeptId}
-                    onChange={(e) => setConvDeptId(e.target.value ? Number(e.target.value) : '')}
-                    style={{ borderRadius: '10px' }}
-                  >
-                    <option value="">-- Mặc định theo vị trí --</option>
-                    {departments.map((d) => (
-                      <option key={d.id} value={d.id}>{d.name}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Quản lý trực tiếp (Manager)</label>
-                  <select
-                    className="form-control"
-                    value={convManagerId}
-                    onChange={(e) => setConvManagerId(e.target.value ? Number(e.target.value) : '')}
-                    style={{ borderRadius: '10px' }}
-                  >
-                    <option value="">-- Chọn cán bộ quản lý --</option>
-                    {employees.map((emp) => (
-                      <option key={emp.id} value={emp.id}>{emp.fullName} ({emp.employeeCode})</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Mật khẩu khởi tạo */}
+            {/* Mã nhân viên & Ngày bắt đầu */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
               <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Mật khẩu khởi tạo tài khoản</label>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Mã nhân sự (EmployeeCode) *</label>
                 <input
                   type="text"
                   className="form-control"
-                  value={convPassword}
-                  onChange={(e) => setConvPassword(e.target.value)}
+                  value={convEmployeeCode}
+                  onChange={(e) => setConvEmployeeCode(e.target.value)}
                   required
-                  style={{ borderRadius: '10px' }}
+                  style={{ borderRadius: '10px', fontWeight: 800, letterSpacing: '0.05em' }}
                 />
                 <div style={{ fontSize: '11px', color: '#64748B', marginTop: '3px' }}>
-                  Tên đăng nhập sẽ là <strong>{convEmployeeCode.toLowerCase()}</strong>. Nhân viên có thể đổi mật khẩu sau khi đăng nhập.
+                  Tự động gợi ý mã kế tiếp của cơ sở
                 </div>
               </div>
 
-              {/* Action Buttons */}
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setConvertingCandidate(null)}
-                  disabled={converting}
-                  style={{ borderRadius: '8px' }}
-                >
-                  Hủy Bỏ
-                </button>
-                <button
-                  type="submit"
-                  className="btn btn-success btn-sm"
-                  disabled={converting}
-                  style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}
-                >
-                  <Sparkles size={16} />
-                  <span>{converting ? 'Đang khởi tạo toàn bộ nhân sự...' : 'Xác Nhận & Tiếp Nhận Ngay'}</span>
-                </button>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Ngày bắt đầu làm việc (Start Date) *</label>
+                <DateInput
+                  className="form-control"
+                  value={convStartDate || ''}
+                  onChange={(val) => setConvStartDate(val)}
+                  required
+                  inputStyle={{ borderRadius: '10px' }}
+                />
               </div>
-            </form>
+            </div>
+
+            {/* Phòng ban & Quản lý trực tiếp */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Phòng ban / Bộ phận</label>
+                <select
+                  className="form-control"
+                  value={convDeptId}
+                  onChange={(e) => setConvDeptId(e.target.value ? Number(e.target.value) : '')}
+                  style={{ borderRadius: '10px' }}
+                >
+                  <option value="">-- Mặc định theo vị trí --</option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>{d.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Quản lý trực tiếp (Manager)</label>
+                <select
+                  className="form-control"
+                  value={convManagerId}
+                  onChange={(e) => setConvManagerId(e.target.value ? Number(e.target.value) : '')}
+                  style={{ borderRadius: '10px' }}
+                >
+                  <option value="">-- Chọn cán bộ quản lý --</option>
+                  {employees.map((emp) => (
+                    <option key={emp.id} value={emp.id}>{emp.fullName} ({emp.employeeCode})</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Mật khẩu khởi tạo */}
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label" style={{ fontWeight: 700, fontSize: '13px' }}>Mật khẩu khởi tạo tài khoản</label>
+              <input
+                type="text"
+                className="form-control"
+                value={convPassword}
+                onChange={(e) => setConvPassword(e.target.value)}
+                required
+                style={{ borderRadius: '10px' }}
+              />
+              <div style={{ fontSize: '11px', color: '#64748B', marginTop: '3px' }}>
+                Tên đăng nhập sẽ là <strong>{convEmployeeCode.toLowerCase()}</strong>. Nhân viên có thể đổi mật khẩu sau khi đăng nhập.
+              </div>
+            </div>
+
+            {/* Action Buttons */}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '12px' }}>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setConvertingCandidate(null)}
+                disabled={converting}
+                style={{ borderRadius: '8px' }}
+              >
+                Hủy Bỏ
+              </button>
+              <button
+                type="submit"
+                className="btn btn-success btn-sm"
+                disabled={converting}
+                style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}
+              >
+                <Sparkles size={16} />
+                <span>{converting ? 'Đang khởi tạo toàn bộ nhân sự...' : 'Xác Nhận & Tiếp Nhận Ngay'}</span>
+              </button>
+            </div>
+          </form>
         </AdminModal>
       )}
 

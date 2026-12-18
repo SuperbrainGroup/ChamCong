@@ -6,13 +6,13 @@ import {
   ShieldAlert,
   Search,
   RefreshCw,
-  ChevronLeft,
-  ChevronRight,
   Eye,
   User,
   X
 } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
+import { DataTable, DataTableColumn } from '../../components/DataTable';
+import { TableActionButtons } from '../../components/TableActionButtons';
 
 interface AuditLogsViewerProps {
   onBack?: () => void;
@@ -60,8 +60,6 @@ export const AuditLogsViewer: React.FC<AuditLogsViewerProps> = () => {
   useEffect(() => {
     fetchLogs();
   }, [selectedCompany?.id, searchDebounce, pageIndex, pageSize]);
-
-  const totalPages = data ? Math.ceil(data.totalCount / data.pageSize) : 1;
 
   const formatDetail = (detail?: string) => {
     if (!detail) return '-';
@@ -156,129 +154,119 @@ export const AuditLogsViewer: React.FC<AuditLogsViewerProps> = () => {
       </div>
 
       {/* Logs Table */}
-      <div className="table-container">
-        <table className="table">
-          <thead>
-            <tr>
-              <th style={{ width: '160px' }}>Thời gian</th>
-              <th style={{ width: '140px' }}>Tài khoản</th>
-              <th style={{ width: '140px' }}>Thực thể</th>
-              <th style={{ width: '110px' }}>Khóa đối tượng</th>
-              <th style={{ width: '140px' }}>Hành động</th>
-              <th>Nội dung thay đổi</th>
-              <th style={{ width: '70px', textAlign: 'right' }}>Xem</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading ? (
-              <tr>
-                <td colSpan={7} style={{ textAlign: 'center', padding: '3rem 1rem', color: '#64748b' }}>
-                  <RefreshCw size={24} className="animate-spin" style={{ margin: '0 auto 8px auto', display: 'block', color: '#2563eb' }} />
-                  Đang tải nhật ký kiểm toán...
-                </td>
-              </tr>
-            ) : !data || data.items.length === 0 ? (
-              <tr>
-                <td colSpan={7} style={{ textAlign: 'center', padding: '3rem 1rem', color: '#94a3b8' }}>
-                  Không tìm thấy bản ghi kiểm toán nào phù hợp.
-                </td>
-              </tr>
-            ) : (
-              data.items.map(log => (
-                <tr key={log.id}>
-                  <td style={{ fontSize: '12px', fontFamily: 'monospace', color: '#475569', whiteSpace: 'nowrap' }}>
-                    {new Date(log.at).toLocaleString('vi-VN')}
-                  </td>
-                  <td style={{ fontWeight: 600, color: '#0f172a' }}>
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                      <User size={13} color="#94a3b8" />
-                      <span>{log.username}</span>
-                    </div>
-                  </td>
-                  <td style={{ fontWeight: 600, color: '#334155' }}>{log.entity}</td>
-                  <td style={{ fontFamily: 'monospace', fontSize: '12px', color: '#64748b' }}>
-                    {log.entityId || '-'}
-                  </td>
-                  <td>
-                    <span className={`badge ${getActionBadgeClass(log.action)}`} style={{ fontWeight: 700 }}>
-                      {log.action}
-                    </span>
-                  </td>
-                  <td
-                    style={{
-                      fontSize: '12px',
-                      fontFamily: 'monospace',
-                      color: '#475569',
-                      maxWidth: '380px',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap'
-                    }}
-                    title={log.detail || ''}
-                  >
-                    {log.detail || '-'}
-                  </td>
-                  <td style={{ textAlign: 'right' }}>
-                    {log.detail && (
-                      <button
-                        onClick={() => setSelectedDetail(log)}
-                        className="btn btn-sm btn-secondary"
-                        style={{ padding: '4px 6px', color: '#2563eb' }}
-                        title="Xem chi tiết đầy đủ"
-                      >
-                        <Eye size={13} />
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {/* Pagination Bar */}
-      {data && data.totalCount > 0 && (
-        <div
-          className="card"
-          style={{
-            padding: '10px 16px',
-            display: 'flex',
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '12px'
-          }}
-        >
-          <div style={{ fontSize: '13px', color: '#64748b' }}>
-            Hiển thị {(pageIndex - 1) * pageSize + 1} -{' '}
-            {Math.min(pageIndex * pageSize, data.totalCount)} trong tổng số{' '}
-            <strong style={{ color: '#0f172a' }}>{data.totalCount}</strong> sự kiện
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <button
-              disabled={pageIndex <= 1}
-              onClick={() => setPageIndex(p => Math.max(1, p - 1))}
-              className="btn btn-sm btn-secondary"
-              style={{ padding: '5px 8px' }}
-            >
-              <ChevronLeft size={14} />
-            </button>
-            <span style={{ fontSize: '13px', fontWeight: 600, color: '#334155', padding: '0 4px' }}>
-              Trang {pageIndex} / {totalPages}
-            </span>
-            <button
-              disabled={pageIndex >= totalPages}
-              onClick={() => setPageIndex(p => Math.min(totalPages, p + 1))}
-              className="btn btn-sm btn-secondary"
-              style={{ padding: '5px 8px' }}
-            >
-              <ChevronRight size={14} />
-            </button>
-          </div>
-        </div>
-      )}
+      <DataTable<AuditLogItem>
+        data={data?.items || []}
+        loading={loading}
+        loadingText="Đang tải nhật ký kiểm toán..."
+        emptyMessage="Không tìm thấy bản ghi kiểm toán nào phù hợp."
+        rowKey={(log) => log.id}
+        itemLabel="sự kiện"
+        pageSizeOptions={[20, 50, 100]}
+        serverPagination={{
+          page: pageIndex,
+          pageSize,
+          totalCount: data?.totalCount ?? 0,
+          onPageChange: (p) => setPageIndex(p),
+          onPageSizeChange: (s) => {
+            setPageSize(s);
+            setPageIndex(1);
+          },
+        }}
+        columns={[
+          {
+            key: 'at',
+            header: 'Thời gian',
+            width: 165,
+            nowrap: true,
+            render: (log) => (
+              <span style={{ fontSize: '12px', fontFamily: 'monospace', color: '#475569' }}>
+                {new Date(log.at).toLocaleString('vi-VN')}
+              </span>
+            ),
+          },
+          {
+            key: 'username',
+            header: 'Tài khoản',
+            width: 145,
+            render: (log) => (
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 600, color: '#0f172a' }}>
+                <User size={13} color="#94a3b8" />
+                <span>{log.username}</span>
+              </div>
+            ),
+          },
+          {
+            key: 'entity',
+            header: 'Thực thể',
+            width: 140,
+            render: (log) => <span style={{ fontWeight: 600, color: '#334155' }}>{log.entity}</span>,
+          },
+          {
+            key: 'entityId',
+            header: 'Khóa đối tượng',
+            width: 115,
+            render: (log) => (
+              <span style={{ fontFamily: 'monospace', fontSize: '12px', color: '#64748b' }}>
+                {log.entityId || '-'}
+              </span>
+            ),
+          },
+          {
+            key: 'action',
+            header: 'Hành động',
+            width: 145,
+            nowrap: true,
+            render: (log) => (
+              <span className={`badge ${getActionBadgeClass(log.action)}`} style={{ fontWeight: 700 }}>
+                {log.action}
+              </span>
+            ),
+          },
+          {
+            key: 'detail',
+            header: 'Nội dung thay đổi',
+            render: (log) => (
+              <div
+                style={{
+                  fontSize: '12px',
+                  fontFamily: 'monospace',
+                  color: '#475569',
+                  maxWidth: '380px',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+                title={log.detail || ''}
+              >
+                {log.detail || '-'}
+              </div>
+            ),
+          },
+          {
+            key: 'view',
+            header: 'Thao tác',
+            width: 80,
+            align: 'right',
+            nowrap: true,
+            render: (log) =>
+              log.detail ? (
+                <TableActionButtons
+                  extraActions={[
+                    {
+                      key: 'view',
+                      label: 'Xem chi tiết đầy đủ',
+                      icon: <Eye size={14} />,
+                      variant: 'primary',
+                      onClick: () => setSelectedDetail(log),
+                    },
+                  ]}
+                />
+              ) : (
+                <span style={{ color: '#94a3b8', fontSize: '12px' }}>—</span>
+              ),
+          },
+        ] as DataTableColumn<AuditLogItem>[]}
+      />
 
       {/* Detail Viewer Modal */}
       {selectedDetail && (

@@ -90,6 +90,15 @@ CREATE TABLE dbo.Employees (
 )
 GO
 
+IF OBJECT_ID(N'dbo.Employees', N'U') IS NOT NULL
+BEGIN
+    IF COL_LENGTH(N'dbo.Employees', N'MachineCode') IS NULL
+        ALTER TABLE dbo.Employees ADD MachineCode NVARCHAR(30) NULL;
+    IF COL_LENGTH(N'dbo.Employees', N'MachineName') IS NULL
+        ALTER TABLE dbo.Employees ADD MachineName NVARCHAR(150) NULL;
+END
+GO
+
 -- Mã máy chấm công duy nhất trong hội sở (filtered index — có từ SQL Server 2008)
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'UX_Employees_MachineCode')
 CREATE UNIQUE NONCLUSTERED INDEX UX_Employees_MachineCode ON dbo.Employees (CompanyId, MachineCode) WHERE MachineCode IS NOT NULL
@@ -1096,6 +1105,8 @@ BEGIN
         EmployeeCode NVARCHAR(30) NOT NULL,
         WorkDate DATE NOT NULL,
         ShiftCode NVARCHAR(20) NOT NULL CONSTRAINT DF_tbl_WorkSchedules_Shift DEFAULT (N'FULL'),
+        StartTime NVARCHAR(10) NULL,
+        EndTime NVARCHAR(10) NULL,
         Note NVARCHAR(250) NULL,
         Status NVARCHAR(20) NOT NULL CONSTRAINT DF_tbl_WorkSchedules_Status DEFAULT (N'REGISTERED'),
         RegisteredAtUtc DATETIME NOT NULL CONSTRAINT DF_tbl_WorkSchedules_RegAt DEFAULT (GETDATE()),
@@ -1407,6 +1418,15 @@ BEGIN
         ProgressPercent DECIMAL(5,2) NOT NULL CONSTRAINT DF_hrm_Projects_Progress DEFAULT (0),
         Status VARCHAR(30) NOT NULL CONSTRAINT DF_hrm_Projects_Status DEFAULT ('PLANNING'),
         Priority VARCHAR(20) NOT NULL CONSTRAINT DF_hrm_Projects_Priority DEFAULT ('MEDIUM'),
+        Objectives NVARCHAR(2000) NULL,
+        ExpectedBenefits NVARCHAR(2000) NULL,
+        ActualOutcomes NVARCHAR(2000) NULL,
+        CompletionScore INT NULL,
+        CompletionRating VARCHAR(30) NULL,
+        EvaluationNotes NVARCHAR(2000) NULL,
+        EvaluatedByUserId INT NULL CONSTRAINT FK_hrm_Projects_EvaluatedBy REFERENCES dbo.Users(Id),
+        EvaluatedAtUtc DATETIME2(0) NULL,
+        CompletedAtUtc DATETIME2(0) NULL,
         CreatedAt DATETIME2 NOT NULL CONSTRAINT DF_hrm_Projects_CreatedAt DEFAULT (SYSUTCDATETIME())
     );
 
@@ -1553,6 +1573,15 @@ BEGIN
     );
 
     CREATE INDEX IX_AssetHistories_Asset_ActionDate ON dbo.AssetHistories(AssetId, ActionDate);
+END
+GO
+
+IF OBJECT_ID(N'dbo.AssetHistories', N'U') IS NOT NULL
+BEGIN
+    IF COL_LENGTH(N'dbo.AssetHistories', N'RepairCost') IS NULL
+        ALTER TABLE dbo.AssetHistories ADD RepairCost DECIMAL(18,2) NULL;
+    IF COL_LENGTH(N'dbo.AssetHistories', N'RepairVendor') IS NULL
+        ALTER TABLE dbo.AssetHistories ADD RepairVendor NVARCHAR(200) NULL;
 END
 GO
 
@@ -1812,6 +1841,24 @@ IF COL_LENGTH(N'dbo.Projects', N'FinalDeliverableUrl') IS NULL
     ALTER TABLE dbo.Projects ADD FinalDeliverableUrl NVARCHAR(500) NULL;
 IF COL_LENGTH(N'dbo.Projects', N'DirectorApprovedAt') IS NULL
     ALTER TABLE dbo.Projects ADD DirectorApprovedAt DATETIME2(7) NULL;
+IF COL_LENGTH(N'dbo.Projects', N'Objectives') IS NULL
+    ALTER TABLE dbo.Projects ADD Objectives NVARCHAR(2000) NULL;
+IF COL_LENGTH(N'dbo.Projects', N'ExpectedBenefits') IS NULL
+    ALTER TABLE dbo.Projects ADD ExpectedBenefits NVARCHAR(2000) NULL;
+IF COL_LENGTH(N'dbo.Projects', N'ActualOutcomes') IS NULL
+    ALTER TABLE dbo.Projects ADD ActualOutcomes NVARCHAR(2000) NULL;
+IF COL_LENGTH(N'dbo.Projects', N'CompletionScore') IS NULL
+    ALTER TABLE dbo.Projects ADD CompletionScore INT NULL;
+IF COL_LENGTH(N'dbo.Projects', N'CompletionRating') IS NULL
+    ALTER TABLE dbo.Projects ADD CompletionRating VARCHAR(30) NULL;
+IF COL_LENGTH(N'dbo.Projects', N'EvaluationNotes') IS NULL
+    ALTER TABLE dbo.Projects ADD EvaluationNotes NVARCHAR(2000) NULL;
+IF COL_LENGTH(N'dbo.Projects', N'EvaluatedByUserId') IS NULL
+    ALTER TABLE dbo.Projects ADD EvaluatedByUserId INT NULL;
+IF COL_LENGTH(N'dbo.Projects', N'EvaluatedAtUtc') IS NULL
+    ALTER TABLE dbo.Projects ADD EvaluatedAtUtc DATETIME2(0) NULL;
+IF COL_LENGTH(N'dbo.Projects', N'CompletedAtUtc') IS NULL
+    ALTER TABLE dbo.Projects ADD CompletedAtUtc DATETIME2(0) NULL;
 GO
 
 IF COL_LENGTH(N'dbo.Tasks', N'DeliverableId') IS NULL
@@ -1879,4 +1926,397 @@ GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.CandidateInterviewScores') AND name = N'IX_CandidateInterviewScores_Interview')
     CREATE NONCLUSTERED INDEX IX_CandidateInterviewScores_Interview ON dbo.CandidateInterviewScores(InterviewId);
+GO
+
+-- =========================================================================
+-- OFFBOARDING PER-COMPANY CHECKLIST TEMPLATES & HANDOVER ATTACHMENTS
+-- =========================================================================
+IF OBJECT_ID(N'dbo.OffboardingRequests', N'U') IS NOT NULL
+BEGIN
+    IF COL_LENGTH(N'dbo.OffboardingRequests', N'Reason') IS NULL
+        ALTER TABLE dbo.OffboardingRequests ADD Reason NVARCHAR(500) NULL;
+END
+GO
+
+IF OBJECT_ID(N'dbo.OffboardingChecklists', N'U') IS NOT NULL
+BEGIN
+    ALTER TABLE dbo.OffboardingChecklists ALTER COLUMN Category VARCHAR(50) NOT NULL;
+    IF COL_LENGTH(N'dbo.OffboardingChecklists', N'CategoryLabel') IS NULL
+        ALTER TABLE dbo.OffboardingChecklists ADD CategoryLabel NVARCHAR(120) NULL;
+    IF COL_LENGTH(N'dbo.OffboardingChecklists', N'Description') IS NULL
+        ALTER TABLE dbo.OffboardingChecklists ADD Description NVARCHAR(500) NULL;
+    IF COL_LENGTH(N'dbo.OffboardingChecklists', N'SortOrder') IS NULL
+        ALTER TABLE dbo.OffboardingChecklists ADD SortOrder INT NOT NULL CONSTRAINT DF_OffboardingChecklist_SortOrder DEFAULT (1);
+    IF COL_LENGTH(N'dbo.OffboardingChecklists', N'RequireAttachment') IS NULL
+        ALTER TABLE dbo.OffboardingChecklists ADD RequireAttachment BIT NOT NULL CONSTRAINT DF_OffboardingChecklist_ReqAttach DEFAULT (0);
+    IF COL_LENGTH(N'dbo.OffboardingChecklists', N'RequireHandoverConfirm') IS NULL
+        ALTER TABLE dbo.OffboardingChecklists ADD RequireHandoverConfirm BIT NOT NULL CONSTRAINT DF_OffboardingChecklist_ReqHandover DEFAULT (0);
+    IF COL_LENGTH(N'dbo.OffboardingChecklists', N'HandoverConfirmed') IS NULL
+        ALTER TABLE dbo.OffboardingChecklists ADD HandoverConfirmed BIT NOT NULL CONSTRAINT DF_OffboardingChecklist_HandoverConfirmed DEFAULT (0);
+    IF COL_LENGTH(N'dbo.OffboardingChecklists', N'HandoverConfirmedByUserId') IS NULL
+        ALTER TABLE dbo.OffboardingChecklists ADD HandoverConfirmedByUserId INT NULL;
+    IF COL_LENGTH(N'dbo.OffboardingChecklists', N'HandoverConfirmedAt') IS NULL
+        ALTER TABLE dbo.OffboardingChecklists ADD HandoverConfirmedAt DATETIME2(0) NULL;
+    IF COL_LENGTH(N'dbo.OffboardingChecklists', N'HandoverNote') IS NULL
+        ALTER TABLE dbo.OffboardingChecklists ADD HandoverNote NVARCHAR(500) NULL;
+    IF COL_LENGTH(N'dbo.OffboardingChecklists', N'LinkedTaskId') IS NULL
+        ALTER TABLE dbo.OffboardingChecklists ADD LinkedTaskId INT NULL;
+    IF COL_LENGTH(N'dbo.OffboardingChecklists', N'LinkedAssetId') IS NULL
+        ALTER TABLE dbo.OffboardingChecklists ADD LinkedAssetId INT NULL;
+END
+GO
+
+IF OBJECT_ID(N'dbo.OffboardingTemplateSettings', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.OffboardingTemplateSettings (
+        CompanyId INT NOT NULL CONSTRAINT PK_OffboardingTemplateSettings PRIMARY KEY
+            CONSTRAINT FK_OffboardingTemplateSettings_Company FOREIGN KEY REFERENCES dbo.Companies(Id) ON DELETE CASCADE,
+        AutoIncludeOngoingTasks BIT NOT NULL CONSTRAINT DF_OffboardTplSet_Tasks DEFAULT (1),
+        AutoIncludeAssignedAssets BIT NOT NULL CONSTRAINT DF_OffboardTplSet_Assets DEFAULT (1),
+        UpdatedByUserId INT NULL,
+        UpdatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_OffboardTplSet_UpdatedAt DEFAULT (SYSUTCDATETIME())
+    );
+END
+GO
+
+IF OBJECT_ID(N'dbo.OffboardingChecklistTemplateItems', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.OffboardingChecklistTemplateItems (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_OffboardingChecklistTemplateItems PRIMARY KEY,
+        CompanyId INT NOT NULL CONSTRAINT FK_OffboardTplItem_Company FOREIGN KEY REFERENCES dbo.Companies(Id) ON DELETE CASCADE,
+        Category VARCHAR(50) NOT NULL CONSTRAINT DF_OffboardTplItem_Cat DEFAULT ('PHYSICAL_ASSET'),
+        CategoryLabel NVARCHAR(120) NULL,
+        ItemName NVARCHAR(250) NOT NULL,
+        Description NVARCHAR(500) NULL,
+        SortOrder INT NOT NULL CONSTRAINT DF_OffboardTplItem_Sort DEFAULT (1),
+        RequireAttachment BIT NOT NULL CONSTRAINT DF_OffboardTplItem_ReqAttach DEFAULT (0),
+        RequireHandoverConfirm BIT NOT NULL CONSTRAINT DF_OffboardTplItem_ReqHandover DEFAULT (0),
+        IsActive BIT NOT NULL CONSTRAINT DF_OffboardTplItem_Active DEFAULT (1),
+        CreatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_OffboardTplItem_Created DEFAULT (SYSUTCDATETIME()),
+        UpdatedAt DATETIME2(0) NULL
+    );
+    CREATE NONCLUSTERED INDEX IX_OffboardTplItem_CompanySort ON dbo.OffboardingChecklistTemplateItems(CompanyId, SortOrder);
+END
+GO
+
+IF OBJECT_ID(N'dbo.OffboardingChecklistAttachments', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.OffboardingChecklistAttachments (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_OffboardingChecklistAttachments PRIMARY KEY,
+        ChecklistItemId INT NOT NULL CONSTRAINT FK_OffboardAttach_Checklist FOREIGN KEY REFERENCES dbo.OffboardingChecklists(Id) ON DELETE CASCADE,
+        OffboardingId INT NOT NULL,
+        AttachmentType VARCHAR(10) NOT NULL CONSTRAINT DF_OffboardAttach_Type DEFAULT ('FILE'),
+        FileName NVARCHAR(260) NOT NULL,
+        AttachmentUrl NVARCHAR(1000) NULL,
+        StoredFileName NVARCHAR(260) NULL,
+        FileSizeBytes BIGINT NULL,
+        MimeType NVARCHAR(120) NULL,
+        UploadedByUserId INT NOT NULL,
+        UploadedAt DATETIME2(0) NOT NULL CONSTRAINT DF_OffboardAttach_UploadedAt DEFAULT (SYSUTCDATETIME())
+    );
+    CREATE NONCLUSTERED INDEX IX_OffboardAttach_Checklist ON dbo.OffboardingChecklistAttachments(ChecklistItemId);
+    CREATE NONCLUSTERED INDEX IX_OffboardAttach_Offboarding ON dbo.OffboardingChecklistAttachments(OffboardingId);
+END
+GO
+
+-- =========================================================================
+-- RETIRED KPI EVALUATION TABLES & COLUMNS CLEANUP (IDEMPOTENT)
+-- =========================================================================
+IF OBJECT_ID(N'dbo.KpiPeerReviews', N'U') IS NOT NULL DROP TABLE dbo.KpiPeerReviews;
+IF OBJECT_ID(N'dbo.KpiScores', N'U') IS NOT NULL DROP TABLE dbo.KpiScores;
+IF OBJECT_ID(N'dbo.KpiPeriods', N'U') IS NOT NULL DROP TABLE dbo.KpiPeriods;
+IF OBJECT_ID(N'dbo.KpiTemplates', N'U') IS NOT NULL DROP TABLE dbo.KpiTemplates;
+GO
+
+IF COL_LENGTH(N'dbo.Departments', N'EvaluationMode') IS NOT NULL
+BEGIN
+    DECLARE @dfDept NVARCHAR(128);
+    SELECT @dfDept = dc.name
+    FROM sys.default_constraints dc
+    INNER JOIN sys.columns c ON c.object_id = dc.parent_object_id AND c.column_id = dc.parent_column_id
+    WHERE dc.parent_object_id = OBJECT_ID(N'dbo.Departments') AND c.name = N'EvaluationMode';
+    IF @dfDept IS NOT NULL EXEC(N'ALTER TABLE dbo.Departments DROP CONSTRAINT [' + @dfDept + N']');
+    ALTER TABLE dbo.Departments DROP COLUMN EvaluationMode;
+END
+GO
+
+IF COL_LENGTH(N'dbo.JobPositions', N'EvaluationMode') IS NOT NULL
+BEGIN
+    DECLARE @dfPos NVARCHAR(128);
+    SELECT @dfPos = dc.name
+    FROM sys.default_constraints dc
+    INNER JOIN sys.columns c ON c.object_id = dc.parent_object_id AND c.column_id = dc.parent_column_id
+    WHERE dc.parent_object_id = OBJECT_ID(N'dbo.JobPositions') AND c.name = N'EvaluationMode';
+    IF @dfPos IS NOT NULL EXEC(N'ALTER TABLE dbo.JobPositions DROP CONSTRAINT [' + @dfPos + N']');
+    ALTER TABLE dbo.JobPositions DROP COLUMN EvaluationMode;
+END
+GO
+
+-- =========================================================================
+-- TRAINING & QUIZ SYSTEM (6 TABLES)
+-- =========================================================================
+IF OBJECT_ID(N'dbo.TrainingDocuments', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.TrainingDocuments (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_TrainingDocuments PRIMARY KEY CLUSTERED,
+        CompanyId INT NOT NULL CONSTRAINT FK_TrainDoc_Company FOREIGN KEY REFERENCES dbo.Companies(Id),
+        Title NVARCHAR(250) NOT NULL,
+        Description NVARCHAR(1000) NULL,
+        Category VARCHAR(50) NOT NULL CONSTRAINT DF_TrainDoc_Category DEFAULT ('SOP'),
+        FileUrl NVARCHAR(500) NOT NULL,
+        FileType VARCHAR(20) NOT NULL CONSTRAINT DF_TrainDoc_FileType DEFAULT ('PDF'),
+        IsMandatory BIT NOT NULL CONSTRAINT DF_TrainDoc_Mandatory DEFAULT (1),
+        CreatedByUserId INT NOT NULL,
+        CreatedAt DATETIME2(7) NOT NULL CONSTRAINT DF_TrainDoc_CreatedAt DEFAULT (SYSDATETIME()),
+        UpdatedAt DATETIME2(7) NOT NULL CONSTRAINT DF_TrainDoc_UpdatedAt DEFAULT (SYSDATETIME())
+    );
+    CREATE NONCLUSTERED INDEX IX_TrainingDocuments_Company ON dbo.TrainingDocuments(CompanyId);
+END
+GO
+
+IF OBJECT_ID(N'dbo.TrainingDocumentTargets', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.TrainingDocumentTargets (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_TrainingDocumentTargets PRIMARY KEY CLUSTERED,
+        DocumentId INT NOT NULL CONSTRAINT FK_TrainDocTarget_Doc FOREIGN KEY REFERENCES dbo.TrainingDocuments(Id) ON DELETE CASCADE,
+        DepartmentId INT NULL CONSTRAINT FK_TrainDocTarget_Dept FOREIGN KEY REFERENCES dbo.Departments(Id),
+        PositionId INT NULL CONSTRAINT FK_TrainDocTarget_Pos FOREIGN KEY REFERENCES dbo.JobPositions(Id)
+    );
+    CREATE NONCLUSTERED INDEX IX_TrainingDocumentTargets_Doc ON dbo.TrainingDocumentTargets(DocumentId);
+    CREATE NONCLUSTERED INDEX IX_TrainingDocumentTargets_Scope ON dbo.TrainingDocumentTargets(DepartmentId, PositionId);
+END
+GO
+
+IF OBJECT_ID(N'dbo.TrainingQuestions', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.TrainingQuestions (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_TrainingQuestions PRIMARY KEY CLUSTERED,
+        CompanyId INT NOT NULL CONSTRAINT FK_TrainQues_Company FOREIGN KEY REFERENCES dbo.Companies(Id),
+        DocumentId INT NULL CONSTRAINT FK_TrainQues_Doc FOREIGN KEY REFERENCES dbo.TrainingDocuments(Id) ON DELETE SET NULL,
+        QuestionText NVARCHAR(1000) NOT NULL,
+        OptionsJson NVARCHAR(MAX) NOT NULL,
+        CorrectOptionKey VARCHAR(10) NOT NULL,
+        Explanation NVARCHAR(500) NULL,
+        IsActive BIT NOT NULL CONSTRAINT DF_TrainQues_IsActive DEFAULT (1),
+        CreatedByUserId INT NOT NULL,
+        CreatedAt DATETIME2(7) NOT NULL CONSTRAINT DF_TrainQues_CreatedAt DEFAULT (SYSDATETIME())
+    );
+    CREATE NONCLUSTERED INDEX IX_TrainingQuestions_Company ON dbo.TrainingQuestions(CompanyId, IsActive);
+END
+GO
+
+IF OBJECT_ID(N'dbo.TrainingQuestionTargets', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.TrainingQuestionTargets (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_TrainingQuestionTargets PRIMARY KEY CLUSTERED,
+        QuestionId INT NOT NULL CONSTRAINT FK_TrainQuesTarget_Ques FOREIGN KEY REFERENCES dbo.TrainingQuestions(Id) ON DELETE CASCADE,
+        DepartmentId INT NULL CONSTRAINT FK_TrainQuesTarget_Dept FOREIGN KEY REFERENCES dbo.Departments(Id),
+        PositionId INT NULL CONSTRAINT FK_TrainQuesTarget_Pos FOREIGN KEY REFERENCES dbo.JobPositions(Id)
+    );
+    CREATE NONCLUSTERED INDEX IX_TrainingQuestionTargets_Ques ON dbo.TrainingQuestionTargets(QuestionId);
+    CREATE NONCLUSTERED INDEX IX_TrainingQuestionTargets_Scope ON dbo.TrainingQuestionTargets(DepartmentId, PositionId);
+END
+GO
+
+IF OBJECT_ID(N'dbo.TrainingDocumentViews', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.TrainingDocumentViews (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_TrainingDocumentViews PRIMARY KEY CLUSTERED,
+        DocumentId INT NOT NULL CONSTRAINT FK_TrainDocView_Doc FOREIGN KEY REFERENCES dbo.TrainingDocuments(Id) ON DELETE CASCADE,
+        EmployeeId INT NOT NULL CONSTRAINT FK_TrainDocView_Emp FOREIGN KEY REFERENCES dbo.Employees(Id) ON DELETE CASCADE,
+        FirstViewedAt DATETIME2(7) NOT NULL CONSTRAINT DF_TrainDocView_First DEFAULT (SYSDATETIME()),
+        LastViewedAt DATETIME2(7) NOT NULL CONSTRAINT DF_TrainDocView_Last DEFAULT (SYSDATETIME()),
+        CONSTRAINT UQ_TrainDocView_Doc_Emp UNIQUE (DocumentId, EmployeeId)
+    );
+END
+GO
+
+IF OBJECT_ID(N'dbo.TrainingQuizResults', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.TrainingQuizResults (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_TrainingQuizResults PRIMARY KEY CLUSTERED,
+        CompanyId INT NOT NULL CONSTRAINT FK_TrainQuizResult_Company FOREIGN KEY REFERENCES dbo.Companies(Id),
+        EmployeeId INT NOT NULL CONSTRAINT FK_TrainQuizResult_Emp FOREIGN KEY REFERENCES dbo.Employees(Id) ON DELETE CASCADE,
+        TotalQuestions INT NOT NULL,
+        CorrectCount INT NOT NULL,
+        ScorePercent DECIMAL(5,2) NOT NULL,
+        AttemptCount INT NOT NULL CONSTRAINT DF_TrainQuizResult_Attempt DEFAULT (1),
+        LastAnswersJson NVARCHAR(MAX) NULL,
+        SubmittedAt DATETIME2(7) NOT NULL CONSTRAINT DF_TrainQuizResult_Submitted DEFAULT (SYSDATETIME()),
+        CONSTRAINT UQ_TrainQuizResult_Emp UNIQUE (EmployeeId)
+    );
+END
+GO
+
+-- ============================================================================
+-- KHO BIỂU MẪU ĐỘNG, BẢN IN TRÌNH KÝ & CHỨNG TỪ ĐÍNH KÈM (3 BẢNG CHUẨN 3NF)
+-- ============================================================================
+IF OBJECT_ID(N'dbo.FormTemplates', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.FormTemplates (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_FormTemplates PRIMARY KEY CLUSTERED,
+        CompanyId INT NOT NULL,
+        FormCode VARCHAR(30) NOT NULL,
+        Title NVARCHAR(200) NOT NULL,
+        Category VARCHAR(50) NOT NULL,
+        Description NVARCHAR(500) NULL,
+        PaperSize VARCHAR(10) NOT NULL CONSTRAINT DF_FormTemplates_PaperSize DEFAULT ('A4'),
+        Orientation VARCHAR(15) NOT NULL CONSTRAINT DF_FormTemplates_Orientation DEFAULT ('PORTRAIT'),
+        RequireAttachment BIT NOT NULL CONSTRAINT DF_FormTemplates_RequireAttachment DEFAULT (0),
+        AttachmentGuide NVARCHAR(300) NULL,
+        HasAmountField BIT NOT NULL CONSTRAINT DF_FormTemplates_HasAmountField DEFAULT (0),
+        FieldsSchemaJson NVARCHAR(MAX) NOT NULL,
+        PrintTemplateHtml NVARCHAR(MAX) NOT NULL,
+        AllowedDepartmentIds NVARCHAR(500) NULL,
+        IsActive BIT NOT NULL CONSTRAINT DF_FormTemplates_IsActive DEFAULT (1),
+        CreatedByUserId INT NOT NULL,
+        CreatedAt DATETIME2(7) NOT NULL CONSTRAINT DF_FormTemplates_CreatedAt DEFAULT (SYSDATETIME()),
+        UpdatedAt DATETIME2(7) NOT NULL CONSTRAINT DF_FormTemplates_UpdatedAt DEFAULT (SYSDATETIME()),
+        CONSTRAINT UQ_FormTemplates_Company_Code UNIQUE (CompanyId, FormCode),
+        CONSTRAINT FK_FormTemplates_Company FOREIGN KEY (CompanyId) REFERENCES dbo.Companies(Id)
+    );
+    CREATE NONCLUSTERED INDEX IX_FormTemplates_Company_Active ON dbo.FormTemplates(CompanyId, IsActive);
+END
+GO
+
+IF OBJECT_ID(N'dbo.FormSubmissions', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.FormSubmissions (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_FormSubmissions PRIMARY KEY CLUSTERED,
+        CompanyId INT NOT NULL,
+        TemplateId INT NOT NULL,
+        SubmissionCode VARCHAR(50) NOT NULL,
+        EmployeeId INT NOT NULL,
+        DepartmentId INT NULL,
+        Title NVARCHAR(250) NOT NULL,
+        FormDataJson NVARCHAR(MAX) NOT NULL,
+        TotalAmount DECIMAL(18, 2) NULL,
+        PrintCount INT NOT NULL CONSTRAINT DF_FormSubmissions_PrintCount DEFAULT (1),
+        Status VARCHAR(30) NOT NULL CONSTRAINT DF_FormSubmissions_Status DEFAULT ('PRINTED_PENDING'),
+        SignedPhotoUrl NVARCHAR(500) NULL,
+        ConfirmedByUserId INT NULL,
+        ConfirmedAt DATETIME2(7) NULL,
+        Note NVARCHAR(500) NULL,
+        CreatedAt DATETIME2(7) NOT NULL CONSTRAINT DF_FormSubmissions_CreatedAt DEFAULT (SYSDATETIME()),
+        CONSTRAINT UQ_FormSubmissions_Code UNIQUE (SubmissionCode),
+        CONSTRAINT FK_FormSub_Company FOREIGN KEY (CompanyId) REFERENCES dbo.Companies(Id),
+        CONSTRAINT FK_FormSub_Template FOREIGN KEY (TemplateId) REFERENCES dbo.FormTemplates(Id),
+        CONSTRAINT FK_FormSub_Employee FOREIGN KEY (EmployeeId) REFERENCES dbo.Employees(Id),
+        CONSTRAINT FK_FormSub_Department FOREIGN KEY (DepartmentId) REFERENCES dbo.Departments(Id)
+    );
+    CREATE NONCLUSTERED INDEX IX_FormSubmissions_Company_Created ON dbo.FormSubmissions(CompanyId, CreatedAt);
+    CREATE NONCLUSTERED INDEX IX_FormSubmissions_Employee ON dbo.FormSubmissions(EmployeeId, CreatedAt);
+    CREATE NONCLUSTERED INDEX IX_FormSubmissions_Template_Status ON dbo.FormSubmissions(TemplateId, Status);
+END
+GO
+
+IF OBJECT_ID(N'dbo.FormSubmissionAttachments', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.FormSubmissionAttachments (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_FormSubmissionAttachments PRIMARY KEY CLUSTERED,
+        SubmissionId INT NOT NULL,
+        FileName NVARCHAR(250) NOT NULL,
+        FileUrl NVARCHAR(500) NOT NULL,
+        FileType VARCHAR(20) NOT NULL,
+        UploadedAt DATETIME2(7) NOT NULL CONSTRAINT DF_FormSubAttach_UploadedAt DEFAULT (SYSDATETIME()),
+        CONSTRAINT FK_FormAttach_Submission FOREIGN KEY (SubmissionId) REFERENCES dbo.FormSubmissions(Id) ON DELETE CASCADE
+    );
+    CREATE NONCLUSTERED INDEX IX_FormSubAttach_Submission ON dbo.FormSubmissionAttachments(SubmissionId);
+END
+GO
+
+-- ============================================================================
+-- RECURRING SERVICES & FIXED EXPENSES (DỊCH VỤ BÊN NGOÀI & KHOẢN PHÁT SINH CỐ ĐỊNH)
+-- ============================================================================
+IF OBJECT_ID(N'dbo.RecurringServices', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.RecurringServices (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_RecurringServices PRIMARY KEY CLUSTERED,
+        CompanyId INT NOT NULL,
+        ServiceCode VARCHAR(30) NOT NULL,
+        Name NVARCHAR(200) NOT NULL,
+        EntryType VARCHAR(20) NOT NULL CONSTRAINT DF_RecSvc_EntryType DEFAULT ('EXPENSE'),
+        Category VARCHAR(40) NOT NULL CONSTRAINT DF_RecSvc_Category DEFAULT ('OTHER'),
+        ProviderName NVARCHAR(200) NULL,
+        ProviderContact NVARCHAR(200) NULL,
+        AccountIdentifier NVARCHAR(150) NULL,
+        Amount DECIMAL(18, 2) NOT NULL CONSTRAINT DF_RecSvc_Amount DEFAULT (0),
+        Currency VARCHAR(10) NOT NULL CONSTRAINT DF_RecSvc_Currency DEFAULT ('VND'),
+        BillingCycle VARCHAR(20) NOT NULL CONSTRAINT DF_RecSvc_Cycle DEFAULT ('MONTHLY'),
+        DueDay INT NOT NULL CONSTRAINT DF_RecSvc_DueDay DEFAULT (1),
+        NextDueDate DATE NOT NULL,
+        ReminderDaysBefore INT NOT NULL CONSTRAINT DF_RecSvc_Remind DEFAULT (7),
+        AutoRenew BIT NOT NULL CONSTRAINT DF_RecSvc_AutoRenew DEFAULT (0),
+        Status VARCHAR(20) NOT NULL CONSTRAINT DF_RecSvc_Status DEFAULT ('ACTIVE'),
+        LastPaidDate DATE NULL,
+        RecommendedFormCode VARCHAR(30) NOT NULL CONSTRAINT DF_RecSvc_FormCode DEFAULT ('DNTT'),
+        Notes NVARCHAR(1000) NULL,
+        CreatedByUserId INT NOT NULL,
+        CreatedByEmployeeId INT NULL,
+        OwnerEmployeeId INT NULL,
+        CreatedAt DATETIME2(7) NOT NULL CONSTRAINT DF_RecSvc_CreatedAt DEFAULT (SYSDATETIME()),
+        UpdatedAt DATETIME2(7) NOT NULL CONSTRAINT DF_RecSvc_UpdatedAt DEFAULT (SYSDATETIME()),
+        CONSTRAINT FK_RecSvc_Company FOREIGN KEY (CompanyId) REFERENCES dbo.Companies(Id),
+        CONSTRAINT FK_RecSvc_Owner FOREIGN KEY (OwnerEmployeeId) REFERENCES dbo.Employees(Id)
+    );
+    CREATE NONCLUSTERED INDEX IX_RecurringServices_Company_Due ON dbo.RecurringServices(CompanyId, Status, NextDueDate);
+    CREATE NONCLUSTERED INDEX IX_RecurringServices_Owner ON dbo.RecurringServices(OwnerEmployeeId, CompanyId);
+END
+GO
+
+IF OBJECT_ID(N'dbo.RecurringServiceManagers', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.RecurringServiceManagers (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_RecurringServiceManagers PRIMARY KEY CLUSTERED,
+        ServiceId INT NOT NULL,
+        EmployeeId INT NOT NULL,
+        ManagerRole VARCHAR(25) NOT NULL CONSTRAINT DF_RecSvcMgr_Role DEFAULT ('CO_MANAGER'),
+        AddedByUserId INT NOT NULL,
+        CreatedAt DATETIME2(7) NOT NULL CONSTRAINT DF_RecSvcMgr_CreatedAt DEFAULT (SYSDATETIME()),
+        CONSTRAINT FK_RecSvcMgr_Service FOREIGN KEY (ServiceId) REFERENCES dbo.RecurringServices(Id) ON DELETE CASCADE,
+        CONSTRAINT FK_RecSvcMgr_Employee FOREIGN KEY (EmployeeId) REFERENCES dbo.Employees(Id),
+        CONSTRAINT UX_RecSvcMgr_Service_Employee UNIQUE (ServiceId, EmployeeId)
+    );
+    CREATE NONCLUSTERED INDEX IX_RecSvcMgr_Employee ON dbo.RecurringServiceManagers(EmployeeId);
+END
+GO
+
+IF OBJECT_ID(N'dbo.RecurringServicePaymentLogs', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.RecurringServicePaymentLogs (
+        Id INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_RecurringServicePaymentLogs PRIMARY KEY CLUSTERED,
+        ServiceId INT NOT NULL,
+        DueDate DATE NOT NULL,
+        PaidDate DATE NULL,
+        Amount DECIMAL(18, 2) NOT NULL CONSTRAINT DF_RecSvcPay_Amount DEFAULT (0),
+        Status VARCHAR(25) NOT NULL CONSTRAINT DF_RecSvcPay_Status DEFAULT ('PAID'),
+        FormSubmissionId INT NULL,
+        Note NVARCHAR(500) NULL,
+        RecordedByUserId INT NOT NULL,
+        CreatedAt DATETIME2(7) NOT NULL CONSTRAINT DF_RecSvcPay_CreatedAt DEFAULT (SYSDATETIME()),
+        CONSTRAINT FK_RecSvcPay_Service FOREIGN KEY (ServiceId) REFERENCES dbo.RecurringServices(Id) ON DELETE CASCADE,
+        CONSTRAINT FK_RecSvcPay_FormSubmission FOREIGN KEY (FormSubmissionId) REFERENCES dbo.FormSubmissions(Id)
+    );
+    CREATE NONCLUSTERED INDEX IX_RecSvcPay_Service ON dbo.RecurringServicePaymentLogs(ServiceId, DueDate);
+END
+GO
+
+-- ============================================================================
+-- MANAGEMENT DEPARTMENT FLAG (PHÒNG BAN QUẢN LÝ — VD: BAN GIÁM ĐỐC)
+-- ============================================================================
+IF COL_LENGTH(N'dbo.Departments', N'IsManagementDepartment') IS NULL
+BEGIN
+    ALTER TABLE dbo.Departments
+        ADD IsManagementDepartment BIT NOT NULL
+        CONSTRAINT DF_Departments_IsManagementDepartment DEFAULT (0);
+END
+GO
+
+IF COL_LENGTH(N'dbo.Departments', N'IsManagementDepartment') IS NOT NULL
+BEGIN
+    UPDATE dbo.Departments
+    SET IsManagementDepartment = 1
+    WHERE IsManagementDepartment = 0
+      AND (Name LIKE N'%Ban Giám Đốc%' OR Name LIKE N'%Ban giám đốc%' OR UPPER(LTRIM(RTRIM(Name))) = 'BGD' OR UPPER(LTRIM(RTRIM(Name))) = N'BGĐ');
+END
 GO

@@ -46,19 +46,22 @@ public class EmployeeRequestService : IEmployeeRequestService
     private readonly IConfiguration _config;
     private readonly ILogger<EmployeeRequestService> _logger;
     private readonly ILeaveService _leaveService;
+    private readonly INotificationService _notifications;
 
     public EmployeeRequestService(
         AppDbContext db,
         IAttendancePunchService? punchService = null,
         IConfiguration? config = null,
         ILogger<EmployeeRequestService>? logger = null,
-        ILeaveService? leaveService = null)
+        ILeaveService? leaveService = null,
+        INotificationService? notifications = null)
     {
         _db = db;
         _punchService = punchService!;
         _config = config!;
         _logger = logger!;
         _leaveService = leaveService ?? new LeaveService(_db);
+        _notifications = notifications ?? new NotificationService(_db);
     }
 
     private string GetEvidenceStoragePath()
@@ -215,63 +218,41 @@ public class EmployeeRequestService : IEmployeeRequestService
             branchCode = comp?.Code;
         }
 
-        // Tạo thông báo cho nhân viên nộp đơn
-        var userQuery = _db.Users.Where(u =>
-            (u.EmployeeCode != null && u.EmployeeCode.ToLower() == employeeCode.ToLower()) ||
-            u.Username.ToLower() == employeeCode.ToLower());
+        var empDateStr = dto.FromDate == dto.ToDate
+            ? dto.FromDate.ToString("dd/MM/yyyy")
+            : $"{dto.FromDate:dd/MM/yyyy} đến {dto.ToDate:dd/MM/yyyy}";
+        await _notifications.NotifyEmployeeAsync(
+            companyId,
+            employeeCode,
+            branchCode,
+            "Đơn nghỉ phép đang chờ duyệt",
+            $"Đơn xin nghỉ phép ({daysRequested:0.#} ngày: {empDateStr}) của bạn đã được gửi thành công và đang chờ HCNS phê duyệt.",
+            "LEAVE",
+            req.RequestId,
+            saveChanges: false,
+            ct: ct);
 
-        if (companyId.HasValue)
-        {
-            userQuery = userQuery.Where(u => u.Companies.Any(c => c.CompanyId == companyId.Value));
-        }
+        var submitterUserId = await _db.Users.AsNoTracking()
+            .Where(u => u.IsActive &&
+                        ((u.EmployeeCode != null && u.EmployeeCode.ToLower() == employeeCode.ToLower()) ||
+                         u.Username.ToLower() == employeeCode.ToLower()) &&
+                        (!companyId.HasValue || u.Companies.Any(c => c.CompanyId == companyId.Value) || !u.Companies.Any()))
+            .Select(u => (int?)u.Id)
+            .FirstOrDefaultAsync(ct);
 
-        var user = await userQuery.FirstOrDefaultAsync(ct);
-
-        if (user != null)
-        {
-            var dateStr = dto.FromDate == dto.ToDate
-                ? dto.FromDate.ToString("dd/MM/yyyy")
-                : $"{dto.FromDate:dd/MM/yyyy} đến {dto.ToDate:dd/MM/yyyy}";
-            _db.Notifications.Add(new Notification
-            {
-                UserId = user.Id,
-                CompanyId = companyId,
-                BranchCode = branchCode,
-                Title = "Đơn nghỉ phép đang chờ duyệt",
-                Body = $"Đơn xin nghỉ phép ({daysRequested:0.#} ngày: {dateStr}) của bạn đã được gửi thành công và đang chờ HCNS phê duyệt.",
-                LinkType = "LEAVE",
-                LinkId = req.RequestId,
-                IsRead = false,
-                CreatedAtUtc = DateTime.UtcNow
-            });
-        }
-
-        // Tạo thông báo cho HCNS / Quản lý của chi nhánh/hội sở (chỉ admin phụ trách hội sở này hoặc admin toàn quyền mới nhận)
-        var hrQuery = _db.Users.Where(u => u.Role == "HR" || u.Role == "Admin");
-        if (companyId.HasValue)
-        {
-            hrQuery = hrQuery.Where(u => u.Companies.Any(c => c.CompanyId == companyId.Value) || (u.Role == "Admin" && !u.Companies.Any()));
-        }
-        var hrUsers = await hrQuery.ToListAsync(ct);
-        foreach (var hr in hrUsers)
-        {
-            if (user != null && hr.Id == user.Id) continue;
-            var dateStr = dto.FromDate == dto.ToDate
-                ? dto.FromDate.ToString("dd/MM/yyyy")
-                : $"{dto.FromDate:dd/MM/yyyy} - {dto.ToDate:dd/MM/yyyy}";
-            _db.Notifications.Add(new Notification
-            {
-                UserId = hr.Id,
-                CompanyId = companyId,
-                BranchCode = branchCode,
-                Title = "Đơn xin nghỉ phép mới cần duyệt",
-                Body = $"Nhân viên {employeeCode} vừa gửi đơn xin nghỉ phép ({daysRequested:0.#} ngày: {dateStr}).",
-                LinkType = "LEAVE",
-                LinkId = req.RequestId,
-                IsRead = false,
-                CreatedAtUtc = DateTime.UtcNow
-            });
-        }
+        var mgrDateStr = dto.FromDate == dto.ToDate
+            ? dto.FromDate.ToString("dd/MM/yyyy")
+            : $"{dto.FromDate:dd/MM/yyyy} - {dto.ToDate:dd/MM/yyyy}";
+        await _notifications.NotifyManagersAsync(
+            companyId,
+            branchCode,
+            "Đơn xin nghỉ phép mới cần duyệt",
+            $"Nhân viên {employeeCode} vừa gửi đơn xin nghỉ phép ({daysRequested:0.#} ngày: {mgrDateStr}).",
+            "LEAVE",
+            req.RequestId,
+            excludeUserId: submitterUserId,
+            saveChanges: false,
+            ct: ct);
         await _db.SaveChangesAsync(ct);
 
         return req;
@@ -347,57 +328,35 @@ public class EmployeeRequestService : IEmployeeRequestService
             branchCode = comp?.Code;
         }
 
-        // Tạo thông báo cho nhân viên nộp giải trình
-        var userQuery = _db.Users.Where(u =>
-            (u.EmployeeCode != null && u.EmployeeCode.ToLower() == employeeCode.ToLower()) ||
-            u.Username.ToLower() == employeeCode.ToLower());
+        await _notifications.NotifyEmployeeAsync(
+            companyId,
+            employeeCode,
+            branchCode,
+            "Giải trình chấm công đang chờ duyệt",
+            $"Giải trình quên bấm công ngày {dto.WorkDate:dd/MM/yyyy} ({dto.ActualTimeIn:hh\\:mm} - {dto.ActualTimeOut:hh\\:mm}) đã được gửi và đang chờ HCNS xem xét.",
+            "REGULARIZATION",
+            req.RequestId,
+            saveChanges: false,
+            ct: ct);
 
-        if (companyId.HasValue)
-        {
-            userQuery = userQuery.Where(u => u.Companies.Any(c => c.CompanyId == companyId.Value));
-        }
+        var regSubmitterUserId = await _db.Users.AsNoTracking()
+            .Where(u => u.IsActive &&
+                        ((u.EmployeeCode != null && u.EmployeeCode.ToLower() == employeeCode.ToLower()) ||
+                         u.Username.ToLower() == employeeCode.ToLower()) &&
+                        (!companyId.HasValue || u.Companies.Any(c => c.CompanyId == companyId.Value) || !u.Companies.Any()))
+            .Select(u => (int?)u.Id)
+            .FirstOrDefaultAsync(ct);
 
-        var user = await userQuery.FirstOrDefaultAsync(ct);
-
-        if (user != null)
-        {
-            _db.Notifications.Add(new Notification
-            {
-                UserId = user.Id,
-                CompanyId = companyId,
-                BranchCode = branchCode,
-                Title = "Giải trình chấm công đang chờ duyệt",
-                Body = $"Giải trình quên bấm công ngày {dto.WorkDate:dd/MM/yyyy} ({dto.ActualTimeIn:hh\\:mm} - {dto.ActualTimeOut:hh\\:mm}) đã được gửi và đang chờ HCNS xem xét.",
-                LinkType = "REGULARIZATION",
-                LinkId = req.RequestId,
-                IsRead = false,
-                CreatedAtUtc = DateTime.UtcNow
-            });
-        }
-
-        // Tạo thông báo cho HCNS / Quản lý của chi nhánh/hội sở (chỉ admin phụ trách hội sở này hoặc admin toàn quyền mới nhận)
-        var hrQuery = _db.Users.Where(u => u.Role == "HR" || u.Role == "Admin");
-        if (companyId.HasValue)
-        {
-            hrQuery = hrQuery.Where(u => u.Companies.Any(c => c.CompanyId == companyId.Value) || (u.Role == "Admin" && !u.Companies.Any()));
-        }
-        var hrUsers = await hrQuery.ToListAsync(ct);
-        foreach (var hr in hrUsers)
-        {
-            if (user != null && hr.Id == user.Id) continue;
-            _db.Notifications.Add(new Notification
-            {
-                UserId = hr.Id,
-                CompanyId = companyId,
-                BranchCode = branchCode,
-                Title = "Giải trình chấm công mới cần duyệt",
-                Body = $"Nhân viên {employeeCode} vừa gửi giải trình chấm công ngày {dto.WorkDate:dd/MM/yyyy}.",
-                LinkType = "REGULARIZATION",
-                LinkId = req.RequestId,
-                IsRead = false,
-                CreatedAtUtc = DateTime.UtcNow
-            });
-        }
+        await _notifications.NotifyManagersAsync(
+            companyId,
+            branchCode,
+            "Giải trình chấm công mới cần duyệt",
+            $"Nhân viên {employeeCode} vừa gửi giải trình chấm công ngày {dto.WorkDate:dd/MM/yyyy}.",
+            "REGULARIZATION",
+            req.RequestId,
+            excludeUserId: regSubmitterUserId,
+            saveChanges: false,
+            ct: ct);
         await _db.SaveChangesAsync(ct);
 
         return req;
@@ -747,41 +706,19 @@ public class EmployeeRequestService : IEmployeeRequestService
         }
 
         // Tạo thông báo cho nhân viên
-        var notifyUserQuery = _db.Users.Where(u =>
-            (u.EmployeeCode != null && u.EmployeeCode.ToLower() == req.EmployeeCode.ToLower()) ||
-            u.Username.ToLower() == req.EmployeeCode.ToLower());
-
-        if (req.CompanyId.HasValue)
-        {
-            notifyUserQuery = notifyUserQuery.Where(u => u.Companies.Any(c => c.CompanyId == req.CompanyId.Value));
-        }
-
-        var user = await notifyUserQuery.FirstOrDefaultAsync(ct);
-        if (user != null)
-        {
-            string? branchCode = null;
-            if (req.CompanyId.HasValue)
-            {
-                var comp = await _db.Companies.AsNoTracking().FirstOrDefaultAsync(c => c.Id == req.CompanyId.Value, ct);
-                branchCode = comp?.Code;
-            }
-
-            var actionText = approve ? "đã được phê duyệt" : "đã bị từ chối";
-            var typeText = req.RequestType == "LEAVE" ? "Đơn nghỉ phép" : "Giải trình chấm công";
-            var dateStr = req.FromDate == req.ToDate ? req.FromDate.ToString("dd/MM/yyyy") : $"{req.FromDate:dd/MM/yyyy} - {req.ToDate:dd/MM/yyyy}";
-            _db.Notifications.Add(new Notification
-            {
-                UserId = user.Id,
-                CompanyId = req.CompanyId,
-                BranchCode = branchCode,
-                Title = $"{typeText} {actionText}",
-                Body = $"{typeText} ({dateStr}) của bạn {actionText}." + (string.IsNullOrWhiteSpace(note) ? "" : $" Ghi chú từ HCNS: {note}"),
-                LinkType = req.RequestType,
-                LinkId = req.RequestId,
-                IsRead = false,
-                CreatedAtUtc = DateTime.UtcNow
-            });
-        }
+        var actionText = approve ? "đã được phê duyệt" : "đã bị từ chối";
+        var typeText = req.RequestType == "LEAVE" ? "Đơn nghỉ phép" : "Giải trình chấm công";
+        var dateStr = req.FromDate == req.ToDate ? req.FromDate.ToString("dd/MM/yyyy") : $"{req.FromDate:dd/MM/yyyy} - {req.ToDate:dd/MM/yyyy}";
+        await _notifications.NotifyEmployeeAsync(
+            req.CompanyId,
+            req.EmployeeCode,
+            null,
+            $"{typeText} {actionText}",
+            $"{typeText} ({dateStr}) của bạn {actionText}." + (string.IsNullOrWhiteSpace(note) ? "" : $" Ghi chú từ HCNS: {note}"),
+            req.RequestType,
+            req.RequestId,
+            saveChanges: false,
+            ct: ct);
 
         await _db.SaveChangesAsync(ct);
         return req;
@@ -902,38 +839,18 @@ public class EmployeeRequestService : IEmployeeRequestService
         }
 
         // Gửi thông báo đến nhân viên
-        var notifyUserQuery = _db.Users.Where(u =>
-            (u.EmployeeCode != null && u.EmployeeCode.ToLower() == req.EmployeeCode.ToLower()) ||
-            u.Username.ToLower() == req.EmployeeCode.ToLower());
-        if (req.CompanyId.HasValue)
-        {
-            notifyUserQuery = notifyUserQuery.Where(u => u.Companies.Any(c => c.CompanyId == req.CompanyId.Value));
-        }
-        var user = await notifyUserQuery.FirstOrDefaultAsync(ct);
-        if (user != null)
-        {
-            string? branchCode = null;
-            if (req.CompanyId.HasValue)
-            {
-                var comp = await _db.Companies.AsNoTracking().FirstOrDefaultAsync(c => c.Id == req.CompanyId.Value, ct);
-                branchCode = comp?.Code;
-            }
-
-            var typeText = req.RequestType == "LEAVE" ? "Đơn nghỉ phép" : "Giải trình chấm công";
-            var dateStr = req.FromDate == req.ToDate ? req.FromDate.ToString("dd/MM/yyyy") : $"{req.FromDate:dd/MM/yyyy} - {req.ToDate:dd/MM/yyyy}";
-            _db.Notifications.Add(new Notification
-            {
-                UserId = user.Id,
-                CompanyId = req.CompanyId,
-                BranchCode = branchCode,
-                Title = $"{typeText} đã được thu hồi / xóa",
-                Body = $"{typeText} ({dateStr}) của bạn đã được HCNS thu hồi/xóa khỏi hệ thống.",
-                LinkType = req.RequestType,
-                LinkId = req.RequestId,
-                IsRead = false,
-                CreatedAtUtc = DateTime.UtcNow
-            });
-        }
+        var typeText = req.RequestType == "LEAVE" ? "Đơn nghỉ phép" : "Giải trình chấm công";
+        var dateStr = req.FromDate == req.ToDate ? req.FromDate.ToString("dd/MM/yyyy") : $"{req.FromDate:dd/MM/yyyy} - {req.ToDate:dd/MM/yyyy}";
+        await _notifications.NotifyEmployeeAsync(
+            req.CompanyId,
+            req.EmployeeCode,
+            null,
+            $"{typeText} đã được thu hồi / xóa",
+            $"{typeText} ({dateStr}) của bạn đã được HCNS thu hồi/xóa khỏi hệ thống.",
+            req.RequestType,
+            req.RequestId,
+            saveChanges: false,
+            ct: ct);
 
         // Xóa đơn khỏi bảng EmployeeRequests
         _db.EmployeeRequests.Remove(req);

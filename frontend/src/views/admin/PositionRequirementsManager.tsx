@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client';
 import { PageHeader } from '../../components/PageHeader';
+import { EmptyState, Skeleton } from '../../components/ui/DesignPrimitives';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { Department, JobPosition } from '../../types';
@@ -322,11 +323,20 @@ export const PositionRequirementsManager: React.FC<PositionRequirementsManagerPr
             </div>
           </aside>
 
-          <main className="card" style={{ padding: '20px', border: '1px solid #e2e8f0', minWidth: 0 }}>
+          <main className="card" style={{ padding: '20px', border: '1px solid var(--color-border-subtle)', minWidth: 0 }}>
             {loading ? (
-              <div style={{ padding: '40px', textAlign: 'center', color: '#64748b' }}>Đang tải khung yêu cầu...</div>
+              <div className="space-y-3" role="status" aria-label="Đang tải khung yêu cầu">
+                <Skeleton width="42%" height={20} />
+                <Skeleton width="100%" height={72} />
+                <Skeleton width="100%" height={72} />
+                <Skeleton width="86%" height={72} />
+              </div>
             ) : !selectedDepartmentId ? (
-              <div style={{ padding: '40px', textAlign: 'center', color: '#64748b' }}>Chọn phòng ban để bắt đầu thiết lập.</div>
+              <EmptyState
+                icon={ClipboardList}
+                title="Chọn phòng ban để bắt đầu thiết lập"
+                description="Chọn một phòng ban và vị trí ở cột bên trái để quản lý khung yêu cầu công việc."
+              />
             ) : (
               <>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: '14px', alignItems: 'flex-start', marginBottom: '18px' }}>

@@ -3,8 +3,10 @@ import { Company } from '../../types';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { Building2, Plus, Edit2, Upload, Trash2, ArrowLeft, Check, AlertCircle } from 'lucide-react';
+import { Building2, Plus, Upload, Trash2, Check, AlertCircle } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
+import { DataTable, DataTableColumn } from '../../components/DataTable';
+import { TableActionButtons } from '../../components/TableActionButtons';
 
 interface CompaniesManagerProps {
   onBack?: () => void;
@@ -21,6 +23,8 @@ export const CompaniesManager: React.FC<CompaniesManagerProps> = ({ onBack }) =>
   const [editingId, setEditingId] = useState<number | null>(null);
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
+  const [address, setAddress] = useState('');
+  const [hotline, setHotline] = useState('');
   const [isActive, setIsActive] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,6 +61,8 @@ export const CompaniesManager: React.FC<CompaniesManagerProps> = ({ onBack }) =>
     setEditingId(null);
     setCode('');
     setName('');
+    setAddress('');
+    setHotline('');
     setIsActive(true);
     setError(null);
     setShowModal(true);
@@ -66,6 +72,8 @@ export const CompaniesManager: React.FC<CompaniesManagerProps> = ({ onBack }) =>
     setEditingId(c.id);
     setCode(c.code);
     setName(c.name);
+    setAddress(c.address || '');
+    setHotline(c.hotline || '');
     setIsActive(c.isActive);
     setError(null);
     setShowModal(true);
@@ -77,10 +85,22 @@ export const CompaniesManager: React.FC<CompaniesManagerProps> = ({ onBack }) =>
     setError(null);
 
     try {
+      const payloadAddress = address.trim() || null;
+      const payloadHotline = hotline.trim() || null;
       if (editingId) {
-        await api.put(`/companies/${editingId}`, { name, isActive });
+        await api.put(`/companies/${editingId}`, {
+          name,
+          address: payloadAddress,
+          hotline: payloadHotline,
+          isActive,
+        });
       } else {
-        await api.post('/companies', { code, name });
+        await api.post('/companies', {
+          code,
+          name,
+          address: payloadAddress,
+          hotline: payloadHotline,
+        });
       }
       setShowModal(false);
       await fetchCompanies();
@@ -206,100 +226,122 @@ export const CompaniesManager: React.FC<CompaniesManagerProps> = ({ onBack }) =>
       />
 
       {/* Table */}
-      <div className="card">
-        <div className="card-body" style={{ padding: 0 }}>
-          {loading ? (
-            <div style={{ padding: '40px', textAlign: 'center', color: 'var(--neutral-500)' }}>
-              Đang tải danh sách hội sở...
-            </div>
-          ) : (
-            <div className="table-container" style={{ border: 'none' }}>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th style={{ width: '60px', textAlign: 'center' }}>STT</th>
-                    <th style={{ width: '100px' }}>Logo</th>
-                    <th style={{ width: '120px' }}>Mã hội sở</th>
-                    <th>Tên hiển thị trên Báo cáo</th>
-                    <th style={{ width: '140px', textAlign: 'center' }}>Trạng thái</th>
-                    <th style={{ width: '250px', textAlign: 'center' }}>Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {companies.map((c, idx) => {
-                    const isSystemComp = c.code === 'SUPERBRAIN' || c.id === 1;
-
-                    return (
-                      <tr key={c.id}>
-                        <td style={{ textAlign: 'center' }}>{idx + 1}</td>
-                        <td>
-                          {c.hasLogo ? (
-                            <img
-                              src={`/api/companies/${c.id}/logo?t=${Date.now()}`}
-                              alt={c.name}
-                              style={{ height: '32px', maxWidth: '90px', objectFit: 'contain' }}
-                            />
-                          ) : (
-                            <span style={{ fontSize: '11px', color: 'var(--neutral-400)', fontStyle: 'italic' }}>Chưa có</span>
-                          )}
-                        </td>
-                        <td style={{ fontWeight: 700 }}>{c.code}</td>
-                        <td style={{ fontWeight: 600 }}>{c.name}</td>
-                        <td style={{ textAlign: 'center' }}>
-                          <span className={`badge ${c.isActive ? 'badge-success' : 'badge-neutral'}`}>
-                            {c.isActive ? 'Đang hoạt động' : 'Ngưng sử dụng'}
-                          </span>
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
-                            <button className="btn btn-secondary btn-sm" onClick={() => handleOpenEdit(c)}>
-                              <Edit2 size={13} />
-                              <span>Sửa</span>
-                            </button>
-
-                            <button className="btn btn-secondary btn-sm" onClick={() => setUploadingLogoComp(c)}>
-                              <Upload size={13} />
-                              <span>Logo</span>
-                            </button>
-
-                            {c.hasLogo && (
-                              <button className="btn btn-secondary btn-sm" onClick={() => handleDeleteLogo(c)} title="Xóa logo">
-                                <Trash2 size={13} color="var(--danger)" />
-                              </button>
-                            )}
-
-                            {isSystemComp ? (
-                              <button
-                                className="btn btn-secondary btn-sm"
-                                style={{ opacity: 0.45, cursor: 'not-allowed', color: 'var(--neutral-400)' }}
-                                disabled
-                                title="Hội sở gốc 'SUPERBRAIN' là đơn vị mặc định của hệ thống, không thể xóa"
-                              >
-                                <Trash2 size={13} />
-                                <span>Xóa</span>
-                              </button>
-                            ) : (
-                              <button
-                                className="btn btn-secondary btn-sm"
-                                style={{ color: 'var(--danger)', borderColor: 'rgba(239, 68, 68, 0.4)' }}
-                                onClick={() => handleStartDelete(c)}
-                                title={`Xóa hội sở ${c.name}`}
-                              >
-                                <Trash2 size={13} />
-                                <span>Xóa</span>
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      </div>
+      <DataTable<Company>
+        data={companies}
+        loading={loading}
+        loadingText="Đang tải danh sách hội sở..."
+        emptyMessage="Chưa có hội sở nào."
+        rowKey={(c) => c.id}
+        itemLabel="hội sở"
+        columns={[
+          {
+            key: 'stt',
+            header: 'STT',
+            width: 60,
+            align: 'center',
+            render: (_c, idx) => idx + 1,
+          },
+          {
+            key: 'logo',
+            header: 'Logo',
+            width: 110,
+            render: (c) =>
+              c.hasLogo ? (
+                <img
+                  src={`/api/companies/${c.id}/logo?t=${Date.now()}`}
+                  alt={c.name}
+                  style={{ height: '32px', maxWidth: '90px', objectFit: 'contain' }}
+                />
+              ) : (
+                <span style={{ fontSize: '11px', color: 'var(--neutral-400)', fontStyle: 'italic' }}>Chưa có</span>
+              ),
+          },
+          {
+            key: 'code',
+            header: 'Mã hội sở',
+            width: 130,
+            nowrap: true,
+            render: (c) => <span style={{ fontWeight: 700 }}>{c.code}</span>,
+          },
+          {
+            key: 'name',
+            header: 'Tên hiển thị trên Báo cáo',
+            render: (c) => <span style={{ fontWeight: 600 }}>{c.name}</span>,
+          },
+          {
+            key: 'address',
+            header: 'Địa chỉ',
+            render: (c) =>
+              c.address ? (
+                <span style={{ fontSize: '12px', color: 'var(--neutral-700)' }}>{c.address}</span>
+              ) : (
+                <span style={{ fontSize: '11px', color: 'var(--neutral-400)', fontStyle: 'italic' }}>Chưa cài đặt</span>
+              ),
+          },
+          {
+            key: 'hotline',
+            header: 'Hotline',
+            width: 140,
+            nowrap: true,
+            render: (c) =>
+              c.hotline ? (
+                <span style={{ fontSize: '12px', fontWeight: 600, color: '#0056B3' }}>{c.hotline}</span>
+              ) : (
+                <span style={{ fontSize: '11px', color: 'var(--neutral-400)', fontStyle: 'italic' }}>Chưa cài đặt</span>
+              ),
+          },
+          {
+            key: 'status',
+            header: 'Trạng thái',
+            width: 150,
+            align: 'center',
+            render: (c) => (
+              <span className={`badge ${c.isActive ? 'badge-success' : 'badge-neutral'}`}>
+                {c.isActive ? 'Đang hoạt động' : 'Ngưng sử dụng'}
+              </span>
+            ),
+          },
+          {
+            key: 'actions',
+            header: 'Thao tác',
+            width: 130,
+            align: 'right',
+            nowrap: true,
+            render: (c) => {
+              const isSystemComp = c.code === 'SUPERBRAIN' || c.id === 1;
+              return (
+                <TableActionButtons
+                  onEdit={() => handleOpenEdit(c)}
+                  onDelete={() => handleStartDelete(c)}
+                  deleteDisabled={isSystemComp}
+                  deleteTitle={
+                    isSystemComp
+                      ? "Hội sở gốc 'SUPERBRAIN' là đơn vị mặc định của hệ thống, không thể xóa"
+                      : `Xóa hội sở ${c.name}`
+                  }
+                  extraActions={[
+                    {
+                      key: 'upload-logo',
+                      label: c.hasLogo ? 'Đổi logo hội sở' : 'Tải logo lên',
+                      icon: <Upload size={14} />,
+                      variant: 'primary',
+                      onClick: () => setUploadingLogoComp(c),
+                    },
+                    {
+                      key: 'delete-logo',
+                      label: 'Xóa logo hiện tại',
+                      icon: <Trash2 size={14} />,
+                      variant: 'danger',
+                      hidden: !c.hasLogo,
+                      onClick: () => handleDeleteLogo(c),
+                    },
+                  ]}
+                />
+              );
+            },
+          },
+        ] as DataTableColumn<Company>[]}
+      />
 
       {/* Modal Thêm/Sửa Hội sở */}
       {showModal && (
@@ -347,6 +389,30 @@ export const CompaniesManager: React.FC<CompaniesManagerProps> = ({ onBack }) =>
                     onChange={(e) => setName(e.target.value)}
                     placeholder="Ví dụ: CÔNG TY CỔ PHẦN SUPERBRAIN GROUP"
                     required
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Địa chỉ hội sở (Tự điền vào biểu mẫu)</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    placeholder="Ví dụ: 123 Nguyễn Văn Trỗi, Q. Phú Nhuận, TP.HCM"
+                    maxLength={500}
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Hotline hội sở (Tự điền vào biểu mẫu)</label>
+                  <input
+                    type="text"
+                    className="form-control"
+                    value={hotline}
+                    onChange={(e) => setHotline(e.target.value)}
+                    placeholder="Ví dụ: 1900 633 888 hoặc 028 1234 5678"
+                    maxLength={50}
                   />
                 </div>
 

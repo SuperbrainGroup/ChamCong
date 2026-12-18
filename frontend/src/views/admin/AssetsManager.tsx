@@ -4,7 +4,10 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader } from '../../components/PageHeader';
 import { AdminModal } from '../../components/AdminModal';
-import { ArrowLeftRight, Clock3, Package, Plus, Search, Undo2, Wrench } from 'lucide-react';
+import { DateInput } from '../../components/DateInput';
+import { DataTable, DataTableColumn } from '../../components/DataTable';
+import { TableActionButtons } from '../../components/TableActionButtons';
+import { ArrowLeftRight, Clock3, Package, Plus, Search, SlidersHorizontal, Undo2, UserCheck, Wrench } from 'lucide-react';
 
 type AssetCategory =
   | 'LAPTOP'
@@ -16,7 +19,7 @@ type AssetCategory =
   | 'ACCOUNT'
   | 'OTHER';
 type AssetStatus = 'AVAILABLE' | 'ASSIGNED' | 'MAINTENANCE' | 'INACTIVE';
-type ActionMode = 'ASSIGN' | 'TRANSFER' | 'RETURN' | 'STATUS' | 'HISTORY';
+type ActionMode = 'ASSIGN' | 'TRANSFER' | 'RETURN' | 'STATUS' | 'REPAIR' | 'HISTORY';
 
 interface AssetRecord {
   id: number;
@@ -35,6 +38,46 @@ interface AssetRecord {
   currentDepartmentName?: string | null;
   assignedDate?: string | null;
   conditionNote?: string | null;
+  totalRepairCount?: number;
+  totalRepairCost?: number;
+}
+
+interface AssetRepairEvent {
+  id: number;
+  actionType: string;
+  actionDate: string;
+  conditionNote?: string | null;
+  repairCost?: number | null;
+  repairVendor?: string | null;
+  handoverFileUrl?: string | null;
+  performedByName?: string | null;
+}
+
+interface AssetHandoverPeriod {
+  employeeId?: number | null;
+  employeeName?: string | null;
+  employeeCode?: string | null;
+  departmentId?: number | null;
+  departmentName?: string | null;
+  fromDate: string;
+  toDate?: string | null;
+  isCurrent: boolean;
+  durationDays: number;
+  handoverNote?: string | null;
+  returnNote?: string | null;
+  handoverFileUrl?: string | null;
+  returnFileUrl?: string | null;
+  hasRepairs: boolean;
+  repairCount: number;
+  periodRepairCost: number;
+  repairs: AssetRepairEvent[];
+}
+
+interface AssetHistorySummary {
+  totalAssignments: number;
+  totalRepairs: number;
+  totalRepairCost: number;
+  warehouseRepairsCount: number;
 }
 
 interface AssetHistoryItem {
@@ -45,8 +88,13 @@ interface AssetHistoryItem {
   actionDate: string;
   conditionNote?: string | null;
   handoverFileUrl?: string | null;
+  repairCost?: number | null;
+  repairVendor?: string | null;
   performedByName?: string | null;
 }
+
+const formatVnd = (amount?: number | null) =>
+  `${new Intl.NumberFormat('vi-VN').format(Number(amount || 0))} đ`;
 
 interface AssetStatistics {
   statusCounts: Array<{ status: AssetStatus; count: number }>;
@@ -120,7 +168,15 @@ export const AssetsManager: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
   const [actionNote, setActionNote] = useState('');
   const [handoverFileUrl, setHandoverFileUrl] = useState('');
   const [actionStatus, setActionStatus] = useState<AssetStatus>('MAINTENANCE');
+  const [actionDate, setActionDate] = useState('');
+  const [repairCost, setRepairCost] = useState('');
+  const [repairVendor, setRepairVendor] = useState('');
+  const [markAsMaintenance, setMarkAsMaintenance] = useState(false);
   const [history, setHistory] = useState<AssetHistoryItem[]>([]);
+  const [historyPeriods, setHistoryPeriods] = useState<AssetHandoverPeriod[]>([]);
+  const [warehouseRepairs, setWarehouseRepairs] = useState<AssetRepairEvent[]>([]);
+  const [historySummary, setHistorySummary] = useState<AssetHistorySummary | null>(null);
+  const [historyTab, setHistoryTab] = useState<'periods' | 'events'>('periods');
 
   const fetchAssets = useCallback(async () => {
     setLoading(true);
@@ -204,10 +260,25 @@ export const AssetsManager: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
     setActionDepartmentId('');
     setActionNote('');
     setHandoverFileUrl('');
+    setActionDate(new Date().toISOString().slice(0, 10));
+    setRepairCost('');
+    setRepairVendor('');
+    setMarkAsMaintenance(false);
     setActionStatus(asset.status === 'MAINTENANCE' ? 'AVAILABLE' : 'MAINTENANCE');
     if (mode === 'HISTORY') {
-      api.get<{ items: AssetHistoryItem[] }>(`/v1/hrm/assets/${asset.id}/history`)
-        .then(response => setHistory(response.data.items || []))
+      setHistoryTab('periods');
+      api.get<{
+        items: AssetHistoryItem[];
+        periods?: AssetHandoverPeriod[];
+        warehouseRepairs?: AssetRepairEvent[];
+        summary?: AssetHistorySummary;
+      }>(`/v1/hrm/assets/${asset.id}/history`)
+        .then(response => {
+          setHistory(response.data.items || []);
+          setHistoryPeriods(response.data.periods || []);
+          setWarehouseRepairs(response.data.warehouseRepairs || []);
+          setHistorySummary(response.data.summary || null);
+        })
         .catch((error: any) => toast.error(error.response?.data?.message || 'Không thể tải lịch sử tài sản.'));
     }
   };
@@ -270,6 +341,7 @@ export const AssetsManager: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
     const assignment = {
       employeeId: actionEmployeeId ? Number(actionEmployeeId) : null,
       departmentId: actionDepartmentId ? Number(actionDepartmentId) : null,
+      actionDate: actionDate || null,
       conditionNote: actionNote.trim() || null,
       handoverFileUrl: handoverFileUrl.trim() || null
     };
@@ -280,19 +352,32 @@ export const AssetsManager: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
         await api.post(`/v1/hrm/assets/${actionAsset.id}/transfer`, assignment);
       else if (actionMode === 'RETURN')
         await api.post(`/v1/hrm/assets/${actionAsset.id}/return`, {
+          actionDate: actionDate || null,
           conditionNote: actionNote.trim() || null,
           handoverFileUrl: handoverFileUrl.trim() || null
+        });
+      else if (actionMode === 'REPAIR')
+        await api.post(`/v1/hrm/assets/${actionAsset.id}/repair`, {
+          repairDate: actionDate || null,
+          repairCost: repairCost ? Number(repairCost) : 0,
+          repairVendor: repairVendor.trim() || null,
+          conditionNote: actionNote.trim(),
+          handoverFileUrl: handoverFileUrl.trim() || null,
+          markAsMaintenance
         });
       else
         await api.post(`/v1/hrm/assets/${actionAsset.id}/status`, {
           status: actionStatus,
           conditionNote: actionNote.trim() || null,
-          handoverFileUrl: handoverFileUrl.trim() || null
+          handoverFileUrl: handoverFileUrl.trim() || null,
+          repairCost: repairCost ? Number(repairCost) : null,
+          repairVendor: repairVendor.trim() || null
         });
       toast.success(
         actionMode === 'ASSIGN' ? 'Đã cấp phát tài sản.' :
         actionMode === 'TRANSFER' ? 'Đã điều chuyển tài sản.' :
-        actionMode === 'RETURN' ? 'Đã thu hồi tài sản về kho.' : 'Đã cập nhật tình trạng tài sản.'
+        actionMode === 'RETURN' ? 'Đã thu hồi tài sản về kho.' :
+        actionMode === 'REPAIR' ? 'Đã ghi nhận lịch sử & chi phí sửa chữa.' : 'Đã cập nhật tình trạng tài sản.'
       );
       setActionAsset(null);
       setActionMode(null);
@@ -306,11 +391,13 @@ export const AssetsManager: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
   const actionTitle = actionMode === 'ASSIGN' ? 'Cấp phát tài sản' :
     actionMode === 'TRANSFER' ? 'Điều chuyển tài sản' :
     actionMode === 'RETURN' ? 'Thu hồi về kho' :
-    actionMode === 'STATUS' ? 'Cập nhật tình trạng' : 'Lịch sử tài sản';
+    actionMode === 'REPAIR' ? 'Ghi nhận sửa chữa & chi phí' :
+    actionMode === 'STATUS' ? 'Cập nhật tình trạng' : 'Lịch sử bàn giao & sửa chữa';
 
   return (
-    <div className="space-y-5">
+    <div className="admin-page-shell" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
       <PageHeader
+        className="admin-page-header"
         icon={Package}
         title="Quản lý tài sản & cấp phát"
         subtitle="Thiết bị, SIM và tài khoản công ty — không lưu thông tin giá mua"
@@ -393,64 +480,148 @@ export const AssetsManager: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
           </div>
         </div>
 
-        <div className="mt-4 overflow-x-auto">
-          <table className="w-full min-w-[1000px] text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500">
-              <tr>
-                <th className="px-3 py-3">Mã / Tài sản</th>
-                <th className="px-3 py-3">Nhóm / Định danh</th>
-                <th className="px-3 py-3">Trạng thái</th>
-                <th className="px-3 py-3">Người / Bộ phận giữ</th>
-                <th className="px-3 py-3">Ngày bàn giao</th>
-                <th className="px-3 py-3">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loading ? (
-                <tr><td colSpan={6} className="px-3 py-10 text-center text-slate-500">Đang tải tài sản...</td></tr>
-              ) : assets.length === 0 ? (
-                <tr><td colSpan={6} className="px-3 py-10 text-center text-slate-500">Không có tài sản phù hợp.</td></tr>
-              ) : assets.map(asset => (
-                <tr key={asset.id} className="hover:bg-slate-50/70">
-                  <td className="px-3 py-3">
+        <div className="mt-4">
+          <DataTable<AssetRecord>
+            flat
+            data={assets}
+            loading={loading}
+            loadingText="Đang tải tài sản..."
+            emptyMessage="Không có tài sản phù hợp."
+            rowKey={(a) => a.id}
+            itemLabel="tài sản"
+            columns={[
+              {
+                key: 'code',
+                header: 'Mã / Tài sản',
+                render: (asset) => (
+                  <div>
                     <span className="block font-mono text-xs font-bold text-blue-700">{asset.assetCode}</span>
                     <span className="mt-1 block font-semibold text-slate-900">{asset.assetName}</span>
-                  </td>
-                  <td className="px-3 py-3">
+                  </div>
+                ),
+              },
+              {
+                key: 'category',
+                header: 'Nhóm / Định danh',
+                render: (asset) => (
+                  <div>
                     <span className="block text-xs font-semibold text-slate-700">{categoryLabel(asset.category)}</span>
-                    <span className="mt-1 block text-xs text-slate-500">{asset.identifierInfo || asset.specifications || '—'}</span>
-                  </td>
-                  <td className="px-3 py-3">
-                    <span className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-bold ${statusClasses[asset.status]}`}>
-                      {statusLabels[asset.status]}
+                    <span className="mt-1 block text-xs text-slate-500">
+                      {asset.identifierInfo || asset.specifications || '—'}
                     </span>
-                  </td>
-                  <td className="px-3 py-3 text-xs text-slate-700">
+                  </div>
+                ),
+              },
+              {
+                key: 'status',
+                header: 'Trạng thái',
+                nowrap: true,
+                render: (asset) => (
+                  <span className={`inline-flex rounded-full border px-2.5 py-1 text-[11px] font-bold ${statusClasses[asset.status]}`}>
+                    {statusLabels[asset.status]}
+                  </span>
+                ),
+              },
+              {
+                key: 'holder',
+                header: 'Người / Bộ phận giữ',
+                render: (asset) => (
+                  <div className="text-xs text-slate-700">
                     {asset.currentEmployeeName || asset.currentDepartmentName || '—'}
-                    {asset.currentEmployeeName && <span className="block text-[11px] text-slate-500">{asset.currentDepartmentName}</span>}
-                  </td>
-                  <td className="px-3 py-3 text-xs text-slate-600">{asset.assignedDate ? new Date(asset.assignedDate).toLocaleDateString('vi-VN') : '—'}</td>
-                  <td className="px-3 py-3">
-                    <div className="flex flex-wrap gap-1.5">
-                      {asset.status === 'AVAILABLE' ? (
-                        <button type="button" onClick={() => openAction(asset, 'ASSIGN')} className="btn btn-primary btn-sm">Cấp phát</button>
-                      ) : asset.status === 'ASSIGNED' ? (
-                        <>
-                          <button type="button" onClick={() => openAction(asset, 'RETURN')} className="btn btn-secondary btn-sm inline-flex items-center gap-1"><Undo2 size={13} /> Thu hồi</button>
-                          <button type="button" onClick={() => openAction(asset, 'TRANSFER')} className="btn btn-secondary btn-sm inline-flex items-center gap-1"><ArrowLeftRight size={13} /> Điều chuyển</button>
-                        </>
-                      ) : null}
-                      {asset.status !== 'ASSIGNED' && asset.status !== 'INACTIVE' && (
-                        <button type="button" onClick={() => openAction(asset, 'STATUS')} className="btn btn-secondary btn-sm inline-flex items-center gap-1"><Wrench size={13} /> Báo sửa</button>
-                      )}
-                      <button type="button" onClick={() => openEditForm(asset)} className="btn btn-secondary btn-sm">Sửa</button>
-                      <button type="button" onClick={() => openAction(asset, 'HISTORY')} className="btn btn-secondary btn-sm inline-flex items-center gap-1"><Clock3 size={13} /> Lịch sử</button>
+                    {asset.currentEmployeeName && (
+                      <span className="block text-[11px] text-slate-500">{asset.currentDepartmentName}</span>
+                    )}
+                  </div>
+                ),
+              },
+              {
+                key: 'assignedDate',
+                header: 'Ngày bàn giao',
+                nowrap: true,
+                render: (asset) => (
+                  <span className="text-xs text-slate-600">
+                    {asset.assignedDate ? new Date(asset.assignedDate).toLocaleDateString('vi-VN') : '—'}
+                  </span>
+                ),
+              },
+              {
+                key: 'repairs',
+                header: 'Sửa chữa / Chi phí',
+                render: (asset) =>
+                  (asset.totalRepairCount || 0) > 0 || (asset.totalRepairCost || 0) > 0 ? (
+                    <div className="text-xs">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-bold text-amber-800">
+                        {asset.totalRepairCount || 0} lần sửa
+                      </span>
+                      <span className="mt-1 block font-bold text-rose-700">{formatVnd(asset.totalRepairCost)}</span>
                     </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                  ) : (
+                    <span className="text-xs text-slate-400">Chưa sửa chữa</span>
+                  ),
+              },
+              {
+                key: 'actions',
+                header: 'Thao tác',
+                width: 100,
+                align: 'right',
+                nowrap: true,
+                render: (asset) => (
+                  <TableActionButtons
+                    onEdit={() => openEditForm(asset)}
+                    editTitle="Chỉnh sửa thông tin tài sản"
+                    extraActions={[
+                      {
+                        key: 'assign',
+                        label: 'Cấp phát tài sản',
+                        icon: <UserCheck size={14} />,
+                        variant: 'primary',
+                        hidden: asset.status !== 'AVAILABLE',
+                        onClick: () => openAction(asset, 'ASSIGN'),
+                      },
+                      {
+                        key: 'return',
+                        label: 'Thu hồi về kho',
+                        icon: <Undo2 size={14} />,
+                        variant: 'warning',
+                        hidden: asset.status !== 'ASSIGNED',
+                        onClick: () => openAction(asset, 'RETURN'),
+                      },
+                      {
+                        key: 'transfer',
+                        label: 'Điều chuyển tài sản',
+                        icon: <ArrowLeftRight size={14} />,
+                        variant: 'primary',
+                        hidden: asset.status !== 'ASSIGNED',
+                        onClick: () => openAction(asset, 'TRANSFER'),
+                      },
+                      {
+                        key: 'repair',
+                        label: 'Ghi nhận sửa chữa',
+                        icon: <Wrench size={14} />,
+                        variant: 'warning',
+                        hidden: asset.status === 'INACTIVE',
+                        onClick: () => openAction(asset, 'REPAIR'),
+                      },
+                      {
+                        key: 'status',
+                        label: 'Cập nhật trạng thái',
+                        icon: <SlidersHorizontal size={14} />,
+                        hidden: asset.status === 'ASSIGNED' || asset.status === 'INACTIVE',
+                        onClick: () => openAction(asset, 'STATUS'),
+                      },
+                      {
+                        key: 'history',
+                        label: 'Xem lịch sử tài sản',
+                        icon: <Clock3 size={14} />,
+                        dividerBefore: true,
+                        onClick: () => openAction(asset, 'HISTORY'),
+                      },
+                    ]}
+                  />
+                ),
+              },
+            ] as DataTableColumn<AssetRecord>[]}
+          />
         </div>
       </div>
 
@@ -481,7 +652,7 @@ export const AssetsManager: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
                 <input value={assetForm.identifierInfo} onChange={event => setAssetForm({ ...assetForm, identifierInfo: event.target.value })} className="form-control mt-1 w-full" />
               </label>
               <label className="text-xs font-semibold text-slate-700">Hạn bảo hành / license
-                <input type="date" value={assetForm.warrantyUntil} onChange={event => setAssetForm({ ...assetForm, warrantyUntil: event.target.value })} className="form-control mt-1 w-full" />
+                <DateInput value={assetForm.warrantyUntil || ''} onChange={val => setAssetForm({ ...assetForm, warrantyUntil: val })} className="form-control mt-1 w-full" />
               </label>
               <label className="text-xs font-semibold text-slate-700 sm:col-span-2">Cấu hình / quyền hạn / ghi chú
                 <textarea value={assetForm.specifications} onChange={event => setAssetForm({ ...assetForm, specifications: event.target.value })} rows={2} className="form-control mt-1 w-full" />
@@ -503,27 +674,176 @@ export const AssetsManager: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
           titleId="assets-action-modal-title"
           title={actionTitle}
           subtitle={`${actionAsset.assetCode} · ${actionAsset.assetName}`}
-          icon={actionMode === 'HISTORY' ? <Clock3 size={20} /> : actionMode === 'STATUS' ? <Wrench size={20} /> : <Package size={20} />}
-          maxWidth="620px"
+          icon={actionMode === 'HISTORY' ? <Clock3 size={20} /> : (actionMode === 'STATUS' || actionMode === 'REPAIR') ? <Wrench size={20} /> : <Package size={20} />}
+          maxWidth={actionMode === 'HISTORY' ? '820px' : '620px'}
           onClose={() => { setActionAsset(null); setActionMode(null); }}
           closeOnOverlayClick
         >
             {actionMode === 'HISTORY' ? (
-              <div className="max-h-[60vh] overflow-y-auto">
-                {history.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">Chưa có lịch sử.</p> : (
-                  <ol className="space-y-3">
-                    {history.map(item => (
-                      <li key={item.id} className="border-l-2 border-blue-200 pl-3">
-                        <p className="text-xs font-bold text-slate-900">{item.actionType} · {new Date(item.actionDate).toLocaleString('vi-VN')}</p>
-                        <p className="mt-1 text-xs text-slate-600">
-                          {item.employeeName || item.departmentName || 'Kho'} · Thực hiện bởi {item.performedByName || 'HCNS'}
-                        </p>
-                        {item.conditionNote && <p className="mt-1 text-xs text-slate-500">{item.conditionNote}</p>}
-                        {item.handoverFileUrl && <a className="mt-1 block text-xs text-blue-700 underline" href={item.handoverFileUrl} target="_blank" rel="noreferrer">Mở biên bản bàn giao</a>}
-                      </li>
-                    ))}
-                  </ol>
+              <div className="space-y-4">
+                {historySummary && (
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                      <span className="block text-[11px] font-semibold text-slate-500">Lượt bàn giao</span>
+                      <span className="text-lg font-black text-slate-900">{historySummary.totalAssignments}</span>
+                    </div>
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+                      <span className="block text-[11px] font-semibold text-amber-800">Số lần sửa chữa</span>
+                      <span className="text-lg font-black text-amber-900">{historySummary.totalRepairs}</span>
+                    </div>
+                    <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3">
+                      <span className="block text-[11px] font-semibold text-rose-800">Tổng chi phí sửa chữa</span>
+                      <span className="text-lg font-black text-rose-900">{formatVnd(historySummary.totalRepairCost)}</span>
+                    </div>
+                  </div>
                 )}
+
+                <div className="flex gap-2 border-b border-slate-200 pb-2">
+                  <button
+                    type="button"
+                    onClick={() => setHistoryTab('periods')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                      historyTab === 'periods' ? 'bg-[#0056B3] text-white' : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    Bàn giao theo giai đoạn ({historyPeriods.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHistoryTab('events')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                      historyTab === 'events' ? 'bg-[#0056B3] text-white' : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    Nhật ký chi tiết ({history.length})
+                  </button>
+                </div>
+
+                <div className="max-h-[55vh] overflow-y-auto pr-1 space-y-3">
+                  {historyTab === 'periods' ? (
+                    <>
+                      {historyPeriods.length === 0 ? (
+                        <p className="py-8 text-center text-sm text-slate-500">Chưa có lịch sử bàn giao cho cá nhân hoặc bộ phận nào.</p>
+                      ) : (
+                        historyPeriods.map((p, idx) => (
+                          <div key={idx} className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm space-y-2.5">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-sm font-bold text-slate-900">
+                                    {p.employeeName ? `${p.employeeName}${p.employeeCode ? ` (${p.employeeCode})` : ''}` : p.departmentName || 'Không xác định'}
+                                  </span>
+                                  {p.isCurrent ? (
+                                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                                      Đang sử dụng
+                                    </span>
+                                  ) : (
+                                    <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">
+                                      Đã thu hồi / chuyển
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-xs text-slate-600 mt-1">
+                                  Từ ngày: <strong>{new Date(p.fromDate).toLocaleDateString('vi-VN')}</strong>
+                                  {' → '}
+                                  Đến ngày: <strong>{p.toDate ? new Date(p.toDate).toLocaleDateString('vi-VN') : 'Hiện tại'}</strong>
+                                  <span className="text-slate-400"> ({p.durationDays} ngày)</span>
+                                </p>
+                              </div>
+
+                              <div>
+                                {p.hasRepairs ? (
+                                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 border border-amber-200 px-2.5 py-1 text-xs font-bold text-amber-800">
+                                    <Wrench size={12} /> Có sửa chữa ({p.repairCount} lần · {formatVnd(p.periodRepairCost)})
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-1 text-xs font-semibold text-emerald-700">
+                                    Không sửa chữa
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {(p.handoverNote || p.returnNote || p.handoverFileUrl || p.returnFileUrl) && (
+                              <div className="text-xs text-slate-600 bg-slate-50 rounded-lg p-2.5 space-y-1">
+                                {p.handoverNote && <p><strong>Lúc bàn giao:</strong> {p.handoverNote}</p>}
+                                {p.returnNote && <p><strong>Lúc thu hồi/chuyển:</strong> {p.returnNote}</p>}
+                                {p.handoverFileUrl && (
+                                  <a className="text-blue-700 underline inline-block mr-3" href={p.handoverFileUrl} target="_blank" rel="noreferrer">
+                                    Biên bản bàn giao
+                                  </a>
+                                )}
+                                {p.returnFileUrl && (
+                                  <a className="text-blue-700 underline inline-block" href={p.returnFileUrl} target="_blank" rel="noreferrer">
+                                    Biên bản thu hồi
+                                  </a>
+                                )}
+                              </div>
+                            )}
+
+                            {p.repairs.length > 0 && (
+                              <div className="border-t border-slate-100 pt-2 space-y-1.5">
+                                <div className="text-[11px] font-bold uppercase text-amber-800">Chi tiết sửa chữa trong thời gian sử dụng:</div>
+                                {p.repairs.map(r => (
+                                  <div key={r.id} className="flex flex-wrap items-start justify-between gap-2 rounded-lg bg-amber-50/60 border border-amber-200/70 px-3 py-2 text-xs">
+                                    <div>
+                                      <span className="font-bold text-slate-800">{new Date(r.actionDate).toLocaleDateString('vi-VN')}</span>
+                                      {r.repairVendor && <span className="text-slate-500"> · Đơn vị: {r.repairVendor}</span>}
+                                      {r.conditionNote && <p className="text-slate-700 mt-0.5">{r.conditionNote}</p>}
+                                      {r.handoverFileUrl && (
+                                        <a className="text-blue-700 underline mt-0.5 inline-block" href={r.handoverFileUrl} target="_blank" rel="noreferrer">
+                                          Hóa đơn / chứng từ
+                                        </a>
+                                      )}
+                                    </div>
+                                    <span className="font-extrabold text-rose-700 shrink-0">{formatVnd(r.repairCost)}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ))
+                      )}
+
+                      {warehouseRepairs.length > 0 && (
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">
+                          <div className="text-xs font-bold text-slate-700">Sửa chữa / bảo trì khi tài sản ở kho ({warehouseRepairs.length})</div>
+                          {warehouseRepairs.map(r => (
+                            <div key={r.id} className="flex items-start justify-between gap-2 rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs">
+                              <div>
+                                <span className="font-bold text-slate-800">{r.actionType} · {new Date(r.actionDate).toLocaleDateString('vi-VN')}</span>
+                                {r.repairVendor && <span className="text-slate-500"> · {r.repairVendor}</span>}
+                                {r.conditionNote && <p className="text-slate-600 mt-0.5">{r.conditionNote}</p>}
+                              </div>
+                              <span className="font-bold text-rose-700 shrink-0">{formatVnd(r.repairCost)}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    history.length === 0 ? <p className="py-8 text-center text-sm text-slate-500">Chưa có lịch sử.</p> : (
+                      <ol className="space-y-3">
+                        {history.map(item => (
+                          <li key={item.id} className="border-l-2 border-blue-200 pl-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-xs font-bold text-slate-900">{item.actionType} · {new Date(item.actionDate).toLocaleString('vi-VN')}</p>
+                              {item.repairCost !== null && item.repairCost !== undefined && item.repairCost > 0 && (
+                                <span className="text-xs font-bold text-rose-700">{formatVnd(item.repairCost)}</span>
+                              )}
+                            </div>
+                            <p className="mt-1 text-xs text-slate-600">
+                              {item.employeeName || item.departmentName || 'Kho'} · Thực hiện bởi {item.performedByName || 'HCNS'}
+                              {item.repairVendor ? ` · Đơn vị: ${item.repairVendor}` : ''}
+                            </p>
+                            {item.conditionNote && <p className="mt-1 text-xs text-slate-500">{item.conditionNote}</p>}
+                            {item.handoverFileUrl && <a className="mt-1 block text-xs text-blue-700 underline" href={item.handoverFileUrl} target="_blank" rel="noreferrer">Mở biên bản / hóa đơn</a>}
+                          </li>
+                        ))}
+                      </ol>
+                    )
+                  )}
+                </div>
               </div>
             ) : (
               <form onSubmit={handleSubmitAction} className="space-y-3">
@@ -543,14 +863,69 @@ export const AssetsManager: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
                     </label>
                   </div>
                 )}
-                {actionMode === 'STATUS' && (
-                  <label className="block text-xs font-semibold text-slate-700">Tình trạng mới
-                    <select value={actionStatus} onChange={event => setActionStatus(event.target.value as AssetStatus)} className="form-control mt-1 w-full">
-                      <option value="MAINTENANCE">Đang sửa chữa</option>
-                      <option value="INACTIVE">Ngưng sử dụng / hỏng</option>
-                      {actionAsset.status === 'MAINTENANCE' && <option value="AVAILABLE">Đã sửa xong — đưa về kho</option>}
-                    </select>
+                {(actionMode === 'ASSIGN' || actionMode === 'TRANSFER' || actionMode === 'RETURN' || actionMode === 'REPAIR') && (
+                  <label className="block text-xs font-semibold text-slate-700">
+                    {actionMode === 'REPAIR' ? 'Ngày sửa chữa' : actionMode === 'RETURN' ? 'Ngày thu hồi' : 'Ngày bàn giao'}
+                    <DateInput value={actionDate || ''} onChange={val => setActionDate(val)} className="form-control mt-1 w-full" />
                   </label>
+                )}
+                {actionMode === 'REPAIR' && (
+                  <>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <label className="text-xs font-semibold text-slate-700">Chi phí sửa chữa (VNĐ) *
+                        <input
+                          type="number"
+                          min={0}
+                          step={1000}
+                          required
+                          value={repairCost}
+                          onChange={event => setRepairCost(event.target.value)}
+                          placeholder="VD: 500000"
+                          className="form-control mt-1 w-full"
+                        />
+                      </label>
+                      <label className="text-xs font-semibold text-slate-700">Đơn vị sửa chữa / bảo hành
+                        <input
+                          value={repairVendor}
+                          onChange={event => setRepairVendor(event.target.value)}
+                          placeholder="VD: Trung tâm bảo hành Dell"
+                          className="form-control mt-1 w-full"
+                        />
+                      </label>
+                    </div>
+                    {actionAsset.status !== 'MAINTENANCE' && (
+                      <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={markAsMaintenance}
+                          onChange={event => setMarkAsMaintenance(event.target.checked)}
+                          className="w-4 h-4 rounded border-slate-300"
+                        />
+                        Chuyển trạng thái tài sản sang "Đang sửa chữa"
+                      </label>
+                    )}
+                  </>
+                )}
+                {actionMode === 'STATUS' && (
+                  <>
+                    <label className="block text-xs font-semibold text-slate-700">Tình trạng mới
+                      <select value={actionStatus} onChange={event => setActionStatus(event.target.value as AssetStatus)} className="form-control mt-1 w-full">
+                        <option value="MAINTENANCE">Đang sửa chữa</option>
+                        <option value="INACTIVE">Ngưng sử dụng / hỏng</option>
+                        {actionAsset.status === 'MAINTENANCE' && <option value="AVAILABLE">Đã sửa xong — đưa về kho</option>}
+                      </select>
+                    </label>
+                    {(actionStatus === 'MAINTENANCE' || actionStatus === 'AVAILABLE') && (
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="text-xs font-semibold text-slate-700">Chi phí sửa chữa (nếu có)
+                          <input type="number" min={0} step={1000} value={repairCost} onChange={event => setRepairCost(event.target.value)} placeholder="0" className="form-control mt-1 w-full" />
+                        </label>
+                        <label className="text-xs font-semibold text-slate-700">Đơn vị sửa chữa
+                          <input value={repairVendor} onChange={event => setRepairVendor(event.target.value)} placeholder="Tên đơn vị..." className="form-control mt-1 w-full" />
+                        </label>
+                      </div>
+                    )}
+                  </>
                 )}
                 {actionMode === 'RETURN' && (actionAsset.category === 'SIM_CARD' || actionAsset.category === 'ACCOUNT') && (
                   <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-900">
@@ -560,16 +935,16 @@ export const AssetsManager: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
                   </div>
                 )}
                 <label className="block text-xs font-semibold text-slate-700">
-                  {actionMode === 'RETURN' ? 'Ghi chú xác nhận bàn giao *' : 'Tình trạng / ghi chú bàn giao'}
+                  {actionMode === 'RETURN' ? 'Ghi chú xác nhận bàn giao *' : actionMode === 'REPAIR' ? 'Nội dung lỗi / hạng mục sửa chữa *' : 'Tình trạng / ghi chú bàn giao'}
                   <textarea
-                    required={actionMode === 'RETURN' && (actionAsset.category === 'SIM_CARD' || actionAsset.category === 'ACCOUNT')}
+                    required={actionMode === 'REPAIR' || (actionMode === 'RETURN' && (actionAsset.category === 'SIM_CARD' || actionAsset.category === 'ACCOUNT'))}
                     value={actionNote}
                     onChange={event => setActionNote(event.target.value)}
                     rows={3}
                     className="form-control mt-1 w-full"
                   />
                 </label>
-                <label className="block text-xs font-semibold text-slate-700">Liên kết biên bản (nếu có)
+                <label className="block text-xs font-semibold text-slate-700">Liên kết biên bản / hóa đơn (nếu có)
                   <input value={handoverFileUrl} onChange={event => setHandoverFileUrl(event.target.value)} className="form-control mt-1 w-full" placeholder="https://..." />
                 </label>
                 <div className="flex justify-end gap-2 pt-2">

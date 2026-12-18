@@ -2,6 +2,7 @@ using System.Linq;
 using System.Text.Json;
 using ChamCong.Api.Data;
 using ChamCong.Api.Infrastructure;
+using ChamCong.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -25,17 +26,20 @@ public class TasksController : ControllerBase
     private readonly AccessService _access;
     private readonly AuditService _audit;
     private readonly IWebHostEnvironment? _environment;
+    private readonly INotificationService _notifications;
 
     public TasksController(
         AppDbContext db,
         AccessService access,
         AuditService audit,
-        IWebHostEnvironment? environment = null)
+        IWebHostEnvironment? environment = null,
+        INotificationService? notifications = null)
     {
         _db = db;
         _access = access;
         _audit = audit;
         _environment = environment;
+        _notifications = notifications ?? new NotificationService(_db);
     }
 
     public class SaveTaskDto
@@ -92,7 +96,11 @@ public class TasksController : ControllerBase
         [FromQuery] bool? isTemplate,
         CancellationToken ct = default)
     {
-        var (manager, employee) = await _access.EnsureWorkReadAccessAsync(ct);
+        var scope = await _access.ResolveWorkAccessScopeAsync(ct);
+        var currentEmp = scope.CurrentEmployee;
+
+        if (scope.Level == WorkScopeLevel.Self && currentEmp == null)
+            return Ok(Array.Empty<object>());
 
         var q = from t in _db.Tasks.AsNoTracking()
                 join c in _db.Companies.AsNoTracking() on t.CompanyId equals c.Id
@@ -110,6 +118,8 @@ public class TasksController : ControllerBase
                     CompanyCode = c.Code,
                     AssigneeName = a.FullName,
                     AssigneeCode = a.EmployeeCode,
+                    AssigneeDeptId = a.DepartmentId,
+                    AssigneePosId = a.PositionId,
                     BackupName = backup != null ? backup.FullName : null,
                     BackupCode = backup != null ? backup.EmployeeCode : null,
                     ProjectName = proj != null ? proj.Name : null,
@@ -119,32 +129,43 @@ public class TasksController : ControllerBase
 
         if (companyId.HasValue)
         {
-            if (employee != null && employee.CompanyId != companyId.Value)
-                throw AppException.NotFound();
-            if (manager != null)
-                await _access.EnsureWorkDepartmentAsync(companyId.Value, manager.DepartmentId, ct);
-            else if (employee == null)
+            if (scope.Level == WorkScopeLevel.Global)
                 await _access.EnsureCompanyAsync(companyId.Value, ct);
+            else if (scope.LockedCompanyId != companyId.Value)
+                throw AppException.NotFound();
             q = q.Where(x => x.Task.CompanyId == companyId.Value);
         }
         else
         {
-            if (manager != null)
-                q = q.Where(x => x.Task.CompanyId == manager.CompanyId);
-            else if (employee != null)
-                q = q.Where(x => x.Task.CompanyId == employee.CompanyId);
-            else
+            if (scope.Level == WorkScopeLevel.Global)
             {
                 var allowed = await _access.AllowedCompanyIdsAsync(ct);
                 if (allowed != null) q = q.Where(x => allowed.Contains(x.Task.CompanyId));
             }
+            else if (scope.LockedCompanyId.HasValue)
+            {
+                q = q.Where(x => x.Task.CompanyId == scope.LockedCompanyId.Value);
+            }
         }
 
-        if (manager != null)
-            q = q.Where(x => x.Task.CompanyId == manager.CompanyId && x.Task.DepartmentId == manager.DepartmentId);
-        if (employee != null)
-            q = q.Where(x => x.Task.AssigneeId == employee.Id || x.Task.BackupAssigneeId == employee.Id ||
-                _db.Projects.Any(project => project.Id == x.Task.ProjectId && project.OwnerEmployeeId == employee.Id));
+        if (scope.Level == WorkScopeLevel.PositionManager && currentEmp != null)
+        {
+            var managedPosIds = scope.ManagedPositionIds;
+            var isTopMgr = scope.IsTopDepartmentManager;
+            var lockedDeptId = scope.LockedDepartmentId;
+            q = q.Where(x =>
+                x.Task.AssigneeId == currentEmp.Id ||
+                x.Task.BackupAssigneeId == currentEmp.Id ||
+                (x.AssigneePosId.HasValue && managedPosIds.Contains(x.AssigneePosId.Value)) ||
+                (!x.AssigneePosId.HasValue && isTopMgr && lockedDeptId.HasValue && x.AssigneeDeptId == lockedDeptId.Value) ||
+                _db.Projects.Any(project => project.Id == x.Task.ProjectId && project.OwnerEmployeeId == currentEmp.Id));
+        }
+        else if (scope.Level == WorkScopeLevel.Self && currentEmp != null)
+        {
+            q = q.Where(x => x.Task.AssigneeId == currentEmp.Id || x.Task.BackupAssigneeId == currentEmp.Id ||
+                _db.Projects.Any(project => project.Id == x.Task.ProjectId && project.OwnerEmployeeId == currentEmp.Id));
+        }
+
         if (projectId.HasValue) q = q.Where(x => x.Task.ProjectId == projectId.Value);
         if (departmentId.HasValue) q = q.Where(x => x.Task.DepartmentId == departmentId.Value);
         if (assigneeId.HasValue) q = q.Where(x => x.Task.AssigneeId == assigneeId.Value);
@@ -221,9 +242,11 @@ public class TasksController : ControllerBase
     [HttpGet("department-assignees")]
     public async Task<IActionResult> GetDepartmentAssignees([FromQuery] int? projectId, CancellationToken ct)
     {
-        var (manager, employee) = await _access.EnsureWorkReadAccessAsync(ct);
-        HashSet<int> departmentIds;
+        var scope = await _access.ResolveWorkAccessScopeAsync(ct);
+        var currentEmp = scope.CurrentEmployee;
+        HashSet<int>? departmentIds = null;
         int companyId;
+        bool filterByManagedPosition = false;
 
         if (projectId.HasValue)
         {
@@ -232,61 +255,87 @@ public class TasksController : ControllerBase
             if (project == null) return NotFound(new { message = "Không tìm thấy dự án." });
 
             companyId = project.CompanyId;
-            if (manager != null)
+            var projectDeptIds = (await _db.ProjectDepartments.AsNoTracking()
+                .Where(link => link.ProjectId == project.Id)
+                .Select(link => link.DepartmentId)
+                .ToListAsync(ct))
+                .ToHashSet();
+            if (project.DepartmentId.HasValue)
+                projectDeptIds.Add(project.DepartmentId.Value);
+
+            if (scope.Level == WorkScopeLevel.Global)
             {
-                if (manager.CompanyId != project.CompanyId ||
-                    !await _db.ProjectDepartments.AnyAsync(link =>
-                        link.ProjectId == project.Id && link.DepartmentId == manager.DepartmentId, ct) &&
-                    project.DepartmentId != manager.DepartmentId)
-                    return NotFound(new { message = "Không tìm thấy dự án." });
-                departmentIds = new HashSet<int> { manager.DepartmentId!.Value };
+                await _access.EnsureCompanyAsync(project.CompanyId, ct);
+                departmentIds = projectDeptIds;
             }
-            else if (employee != null)
+            else if (scope.Level == WorkScopeLevel.ManagementDepartment)
             {
-                var isOwner = project.OwnerEmployeeId == employee.Id;
-                var isAssigned = await _db.Tasks.AnyAsync(task =>
-                    task.ProjectId == project.Id &&
-                    (task.AssigneeId == employee.Id || task.BackupAssigneeId == employee.Id), ct);
-                if (employee.CompanyId != project.CompanyId || (!isOwner && !isAssigned))
+                if (scope.LockedCompanyId != project.CompanyId)
+                    return NotFound(new { message = "Không tìm thấy dự án." });
+                departmentIds = projectDeptIds;
+            }
+            else if (currentEmp != null)
+            {
+                if (currentEmp.CompanyId != project.CompanyId)
                     return NotFound(new { message = "Không tìm thấy dự án." });
 
-                departmentIds = (await _db.ProjectDepartments.AsNoTracking()
-                    .Where(link => link.ProjectId == project.Id)
-                    .Select(link => link.DepartmentId)
-                    .ToListAsync(ct))
-                    .ToHashSet();
-                if (project.DepartmentId.HasValue)
-                    departmentIds.Add(project.DepartmentId.Value);
+                var isOwner = project.OwnerEmployeeId == currentEmp.Id;
+                var isAssigned = await _db.Tasks.AnyAsync(task =>
+                    task.ProjectId == project.Id &&
+                    (task.AssigneeId == currentEmp.Id || task.BackupAssigneeId == currentEmp.Id), ct);
+
+                if (scope.Level == WorkScopeLevel.PositionManager)
+                {
+                    var deptParticipates = projectDeptIds.Overlaps(scope.ManagedDepartmentIds);
+                    if (!isOwner && !isAssigned && !deptParticipates)
+                        return NotFound(new { message = "Không tìm thấy dự án." });
+                    departmentIds = projectDeptIds;
+                    filterByManagedPosition = !isOwner;
+                }
+                else
+                {
+                    if (!isOwner && !isAssigned)
+                        return NotFound(new { message = "Không tìm thấy dự án." });
+                    departmentIds = projectDeptIds;
+                }
             }
             else
             {
-                await _access.EnsureCompanyAsync(project.CompanyId, ct);
-                departmentIds = (await _db.ProjectDepartments.AsNoTracking()
-                    .Where(link => link.ProjectId == project.Id)
-                    .Select(link => link.DepartmentId)
-                    .ToListAsync(ct))
-                    .ToHashSet();
-                if (project.DepartmentId.HasValue)
-                    departmentIds.Add(project.DepartmentId.Value);
+                return NotFound(new { message = "Không tìm thấy dự án." });
             }
         }
         else
         {
-            var authorizedManager = await _access.EnsureWorkManagementAccessAsync(ct);
-            if (authorizedManager == null)
-                throw AppException.Forbidden("Chỉ trưởng bộ phận mới sử dụng danh sách nhân sự trong bộ phận.");
-            manager = authorizedManager;
-            companyId = manager.CompanyId;
-            departmentIds = new HashSet<int> { manager.DepartmentId!.Value };
+            if (scope.Level == WorkScopeLevel.ManagementDepartment && scope.LockedCompanyId.HasValue)
+            {
+                companyId = scope.LockedCompanyId.Value;
+                departmentIds = null; // Toàn bộ nhân sự trong Hội sở
+            }
+            else if (scope.Level == WorkScopeLevel.PositionManager && scope.LockedCompanyId.HasValue)
+            {
+                companyId = scope.LockedCompanyId.Value;
+                departmentIds = scope.ManagedDepartmentIds;
+                filterByManagedPosition = true;
+            }
+            else
+            {
+                throw AppException.Forbidden("Chỉ trưởng bộ phận hoặc Phòng Ban Quản Lý mới sử dụng danh sách nhân sự này.");
+            }
         }
 
-        var employees = await _db.Employees.AsNoTracking()
+        var empQuery = _db.Employees.AsNoTracking()
             .Where(employee =>
                 employee.CompanyId == companyId &&
-                employee.DepartmentId.HasValue &&
-                departmentIds.Contains(employee.DepartmentId.Value) &&
                 (!employee.EndDate.HasValue || employee.EndDate.Value >= DateTime.Today) &&
-                employee.EmploymentStatus != "RESIGNED")
+                employee.EmploymentStatus != "RESIGNED");
+
+        if (departmentIds != null)
+        {
+            empQuery = empQuery.Where(employee =>
+                employee.DepartmentId.HasValue && departmentIds.Contains(employee.DepartmentId.Value));
+        }
+
+        var employees = await empQuery
             .OrderBy(employee => employee.FullName)
             .Select(employee => new
             {
@@ -300,6 +349,13 @@ public class TasksController : ControllerBase
                 employee.EmploymentStatus
             })
             .ToListAsync(ct);
+
+        if (filterByManagedPosition)
+        {
+            employees = employees
+                .Where(e => scope.ManagesEmployeePosition(e.DepartmentId, e.PositionId))
+                .ToList();
+        }
 
         return Ok(employees);
     }
@@ -476,40 +532,64 @@ public class TasksController : ControllerBase
         dto.DepartmentId = dto.DepartmentId.GetValueOrDefault() > 0 ? dto.DepartmentId : null;
         dto.BackupAssigneeId = dto.BackupAssigneeId.GetValueOrDefault() > 0 ? dto.BackupAssigneeId : null;
 
-        var (manager, employee) = await _access.EnsureWorkReadAccessAsync(ct);
-        if (employee != null)
+        var scope = await _access.ResolveWorkAccessScopeAsync(ct);
+        var currentEmp = scope.CurrentEmployee;
+        bool isProjectOwner = false;
+
+        if (scope.Level == WorkScopeLevel.Global)
         {
-            if (dto.CompanyId != employee.CompanyId)
+            await _access.EnsureCompanyAsync(dto.CompanyId, ct);
+        }
+        else if (scope.Level == WorkScopeLevel.ManagementDepartment)
+        {
+            if (dto.CompanyId != scope.LockedCompanyId)
+                throw AppException.Forbidden("Không thể tạo công việc ngoài hội sở của bạn.");
+        }
+        else if (scope.Level == WorkScopeLevel.PositionManager)
+        {
+            if (currentEmp == null || dto.CompanyId != scope.LockedCompanyId)
+                throw AppException.Forbidden("Không thể tạo công việc ngoài hội sở của bạn.");
+            if (dto.ProjectId.HasValue)
+            {
+                isProjectOwner = await _db.Projects.AnyAsync(project =>
+                    project.Id == dto.ProjectId.Value &&
+                    project.CompanyId == currentEmp.CompanyId &&
+                    project.OwnerEmployeeId == currentEmp.Id, ct);
+            }
+        }
+        else
+        {
+            if (currentEmp == null)
+                throw AppException.Forbidden("Không tìm thấy hồ sơ nhân viên đang hoạt động.");
+            if (dto.CompanyId != currentEmp.CompanyId)
                 throw AppException.Forbidden("Không thể tạo công việc ngoài hội sở của bạn.");
 
             if (dto.ProjectId.HasValue)
             {
                 if (!await _db.Projects.AnyAsync(project =>
                     project.Id == dto.ProjectId.Value &&
-                    project.CompanyId == employee.CompanyId &&
-                    project.OwnerEmployeeId == employee.Id, ct))
+                    project.CompanyId == currentEmp.CompanyId &&
+                    project.OwnerEmployeeId == currentEmp.Id, ct))
                     throw AppException.Forbidden("Chỉ chủ dự án mới được tạo công việc trong dự án của mình.");
+                isProjectOwner = true;
             }
             else
             {
-                if (dto.AssigneeId > 0 && dto.AssigneeId != employee.Id)
+                if (dto.AssigneeId > 0 && dto.AssigneeId != currentEmp.Id)
                     throw AppException.Forbidden("Công việc cá nhân chỉ có thể được giao cho chính bạn.");
-                if (dto.DepartmentId.HasValue && dto.DepartmentId != employee.DepartmentId)
+                if (dto.DepartmentId.HasValue && dto.DepartmentId != currentEmp.DepartmentId)
                     throw AppException.Forbidden("Công việc cá nhân phải thuộc bộ phận của bạn.");
                 if (dto.BackupAssigneeId.HasValue)
                     throw AppException.Forbidden("Công việc cá nhân không hỗ trợ người dự phòng.");
 
-                dto.AssigneeId = employee.Id;
-                dto.DepartmentId = employee.DepartmentId;
+                dto.AssigneeId = currentEmp.Id;
+                dto.DepartmentId = currentEmp.DepartmentId;
                 dto.TaskType = "TODO";
                 dto.IsTemplate = false;
                 dto.RecurrenceRule = null;
             }
         }
-        else if (manager == null)
-        {
-            await _access.EnsureCompanyAsync(dto.CompanyId, ct);
-        }
+
         await EnsureProjectIsInProgressAsync(dto.ProjectId, dto.CompanyId, ct);
         if (!TryNormalizeTaskStatus(dto.Status, out var status))
         {
@@ -521,13 +601,13 @@ public class TasksController : ControllerBase
         var assignee = await _db.Employees.FirstOrDefaultAsync(e => e.Id == dto.AssigneeId, ct);
         if (assignee == null || assignee.CompanyId != dto.CompanyId)
             return BadRequest(new { message = "Người được giao việc không hợp lệ trong hội sở đã chọn." });
-        if (manager != null && assignee.DepartmentId != manager.DepartmentId)
-            return BadRequest(new { message = "Trưởng bộ phận chỉ được giao việc cho nhân viên trong bộ phận của mình." });
+        if (scope.Level == WorkScopeLevel.PositionManager && !isProjectOwner &&
+            !scope.ManagesEmployeePosition(assignee.DepartmentId, assignee.PositionId))
+            return BadRequest(new { message = "Trưởng bộ phận chỉ được giao việc cho nhân viên thuộc quyền quản lý của mình." });
         var taskDepartmentId = dto.DepartmentId ?? assignee.DepartmentId;
-        if (manager != null && taskDepartmentId != manager.DepartmentId)
-            return BadRequest(new { message = "Trưởng bộ phận chỉ được giao việc trong bộ phận của mình." });
-        if (employee == null)
-            await _access.EnsureWorkDepartmentAsync(dto.CompanyId, taskDepartmentId, ct);
+        if (scope.Level == WorkScopeLevel.PositionManager && !isProjectOwner &&
+            !scope.ManagesDepartment(taskDepartmentId))
+            return BadRequest(new { message = "Trưởng bộ phận chỉ được giao việc trong bộ phận thuộc quyền quản lý của mình." });
         var scopeValidation = await ValidateTaskScope(dto, assignee, ct);
         if (scopeValidation != null) return BadRequest(new { message = scopeValidation });
 
@@ -578,6 +658,34 @@ public class TasksController : ControllerBase
         _audit.Log("TaskItem", task.Id, "CreateTask", new { task.Title, task.TaskType, task.AssigneeId }, companyId: task.CompanyId);
         await _db.SaveChangesAsync(ct);
 
+        if (!task.IsTemplate)
+        {
+            await _notifications.NotifyEmployeeByIdAsync(
+                task.AssigneeId,
+                $"📌 Công việc mới: {task.Title}",
+                $"Hạn hoàn thành: {task.DueDate:dd/MM/yyyy} · Độ ưu tiên: {task.Priority}.",
+                "TASK",
+                task.Id,
+                excludeUserId: currentUserId,
+                saveChanges: false,
+                ct: ct);
+
+            if (task.BackupAssigneeId.HasValue && task.BackupAssigneeId.Value != task.AssigneeId)
+            {
+                await _notifications.NotifyEmployeeByIdAsync(
+                    task.BackupAssigneeId.Value,
+                    $"📌 Công việc phối hợp: {task.Title}",
+                    $"Bạn là người dự phòng thực hiện công việc đến hạn {task.DueDate:dd/MM/yyyy}.",
+                    "TASK",
+                    task.Id,
+                    excludeUserId: currentUserId,
+                    saveChanges: false,
+                    ct: ct);
+            }
+
+            await _db.SaveChangesAsync(ct);
+        }
+
         return Ok(new { message = "Tạo công việc thành công.", task });
     }
 
@@ -587,8 +695,8 @@ public class TasksController : ControllerBase
         var task = await _db.Tasks.FirstOrDefaultAsync(t => t.Id == id, ct);
         if (task == null) return NotFound(new { message = "Không tìm thấy công việc." });
         var access = await EnsureTaskEditAccessAsync(task, ct);
-        var manager = access.Manager;
-        if (access.Employee != null)
+        var scope = access.Scope;
+        if (scope.Level == WorkScopeLevel.Self)
         {
             if (dto.CompanyId != task.CompanyId ||
                 dto.ProjectId.GetValueOrDefault() != task.ProjectId.GetValueOrDefault() ||
@@ -603,9 +711,13 @@ public class TasksController : ControllerBase
                  dto.DepartmentId.GetValueOrDefault() != task.DepartmentId.GetValueOrDefault()))
                 throw AppException.Forbidden("Bạn không thể đổi người nhận hoặc bộ phận của công việc độc lập.");
         }
-        else
+        else if (scope.Level == WorkScopeLevel.Global)
         {
-            await _access.EnsureWorkDepartmentAsync(task.CompanyId, task.DepartmentId, ct);
+            await _access.EnsureCompanyAsync(dto.CompanyId, ct);
+        }
+        else if (dto.CompanyId != scope.LockedCompanyId)
+        {
+            throw AppException.Forbidden("Không thể cập nhật công việc ngoài hội sở của bạn.");
         }
         if (!TryNormalizeTaskStatus(dto.Status, out var status))
         {
@@ -627,15 +739,13 @@ public class TasksController : ControllerBase
         var assignee = await _db.Employees.FirstOrDefaultAsync(employee => employee.Id == dto.AssigneeId, ct);
         if (assignee == null || assignee.CompanyId != dto.CompanyId)
             return BadRequest(new { message = "Người được giao việc không hợp lệ trong hội sở đã chọn." });
-        if (manager != null && assignee.DepartmentId != manager.DepartmentId)
-            return BadRequest(new { message = "Trưởng bộ phận chỉ được giao việc cho nhân viên trong bộ phận của mình." });
+        if (scope.Level == WorkScopeLevel.PositionManager && !access.IsProjectOwner &&
+            !scope.ManagesEmployeePosition(assignee.DepartmentId, assignee.PositionId))
+            return BadRequest(new { message = "Trưởng bộ phận chỉ được giao việc cho nhân viên thuộc quyền quản lý của mình." });
         var taskDepartmentId = dto.DepartmentId ?? assignee.DepartmentId;
-        if (manager != null && taskDepartmentId != manager.DepartmentId)
-            return BadRequest(new { message = "Trưởng bộ phận chỉ được giao việc trong bộ phận của mình." });
-        if (access.Employee == null)
-            await _access.EnsureWorkDepartmentAsync(dto.CompanyId, taskDepartmentId, ct);
-        else if (dto.CompanyId != access.Employee.CompanyId)
-            throw AppException.Forbidden("Không thể cập nhật công việc ngoài hội sở của bạn.");
+        if (scope.Level == WorkScopeLevel.PositionManager && !access.IsProjectOwner &&
+            !scope.ManagesDepartment(taskDepartmentId))
+            return BadRequest(new { message = "Trưởng bộ phận chỉ được giao việc trong bộ phận thuộc quyền quản lý của mình." });
         var scopeValidation = await ValidateTaskScope(dto, assignee, ct);
         if (scopeValidation != null) return BadRequest(new { message = scopeValidation });
 
@@ -737,6 +847,72 @@ public class TasksController : ControllerBase
         else if (task.ProjectId.HasValue)
             await RecalculateProjectProgress(task.ProjectId.Value, ct);
 
+        if (newStatus == "BLOCKED")
+        {
+            var actorId = _access.User.UserId();
+            await _notifications.NotifyManagersAsync(
+                task.CompanyId,
+                null,
+                $"🚧 Công việc gặp vướng mắc: {task.Title}",
+                $"Lý do Blocker: {task.BlockerReason}",
+                "TASK",
+                task.Id,
+                excludeUserId: actorId,
+                saveChanges: false,
+                ct: ct);
+            if (task.ProjectId.HasValue)
+            {
+                var projOwnerId = await _db.Projects.AsNoTracking()
+                    .Where(p => p.Id == task.ProjectId.Value)
+                    .Select(p => (int?)p.OwnerEmployeeId)
+                    .FirstOrDefaultAsync(ct);
+                if (projOwnerId.HasValue)
+                {
+                    await _notifications.NotifyEmployeeByIdAsync(
+                        projOwnerId.Value,
+                        $"🚧 Công việc dự án bị vướng mắc: {task.Title}",
+                        $"Lý do: {task.BlockerReason}",
+                        "TASK",
+                        task.Id,
+                        excludeUserId: actorId,
+                        saveChanges: false,
+                        ct: ct);
+                }
+            }
+            await _db.SaveChangesAsync(ct);
+        }
+        else if (newStatus == "DONE" && task.ProjectId.HasValue)
+        {
+            var actorId = _access.User.UserId();
+            var proj = await _db.Projects.AsNoTracking()
+                .Where(p => p.Id == task.ProjectId.Value)
+                .Select(p => new { p.Name, p.OwnerEmployeeId })
+                .FirstOrDefaultAsync(ct);
+            if (proj != null)
+            {
+                await _notifications.NotifyEmployeeByIdAsync(
+                    proj.OwnerEmployeeId,
+                    $"✅ Hoàn thành việc dự án: {task.Title}",
+                    $"Công việc thuộc dự án {proj.Name} vừa được đánh dấu hoàn thành.",
+                    "TASK",
+                    task.Id,
+                    excludeUserId: actorId,
+                    saveChanges: false,
+                    ct: ct);
+            }
+            await _notifications.NotifyManagersAsync(
+                task.CompanyId,
+                null,
+                $"✅ Hoàn thành việc dự án: {task.Title}",
+                $"Công việc thuộc dự án {(proj?.Name ?? $"#{task.ProjectId}")} đã hoàn thành.",
+                "TASK",
+                task.Id,
+                excludeUserId: actorId,
+                saveChanges: false,
+                ct: ct);
+            await _db.SaveChangesAsync(ct);
+        }
+
         return Ok(new { message = "Cập nhật trạng thái công việc thành công.", task });
     }
 
@@ -818,10 +994,22 @@ public class TasksController : ControllerBase
     [HttpPost("generate-recurring")]
     public async Task<IActionResult> GenerateRecurringTasks([FromQuery] int? companyId, CancellationToken ct)
     {
-        _access.EnsureStaffOrAbove();
+        var scope = await _access.ResolveWorkAccessScopeAsync(ct);
+        if (!scope.IsFullCompanyOrGlobal)
+            throw AppException.Forbidden("Chỉ Giám đốc, Admin hoặc nhân sự Phòng Ban Quản Lý mới được khởi tạo công việc định kỳ.");
 
         var q = _db.Tasks.Where(t => t.TaskType == "RECURRING" && t.IsTemplate);
-        if (companyId.HasValue) q = q.Where(t => t.CompanyId == companyId.Value);
+        if (scope.Level == WorkScopeLevel.ManagementDepartment)
+        {
+            if (companyId.HasValue && companyId.Value != scope.LockedCompanyId)
+                throw AppException.Forbidden("Không có quyền khởi tạo công việc định kỳ của hội sở khác.");
+            q = q.Where(t => t.CompanyId == scope.LockedCompanyId!.Value);
+        }
+        else if (companyId.HasValue)
+        {
+            await _access.EnsureCompanyAsync(companyId.Value, ct);
+            q = q.Where(t => t.CompanyId == companyId.Value);
+        }
 
         var templates = await q.ToListAsync(ct);
         if (templates.Count == 0)
@@ -938,52 +1126,88 @@ public class TasksController : ControllerBase
 
     private async Task<bool> CanReadTaskAsync(TaskItem task, CancellationToken ct)
     {
-        var (manager, employee) = await _access.EnsureWorkReadAccessAsync(ct);
-        if (manager != null)
-            return task.CompanyId == manager.CompanyId && task.DepartmentId == manager.DepartmentId;
-
-        if (employee != null)
+        var scope = await _access.ResolveWorkAccessScopeAsync(ct);
+        if (scope.Level == WorkScopeLevel.Global)
         {
-            var ownsProject = task.ProjectId.HasValue && await _db.Projects.AnyAsync(project =>
-                project.Id == task.ProjectId.Value && project.OwnerEmployeeId == employee.Id, ct);
-            return task.CompanyId == employee.CompanyId &&
-                (ownsProject || task.AssigneeId == employee.Id || task.BackupAssigneeId == employee.Id);
+            await _access.EnsureCompanyAsync(task.CompanyId, ct);
+            return true;
+        }
+        if (scope.LockedCompanyId != task.CompanyId) return false;
+        if (scope.Level == WorkScopeLevel.ManagementDepartment) return true;
+
+        var emp = scope.CurrentEmployee;
+        if (emp == null) return false;
+
+        if (task.AssigneeId == emp.Id || task.BackupAssigneeId == emp.Id) return true;
+        if (task.ProjectId.HasValue && await _db.Projects.AnyAsync(project =>
+            project.Id == task.ProjectId.Value && project.OwnerEmployeeId == emp.Id, ct))
+            return true;
+
+        if (scope.Level == WorkScopeLevel.PositionManager)
+        {
+            var assignee = await _db.Employees.AsNoTracking()
+                .Where(e => e.Id == task.AssigneeId)
+                .Select(e => new { e.DepartmentId, e.PositionId })
+                .FirstOrDefaultAsync(ct);
+            if (assignee != null && scope.ManagesEmployeePosition(assignee.DepartmentId, assignee.PositionId))
+                return true;
         }
 
-        await _access.EnsureCompanyAsync(task.CompanyId, ct);
-        return true;
+        return false;
     }
 
-    private async Task<(Employee? Manager, Employee? Employee, bool IsProjectOwner)> EnsureTaskEditAccessAsync(
+    private async Task<(WorkAccessScope Scope, bool IsProjectOwner)> EnsureTaskEditAccessAsync(
         TaskItem task,
         CancellationToken ct)
     {
-        var (manager, employee) = await _access.EnsureWorkReadAccessAsync(ct);
-        if (manager != null)
-        {
-            if (manager.CompanyId != task.CompanyId || manager.DepartmentId != task.DepartmentId)
-                throw AppException.Forbidden("Bạn không có quyền cập nhật công việc này.");
-            await EnsureProjectIsInProgressAsync(task.ProjectId, task.CompanyId, ct);
-            return (manager, null, false);
-        }
-
-        if (employee == null)
+        var scope = await _access.ResolveWorkAccessScopeAsync(ct);
+        if (scope.Level == WorkScopeLevel.Global)
         {
             await _access.EnsureCompanyAsync(task.CompanyId, ct);
             await EnsureProjectIsInProgressAsync(task.ProjectId, task.CompanyId, ct);
-            return (null, null, false);
+            return (scope, false);
         }
+
+        if (scope.LockedCompanyId != task.CompanyId)
+            throw AppException.Forbidden("Bạn không có quyền cập nhật công việc này.");
+
+        if (scope.Level == WorkScopeLevel.ManagementDepartment)
+        {
+            await EnsureProjectIsInProgressAsync(task.ProjectId, task.CompanyId, ct);
+            return (scope, false);
+        }
+
+        var emp = scope.CurrentEmployee
+            ?? throw AppException.Forbidden("Bạn không có quyền cập nhật công việc này.");
 
         var ownsProject = task.ProjectId.HasValue && await _db.Projects.AnyAsync(project =>
             project.Id == task.ProjectId.Value &&
             project.CompanyId == task.CompanyId &&
-            project.OwnerEmployeeId == employee.Id, ct);
-        var isAssignee = task.AssigneeId == employee.Id || task.BackupAssigneeId == employee.Id;
-        if (employee.CompanyId != task.CompanyId || (!ownsProject && !isAssignee))
+            project.OwnerEmployeeId == emp.Id, ct);
+        var isAssignee = task.AssigneeId == emp.Id || task.BackupAssigneeId == emp.Id;
+
+        if (scope.Level == WorkScopeLevel.PositionManager)
+        {
+            var managesAssignee = false;
+            if (!ownsProject && !isAssignee)
+            {
+                var assignee = await _db.Employees.AsNoTracking()
+                    .Where(e => e.Id == task.AssigneeId)
+                    .Select(e => new { e.DepartmentId, e.PositionId })
+                    .FirstOrDefaultAsync(ct);
+                managesAssignee = assignee != null && scope.ManagesEmployeePosition(assignee.DepartmentId, assignee.PositionId);
+            }
+            if (!ownsProject && !isAssignee && !managesAssignee)
+                throw AppException.Forbidden("Bạn không có quyền cập nhật công việc này.");
+            await EnsureProjectIsInProgressAsync(task.ProjectId, task.CompanyId, ct);
+            return (scope, ownsProject);
+        }
+
+        if (!ownsProject && !isAssignee)
             throw AppException.Forbidden("Chỉ chủ dự án hoặc người được giao mới được cập nhật công việc này.");
 
         await EnsureProjectIsInProgressAsync(task.ProjectId, task.CompanyId, ct);
-        return (null, employee, ownsProject);
+        return (scope, ownsProject);
     }
 
     private async Task EnsureProjectIsInProgressAsync(int? projectId, int companyId, CancellationToken ct)

@@ -2,8 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { ParameterMatrix } from '../../types';
 import { api, shiftHoursApi, ShiftHoursData } from '../../api/client';
-import { Sliders, ArrowLeft, Edit2, CheckCircle2, AlertCircle, Info, Clock, Check, Sparkles, Building2 } from 'lucide-react';
+import { Sliders, Pencil, CheckCircle2, AlertCircle, Info, Clock, Check, Sparkles, Building2 } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
+import { DataTableShell, useTablePagination } from '../../components/DataTable';
 
 interface ParametersManagerProps {
   onBack?: () => void;
@@ -13,6 +14,7 @@ export const ParametersManager: React.FC<ParametersManagerProps> = ({ onBack }) 
   const { selectedCompany } = useAuth();
   const [data, setData] = useState<ParameterMatrix | null>(null);
   const [loading, setLoading] = useState(true);
+  const paramPagination = useTablePagination(data?.rows || [], 15);
 
   // Cấu hình ca làm việc của hội sở
   const [shiftHours, setShiftHours] = useState<{
@@ -115,7 +117,7 @@ export const ParametersManager: React.FC<ParametersManagerProps> = ({ onBack }) 
     }
   };
 
-  const applyPreset = (start: string, end: string, lunch: string = '12:00') => {
+  const applyPreset = (start: string, end: string, lunch: string = '12:00', lunchMinutes?: number) => {
     const [eh, em] = end.split(':').map(Number);
     const endTotal = eh * 60 + em;
     const prepStartTotal = Math.max(0, endTotal - 30);
@@ -125,6 +127,7 @@ export const ParametersManager: React.FC<ParametersManagerProps> = ({ onBack }) 
       shiftStart: start,
       shiftEnd: end,
       lunchStart: lunch,
+      lunchMinutes: lunchMinutes !== undefined ? lunchMinutes : prev.lunchMinutes,
       checkoutStartTime: prepStart
     }));
   };
@@ -290,6 +293,22 @@ export const ParametersManager: React.FC<ParametersManagerProps> = ({ onBack }) 
               }}
             >
               09:00 - 18:00
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPreset('13:00', '20:00', '13:00', 0)}
+              style={{
+                backgroundColor: shiftHours.shiftStart === '13:00' && shiftHours.shiftEnd === '20:00' ? '#0056B3' : '#F1F5F9',
+                color: shiftHours.shiftStart === '13:00' && shiftHours.shiftEnd === '20:00' ? '#FFFFFF' : '#334155',
+                border: 'none',
+                borderRadius: '6px',
+                padding: '4px 10px',
+                fontSize: '11px',
+                fontWeight: 700,
+                cursor: 'pointer'
+              }}
+            >
+              13:00 - 20:00
             </button>
           </div>
         </div>
@@ -544,24 +563,34 @@ export const ParametersManager: React.FC<ParametersManagerProps> = ({ onBack }) 
           ) : !data ? (
             <div style={{ padding: '40px', textAlign: 'center', color: 'var(--neutral-500)' }}>Chưa có tham số.</div>
           ) : (
-            <div className="table-container" style={{ border: 'none' }}>
-              <table className="table">
+            <DataTableShell
+              flat
+              pagination={{
+                page: paramPagination.page,
+                pageSize: paramPagination.pageSize,
+                totalCount: paramPagination.totalCount,
+                onPageChange: paramPagination.setPage,
+                onPageSizeChange: paramPagination.setPageSize,
+                itemLabel: 'tham số',
+              }}
+            >
+              <table className="sb-dt-table">
                 <thead>
                   <tr>
-                    <th style={{ width: '40px', textAlign: 'center' }}>#</th>
+                    <th style={{ width: '48px', textAlign: 'center' }}>#</th>
                     <th style={{ width: '220px' }}>Tham số</th>
                     <th style={{ width: '140px' }}>Nhóm</th>
                     <th style={{ width: '150px' }}>Mặc định (Global)</th>
-                    <th style={{ width: '180px', backgroundColor: '#eff6ff' }}>Hội sở ({selectedCompany?.code})</th>
+                    <th style={{ width: '180px', backgroundColor: '#eff6ff', color: '#0056B3' }}>Hội sở ({selectedCompany?.code})</th>
                     {data.groups.map((g) => (
                       <th key={g.id} style={{ width: '180px' }}>{g.name}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
-                  {data.rows.map((row, idx) => (
+                  {paramPagination.paginatedItems.map((row, idx) => (
                     <tr key={row.code}>
-                      <td style={{ textAlign: 'center' }}>{idx + 1}</td>
+                      <td style={{ textAlign: 'center' }}>{(paramPagination.page - 1) * paramPagination.pageSize + idx + 1}</td>
                       <td>
                         <div style={{ fontWeight: 700, color: 'var(--neutral-900)' }}>{row.name}</div>
                         <div style={{ fontSize: '11px', color: 'var(--neutral-500)' }}>{row.code}</div>
@@ -579,7 +608,7 @@ export const ParametersManager: React.FC<ParametersManagerProps> = ({ onBack }) 
                         onClick={() => handleOpenEdit(row)}
                         title="Nhấp để sửa giá trị ở mức Hội sở"
                       >
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
                           <span style={{
                             fontWeight: row.companyValue ? 700 : 400,
                             color: row.companyValue ? 'var(--primary-text)' : 'var(--neutral-400)',
@@ -587,7 +616,7 @@ export const ParametersManager: React.FC<ParametersManagerProps> = ({ onBack }) 
                           }}>
                             {row.companyValue || `(Mặc định: ${row.default})`}
                           </span>
-                          <Edit2 size={12} color="var(--neutral-400)" />
+                          <Pencil size={13} color="#0056B3" style={{ flexShrink: 0 }} />
                         </div>
                       </td>
 
@@ -610,7 +639,7 @@ export const ParametersManager: React.FC<ParametersManagerProps> = ({ onBack }) 
                             onClick={() => handleOpenEdit(row, g.id, g.name)}
                             title={`Nhấp để sửa cho khối ${g.name}`}
                           >
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
                               <span style={{
                                 fontWeight: gVal ? 700 : 400,
                                 color: gVal ? 'var(--neutral-900)' : 'var(--neutral-400)',
@@ -618,7 +647,7 @@ export const ParametersManager: React.FC<ParametersManagerProps> = ({ onBack }) 
                               }}>
                                 {gVal || `(Theo hội sở: ${inherited})`}
                               </span>
-                              <Edit2 size={12} color="var(--neutral-400)" />
+                              <Pencil size={13} color="#0056B3" style={{ flexShrink: 0 }} />
                             </div>
                           </td>
                         );
@@ -627,7 +656,7 @@ export const ParametersManager: React.FC<ParametersManagerProps> = ({ onBack }) 
                   ))}
                 </tbody>
               </table>
-            </div>
+            </DataTableShell>
           )}
         </div>
       </div>

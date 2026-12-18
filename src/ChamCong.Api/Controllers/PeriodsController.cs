@@ -22,6 +22,7 @@ public class PeriodsController : ControllerBase
     private readonly ITimesheetPublicationService _publicationService;
     private readonly ICalculationService _calcService;
     private readonly ILeaveService _leaveService;
+    private readonly INotificationService _notifications;
 
     public PeriodsController(
         AppDbContext db,
@@ -31,7 +32,8 @@ public class PeriodsController : ControllerBase
         ICalculationService calcService,
         IExcelExportService exportService,
         ITimesheetPublicationService publicationService,
-        ILeaveService leaveService)
+        ILeaveService leaveService,
+        INotificationService? notifications = null)
     {
         _db = db;
         _access = access;
@@ -41,6 +43,7 @@ public class PeriodsController : ControllerBase
         _exportService = exportService;
         _publicationService = publicationService;
         _leaveService = leaveService;
+        _notifications = notifications ?? new NotificationService(_db);
     }
 
     public record PeriodDto(
@@ -533,7 +536,7 @@ public class PeriodsController : ControllerBase
             }).ToList();
 
             // Tính tổng hợp tháng cho nhân viên
-            var summaryDays = dayCells.Select(c => ((string?)c.code, c.lateMinutes + c.earlyMinutes, (int)c.otMinutes)).ToList();
+            var summaryDays = dayCells.Select(c => ((string?)c.code, (decimal)c.paidValue, (int)(c.workedMinutes ?? 0), c.lateMinutes + c.earlyMinutes, (int)c.otMinutes)).ToList();
             var codeDefs = codes.ToDictionary(k => k.Key, k => new CodeDef
             {
                 Code = k.Value.Code,
@@ -543,7 +546,7 @@ public class PeriodsController : ControllerBase
                 PaidLeaveValue = k.Value.PaidLeaveValue
             });
 
-            var empStandard = emp.EmployeeType == "PARTTIME"
+            var empStandard = emp.EmployeeType is "PARTTIME" or "PARTTIME_HOURLY"
                 ? SummaryCalculator.Summarize(summaryDays, codeDefs, 0).PaidDays
                 : period.StandardDays;
             var summary = SummaryCalculator.Summarize(summaryDays, codeDefs, empStandard);
@@ -952,31 +955,35 @@ public class PeriodsController : ControllerBase
         }
         catch
         {
-            // Dự phòng: Nếu PublishTimesheetAsync gặp lỗi ngoại lệ, tạo thông báo trực tiếp cho nhân viên
+            // Dự phòng: Nếu PublishTimesheetAsync gặp lỗi ngoại lệ, tạo thông báo trực tiếp cho nhân viên và Admin/HR/Giám đốc
             var activeEmployees = await _db.Employees
                 .AsNoTracking()
                 .Where(e => e.CompanyId == period.CompanyId && (e.EndDate == null || e.EndDate >= period.FromDate))
-                .ToListAsync(ct);
-            var empCodes = activeEmployees.Select(e => e.EmployeeCode).ToHashSet();
-            var empUsers = await _db.Users
-                .Where(u => u.EmployeeCode != null && empCodes.Contains(u.EmployeeCode) && u.IsActive)
+                .Select(e => e.EmployeeCode)
                 .ToListAsync(ct);
 
-            foreach (var u in empUsers)
-            {
-                _db.Notifications.Add(new Notification
-                {
-                    UserId = u.Id,
-                    CompanyId = period.CompanyId,
-                    BranchCode = comp?.Code,
-                    Title = $"Bảng chấm công Tháng {period.Month:00}/{period.Year} đã được chốt",
-                    Body = $"HCNS đã hoàn tất chốt kỳ công Tháng {period.Month:00}/{period.Year}. Bạn có thể vào xem chi tiết chấm công, ngày phép, ngày trễ và phép năm còn lại.",
-                    LinkType = "TIMESHEET",
-                    LinkId = period.Id,
-                    IsRead = false,
-                    CreatedAtUtc = DateTime.UtcNow
-                });
-            }
+            await _notifications.NotifyEmployeesAsync(
+                period.CompanyId,
+                comp?.Code,
+                activeEmployees,
+                $"Bảng chấm công Tháng {period.Month:00}/{period.Year} đã được chốt",
+                $"HCNS đã hoàn tất chốt kỳ công Tháng {period.Month:00}/{period.Year}. Bạn có thể vào xem chi tiết chấm công, ngày phép, ngày trễ và phép năm còn lại.",
+                "TIMESHEET",
+                period.Id,
+                saveChanges: false,
+                ct: ct);
+
+            await _notifications.NotifyManagersAsync(
+                period.CompanyId,
+                comp?.Code,
+                $"Kỳ công Tháng {period.Month:00}/{period.Year} đã được chốt",
+                $"Kỳ công Tháng {period.Month:00}/{period.Year} tại {comp?.Name ?? "hội sở"} đã hoàn tất chốt kỳ.",
+                "TIMESHEET",
+                period.Id,
+                excludeUserId: User.UserId(),
+                saveChanges: false,
+                ct: ct);
+
             await _db.SaveChangesAsync(ct);
         }
 
@@ -1010,6 +1017,17 @@ public class PeriodsController : ControllerBase
 
         _audit.Log("Period", period.Id, "ReopenPeriod", new { reason, reopenedBy = _access.Username }, companyId: period.CompanyId, periodId: id);
         await _db.SaveChangesAsync(ct);
+
+        await _notifications.NotifyManagersAsync(
+            period.CompanyId,
+            null,
+            $"Đã mở chốt kỳ công Tháng {period.Month:00}/{period.Year}",
+            $"Quản trị viên {_access.Username} đã mở lại kỳ công Tháng {period.Month:00}/{period.Year}. Lý do: {reason}",
+            "TIMESHEET",
+            period.Id,
+            excludeUserId: User.UserId(),
+            saveChanges: true,
+            ct: ct);
 
         return Ok(new { message = "Đã mở chốt kỳ công thành công và hoàn tác ngày phép tích lũy của kỳ này." });
     }

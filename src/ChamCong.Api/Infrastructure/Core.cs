@@ -17,6 +17,52 @@ public class AppException : Exception
     public static AppException Conflict(string msg) => new(409, msg);
 }
 
+public enum WorkScopeLevel
+{
+    Global,
+    ManagementDepartment,
+    PositionManager,
+    Self
+}
+
+public sealed record WorkAccessScope(
+    WorkScopeLevel Level,
+    Employee? CurrentEmployee,
+    int? LockedCompanyId,
+    int? LockedDepartmentId,
+    bool IsTopDepartmentManager,
+    HashSet<int> ManagedPositionIds,
+    HashSet<int> ManagedDepartmentIds)
+{
+    public bool IsFullCompanyOrGlobal => Level is WorkScopeLevel.Global or WorkScopeLevel.ManagementDepartment;
+    public bool CanManageWork => Level != WorkScopeLevel.Self;
+
+    public string LevelCode => Level switch
+    {
+        WorkScopeLevel.Global => "GLOBAL",
+        WorkScopeLevel.ManagementDepartment => "MANAGEMENT_DEPARTMENT",
+        WorkScopeLevel.PositionManager => "POSITION_MANAGER",
+        _ => "SELF"
+    };
+
+    public bool ManagesDepartment(int? departmentId)
+    {
+        if (Level is WorkScopeLevel.Global or WorkScopeLevel.ManagementDepartment) return true;
+        return departmentId.HasValue && ManagedDepartmentIds.Contains(departmentId.Value);
+    }
+
+    public bool ManagesEmployeePosition(int? departmentId, int? positionId)
+    {
+        if (Level is WorkScopeLevel.Global or WorkScopeLevel.ManagementDepartment) return true;
+        if (Level != WorkScopeLevel.PositionManager) return false;
+        if (positionId.HasValue && ManagedPositionIds.Contains(positionId.Value)) return true;
+        // Trưởng bộ phận cấp cao nhất của phòng quản lý cả nhân viên cùng phòng chưa gán PositionId
+        if (!positionId.HasValue && IsTopDepartmentManager && LockedDepartmentId.HasValue && departmentId == LockedDepartmentId.Value)
+            return true;
+        return false;
+    }
+}
+
 public static class ClaimsExtensions
 {
     public static int UserId(this ClaimsPrincipal u) => int.Parse(u.FindFirstValue(ClaimTypes.NameIdentifier) ?? "0");
@@ -25,8 +71,10 @@ public static class ClaimsExtensions
     public static bool IsAdmin(this ClaimsPrincipal u) => u.IsInRole(Roles.Admin) || u.IsInRole("ADMIN");
     public static bool IsDirector(this ClaimsPrincipal u) => u.IsInRole(Roles.Director) || u.IsInRole("DIRECTOR");
     public static bool IsDirectorOrAdmin(this ClaimsPrincipal u) => IsAdmin(u) || IsDirector(u);
-    public static bool IsHR(this ClaimsPrincipal u) => IsAdmin(u) || IsDirector(u) || u.IsInRole(Roles.HR) || u.IsInRole("HR") || u.IsInRole("OPERATOR") || u.IsInRole("Operator");
-    public static bool IsOperator(this ClaimsPrincipal u) => IsHR(u);
+    public static bool IsHrRoleOnly(this ClaimsPrincipal u) => u.IsInRole(Roles.HR) || u.IsInRole("HR") || u.IsInRole("OPERATOR") || u.IsInRole("Operator");
+    public static bool IsAttendanceOperator(this ClaimsPrincipal u) => IsAdmin(u) || IsHrRoleOnly(u);
+    public static bool IsHR(this ClaimsPrincipal u) => IsAdmin(u) || IsDirector(u) || IsHrRoleOnly(u);
+    public static bool IsOperator(this ClaimsPrincipal u) => IsAttendanceOperator(u);
     public static bool IsStaffOrAbove(this ClaimsPrincipal u) => IsHR(u);
     public static bool IsEmployee(this ClaimsPrincipal u) => u.IsInRole(Roles.Employee) || u.IsInRole("EMPLOYEE");
 }
@@ -62,64 +110,269 @@ public class AccessService
         if (allowed != null && !allowed.Contains(companyId)) throw AppException.NotFound();
     }
 
-    public async Task<Employee?> GetCurrentEmployeeAsync(CancellationToken ct = default)
+    private int? ResolveHeaderCompanyId()
     {
-        var employeeCode = User.GetEmployeeCode();
+        var raw = _http.HttpContext?.Request.Headers["X-Company-Id"].FirstOrDefault();
+        return int.TryParse(raw, out var id) && id > 0 ? id : null;
+    }
+
+    public Task<Employee?> GetCurrentEmployeeAsync(CancellationToken ct = default)
+        => GetCurrentEmployeeAsync(null, false, ct);
+
+    public Task<Employee?> GetCurrentEmployeeAsync(int? companyId, bool tracking = false, CancellationToken ct = default)
+    {
+        if (_http.HttpContext?.User?.Identity?.IsAuthenticated != true)
+            return Task.FromResult<Employee?>(null);
+
+        return ResolveEmployeeForUserAsync(
+            User.UserId(),
+            User.GetEmployeeCode(),
+            assignedCompanyIds: null,
+            preferredCompanyId: companyId,
+            tracking: tracking,
+            ct: ct);
+    }
+
+    public async Task<Employee?> ResolveEmployeeForUserAsync(
+        int userId,
+        string? employeeCode = null,
+        IReadOnlyCollection<int>? assignedCompanyIds = null,
+        int? preferredCompanyId = null,
+        bool tracking = false,
+        CancellationToken ct = default)
+    {
         if (string.IsNullOrWhiteSpace(employeeCode))
         {
             employeeCode = await _db.Users.AsNoTracking()
-                .Where(user => user.Id == User.UserId())
+                .Where(user => user.Id == userId)
                 .Select(user => user.EmployeeCode)
                 .FirstOrDefaultAsync(ct);
         }
         if (string.IsNullOrWhiteSpace(employeeCode)) return null;
 
-        return await _db.Employees.AsNoTracking()
-            .FirstOrDefaultAsync(item => item.EmployeeCode == employeeCode, ct);
-    }
+        assignedCompanyIds ??= await _db.UserCompanies.AsNoTracking()
+            .Where(uc => uc.UserId == userId)
+            .OrderBy(uc => uc.CompanyId)
+            .Select(uc => uc.CompanyId)
+            .ToListAsync(ct);
 
-    public async Task<Employee?> GetDepartmentManagerEmployeeAsync(CancellationToken ct = default)
-    {
-        if (User.IsStaffOrAbove()) return null;
+        var effectivePreferred = preferredCompanyId ?? ResolveHeaderCompanyId();
+        bool isPrivileged = _http.HttpContext?.User?.Identity?.IsAuthenticated == true && (IsAdmin || IsDirector);
+        bool hasAssignedCompanies = assignedCompanyIds.Count > 0;
+        bool canUsePreferredOutsideAssigned = isPrivileged && effectivePreferred.HasValue;
 
-        var employee = await GetCurrentEmployeeAsync(ct);
-        if (employee?.DepartmentId == null ||
-            employee.PositionId == null ||
-            employee.EndDate < DateTime.Today ||
-            employee.EmploymentStatus == "RESIGNED")
+        IQueryable<Employee> query = tracking ? _db.Employees : _db.Employees.AsNoTracking();
+        var candidates = await query
+            .Where(item => item.EmployeeCode == employeeCode &&
+                           (!hasAssignedCompanies ||
+                            assignedCompanyIds.Contains(item.CompanyId) ||
+                            (canUsePreferredOutsideAssigned && item.CompanyId == effectivePreferred!.Value)))
+            .OrderBy(item => item.Id)
+            .ToListAsync(ct);
+
+        if (candidates.Count == 0) return null;
+
+        if (effectivePreferred.HasValue)
+        {
+            bool preferredAllowed = !hasAssignedCompanies || isPrivileged || assignedCompanyIds.Contains(effectivePreferred.Value);
+            if (preferredAllowed)
+            {
+                var exact = candidates.FirstOrDefault(e => e.CompanyId == effectivePreferred.Value && e.EmploymentStatus != "RESIGNED")
+                         ?? candidates.FirstOrDefault(e => e.CompanyId == effectivePreferred.Value);
+                if (exact != null) return exact;
+            }
+        }
+
+        if (hasAssignedCompanies)
+        {
+            foreach (var cid in assignedCompanyIds)
+            {
+                var match = candidates.FirstOrDefault(e => e.CompanyId == cid && e.EmploymentStatus != "RESIGNED")
+                         ?? candidates.FirstOrDefault(e => e.CompanyId == cid);
+                if (match != null) return match;
+            }
             return null;
+        }
 
-        var managesPositions = await _db.JobPositions.AsNoTracking().AnyAsync(position =>
-            position.CompanyId == employee.CompanyId &&
-            position.DepartmentId == employee.DepartmentId &&
-            position.ParentPositionId == employee.PositionId, ct);
-        return managesPositions ? employee : null;
+        return candidates.FirstOrDefault(e => e.EmploymentStatus != "RESIGNED") ?? candidates[0];
     }
 
-    public async Task<Employee?> EnsureWorkManagementAccessAsync(CancellationToken ct = default)
+    /// <summary>
+    /// Phân giải phạm vi quyền Dự án & Công việc / Tài liệu theo 2 trục:
+    /// 1) Global: Admin & Director (mọi Hội sở).
+    /// 2) ManagementDepartment: Nhân sự thuộc phòng IsManagementDepartment = true (VD: Ban Giám Đốc) -> toàn bộ phòng ban trong Hội sở.
+    /// 3) PositionManager: Chức danh có cấp dưới theo cây JobPositions.ParentPositionId (đệ quy nhiều cấp).
+    /// 4) Self: Nhân viên thường (và HR không giữ chức vụ quản lý / không thuộc Phòng Quản Lý).
+    /// </summary>
+    public async Task<WorkAccessScope> ResolveWorkAccessScopeAsync(CancellationToken ct = default)
     {
-        if (User.IsStaffOrAbove()) return null;
-
-        var manager = await GetDepartmentManagerEmployeeAsync(ct);
-        if (manager == null)
-            throw AppException.Forbidden("Chỉ nhân sự quản trị hoặc trưởng bộ phận mới được truy cập quản lý công việc.");
-        return manager;
-    }
-
-    public async Task<(Employee? Manager, Employee? Employee)> EnsureWorkReadAccessAsync(CancellationToken ct = default)
-    {
-        if (User.IsStaffOrAbove()) return (null, null);
-        if (!User.IsEmployee())
-            throw AppException.Forbidden("Bạn không có quyền truy cập dự án và công việc.");
+        if (IsDirectorOrAdmin)
+        {
+            return new WorkAccessScope(
+                WorkScopeLevel.Global,
+                null,
+                null,
+                null,
+                false,
+                new HashSet<int>(),
+                new HashSet<int>());
+        }
 
         var employee = await GetCurrentEmployeeAsync(ct);
         if (employee == null ||
             employee.EndDate < DateTime.Today ||
             employee.EmploymentStatus == "RESIGNED")
+        {
+            if (User.IsHrRoleOnly())
+            {
+                var allowed = await AllowedCompanyIdsAsync(ct);
+                return new WorkAccessScope(
+                    WorkScopeLevel.Self,
+                    null,
+                    allowed?.FirstOrDefault(),
+                    null,
+                    false,
+                    new HashSet<int>(),
+                    new HashSet<int>());
+            }
             throw AppException.Forbidden("Không tìm thấy hồ sơ nhân viên đang hoạt động.");
+        }
 
-        var manager = await GetDepartmentManagerEmployeeAsync(ct);
-        return manager != null ? (manager, null) : (null, employee);
+        return await ResolveWorkAccessScopeForEmployeeAsync(employee, ct);
+    }
+
+    public async Task<WorkAccessScope> ResolveWorkAccessScopeForEmployeeAsync(Employee employee, CancellationToken ct = default)
+    {
+        if (employee.EndDate < DateTime.Today || employee.EmploymentStatus == "RESIGNED")
+        {
+            return new WorkAccessScope(
+                WorkScopeLevel.Self,
+                employee,
+                employee.CompanyId,
+                employee.DepartmentId,
+                false,
+                new HashSet<int>(),
+                new HashSet<int>());
+        }
+
+        // Kiểm tra phòng ban đặc biệt: Phòng Ban Quản Lý (VD: Ban Giám Đốc)
+        if (employee.DepartmentId.HasValue)
+        {
+            var isManagementDept = await _db.Departments.AsNoTracking()
+                .Where(d => d.Id == employee.DepartmentId.Value && d.CompanyId == employee.CompanyId)
+                .Select(d => d.IsManagementDepartment)
+                .FirstOrDefaultAsync(ct);
+
+            if (isManagementDept)
+            {
+                var allDeptIds = (await _db.Departments.AsNoTracking()
+                    .Where(d => d.CompanyId == employee.CompanyId)
+                    .Select(d => d.Id)
+                    .ToListAsync(ct)).ToHashSet();
+
+                return new WorkAccessScope(
+                    WorkScopeLevel.ManagementDepartment,
+                    employee,
+                    employee.CompanyId,
+                    null,
+                    true,
+                    new HashSet<int>(),
+                    allDeptIds);
+            }
+        }
+
+        // Duyệt cây chức danh đệ quy theo ParentPositionId trong cùng Hội sở
+        if (employee.PositionId.HasValue)
+        {
+            var companyPositions = await _db.JobPositions.AsNoTracking()
+                .Where(p => p.CompanyId == employee.CompanyId)
+                .Select(p => new { p.Id, p.DepartmentId, p.ParentPositionId })
+                .ToListAsync(ct);
+
+            var childrenByParent = companyPositions
+                .Where(p => p.ParentPositionId.HasValue)
+                .GroupBy(p => p.ParentPositionId!.Value)
+                .ToDictionary(g => g.Key, g => g.ToList());
+
+            var managedPosIds = new HashSet<int>();
+            var managedDeptIds = new HashSet<int>();
+            var queue = new Queue<int>();
+            queue.Enqueue(employee.PositionId.Value);
+
+            while (queue.Count > 0)
+            {
+                var currentPosId = queue.Dequeue();
+                if (!childrenByParent.TryGetValue(currentPosId, out var kids)) continue;
+                foreach (var child in kids)
+                {
+                    if (managedPosIds.Add(child.Id))
+                    {
+                        managedDeptIds.Add(child.DepartmentId);
+                        queue.Enqueue(child.Id);
+                    }
+                }
+            }
+
+            if (managedPosIds.Count > 0)
+            {
+                managedPosIds.Add(employee.PositionId.Value);
+                if (employee.DepartmentId.HasValue)
+                    managedDeptIds.Add(employee.DepartmentId.Value);
+
+                var myPos = companyPositions.FirstOrDefault(p => p.Id == employee.PositionId.Value);
+                bool hasParentInSameDept = myPos?.ParentPositionId != null &&
+                    companyPositions.Any(p => p.Id == myPos.ParentPositionId.Value && p.DepartmentId == employee.DepartmentId);
+
+                return new WorkAccessScope(
+                    WorkScopeLevel.PositionManager,
+                    employee,
+                    employee.CompanyId,
+                    employee.DepartmentId,
+                    !hasParentInSameDept,
+                    managedPosIds,
+                    managedDeptIds);
+            }
+        }
+
+        return new WorkAccessScope(
+            WorkScopeLevel.Self,
+            employee,
+            employee.CompanyId,
+            employee.DepartmentId,
+            false,
+            new HashSet<int>(),
+            new HashSet<int>());
+    }
+
+    public async Task<Employee?> GetDepartmentManagerEmployeeAsync(CancellationToken ct = default)
+    {
+        if (IsDirectorOrAdmin) return null;
+        var scope = await ResolveWorkAccessScopeAsync(ct);
+        return scope.Level is WorkScopeLevel.PositionManager or WorkScopeLevel.ManagementDepartment
+            ? scope.CurrentEmployee
+            : null;
+    }
+
+    public async Task<Employee?> EnsureWorkManagementAccessAsync(CancellationToken ct = default)
+    {
+        if (IsDirectorOrAdmin) return null;
+
+        var scope = await ResolveWorkAccessScopeAsync(ct);
+        if (scope.Level == WorkScopeLevel.Self || scope.CurrentEmployee == null)
+            throw AppException.Forbidden("Chỉ quản trị viên, phòng quản lý hoặc trưởng bộ phận mới được truy cập chức năng này.");
+        return scope.CurrentEmployee;
+    }
+
+    public async Task<(Employee? Manager, Employee? Employee)> EnsureWorkReadAccessAsync(CancellationToken ct = default)
+    {
+        var scope = await ResolveWorkAccessScopeAsync(ct);
+        return scope.Level switch
+        {
+            WorkScopeLevel.Global => (null, null),
+            WorkScopeLevel.ManagementDepartment => (scope.CurrentEmployee, null),
+            WorkScopeLevel.PositionManager => (scope.CurrentEmployee, null),
+            _ => (null, scope.CurrentEmployee ?? throw AppException.Forbidden("Không tìm thấy hồ sơ nhân viên đang hoạt động."))
+        };
     }
 
     public async Task EnsureWorkDepartmentAsync(
@@ -127,15 +380,28 @@ public class AccessService
         int? departmentId,
         CancellationToken ct = default)
     {
-        if (User.IsStaffOrAbove())
+        var scope = await ResolveWorkAccessScopeAsync(ct);
+        if (scope.Level == WorkScopeLevel.Global)
         {
             await EnsureCompanyAsync(companyId, ct);
             return;
         }
 
-        var manager = await EnsureWorkManagementAccessAsync(ct);
-        if (manager!.CompanyId != companyId || manager.DepartmentId != departmentId)
-            throw AppException.Forbidden("Trưởng bộ phận chỉ được quản lý công việc trong bộ phận của mình.");
+        if (scope.Level == WorkScopeLevel.ManagementDepartment)
+        {
+            if (scope.LockedCompanyId != companyId)
+                throw AppException.Forbidden("Phòng quản lý chỉ được thao tác trong hội sở của mình.");
+            return;
+        }
+
+        if (scope.Level == WorkScopeLevel.PositionManager)
+        {
+            if (scope.LockedCompanyId != companyId || !scope.ManagesDepartment(departmentId))
+                throw AppException.Forbidden("Bạn chỉ được quản lý công việc trong bộ phận thuộc phạm vi phụ trách của mình.");
+            return;
+        }
+
+        throw AppException.Forbidden("Bạn không có quyền quản lý công việc của bộ phận này.");
     }
 
     /// <summary>Danh sách mã hội sở được phép truy cập (null = toàn quyền Admin hoặc Director).</summary>
@@ -320,7 +586,16 @@ public class AccessService
 
     public void EnsureOperatorOrAdmin()
     {
-        if (!User.IsOperator()) throw AppException.Forbidden("Yêu cầu quyền Vận hành chấm công (Operator) hoặc Quản trị viên.");
+        if (!User.IsAttendanceOperator())
+            throw AppException.Forbidden("Yêu cầu quyền Quản trị viên (Admin) hoặc Nhân sự Chấm công (HR). Ban Giám Đốc không thao tác phân hệ vận hành chấm công / cấu hình tham số.");
+    }
+
+    public void EnsureAttendanceOpsAccess() => EnsureOperatorOrAdmin();
+
+    public void EnsureLeaveApprovalAccess()
+    {
+        if (!User.IsHR())
+            throw AppException.Forbidden("Yêu cầu quyền Quản trị, Ban Giám Đốc hoặc Nhân sự (HR) để duyệt nghỉ phép.");
     }
 
     public void EnsureStaffOrAbove()

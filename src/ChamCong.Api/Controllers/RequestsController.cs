@@ -262,7 +262,9 @@ public class RequestsController : ControllerBase
     {
         var uid = User.UserId();
         var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == uid, ct);
-        if (user == null || string.IsNullOrWhiteSpace(user.EmployeeCode)) return Unauthorized();
+        if (user == null) return Unauthorized();
+        if (string.IsNullOrWhiteSpace(user.EmployeeCode))
+            return BadRequest(new { message = "Tài khoản chưa liên kết mã nhân viên hợp lệ." });
 
         await _requestService.CancelRequestAsync(id, user.EmployeeCode, ct);
         _audit.Log("Request", id, "CancelRequest", "Hủy đơn");
@@ -419,14 +421,17 @@ public class HrRequestsController : ControllerBase
         return Ok(result);
     }
 
-    /// <summary>HCNS phê duyệt hoặc từ chối đơn.</summary>
+    /// <summary>HCNS/Giám đốc phê duyệt hoặc từ chối đơn (Giám đốc chỉ duyệt đơn nghỉ phép LEAVE).</summary>
     [HttpPost("{id}/decision")]
     public async Task<IActionResult> DecideRequest(int id, [FromBody] RequestDecisionDto dto, CancellationToken ct)
     {
-        if (!User.IsHR()) return StatusCode(403, new { message = "Bạn không có quyền HCNS." });
+        _access.EnsureLeaveApprovalAccess();
 
         var reqTarget = await _db.EmployeeRequests.AsNoTracking().FirstOrDefaultAsync(r => r.RequestId == id, ct);
         if (reqTarget == null) return NotFound(new { message = "Không tìm thấy đơn." });
+
+        if (!string.Equals(reqTarget.RequestType, "LEAVE", StringComparison.OrdinalIgnoreCase))
+            _access.EnsureAttendanceOpsAccess();
 
         await _access.EnsureEmployeeCodeAsync(reqTarget.EmployeeCode, reqTarget.CompanyId, ct);
 
@@ -437,15 +442,23 @@ public class HrRequestsController : ControllerBase
         return Ok(new { message = $"Đã { (approve ? "phê duyệt" : "từ chối") } đơn thành công." });
     }
 
-    /// <summary>HCNS phê duyệt hoặc từ chối hàng loạt đơn.</summary>
+    /// <summary>HCNS/Giám đốc phê duyệt hoặc từ chối hàng loạt đơn.</summary>
     [HttpPost("batch-decision")]
     public async Task<IActionResult> BatchDecideRequests([FromBody] BatchDecisionDto dto, CancellationToken ct)
     {
-        if (!User.IsHR()) return StatusCode(403, new { message = "Bạn không có quyền HCNS." });
+        _access.EnsureLeaveApprovalAccess();
         if (dto.RequestIds == null || dto.RequestIds.Count == 0)
         {
             return BadRequest(new { message = "Danh sách đơn cần xử lý không được rỗng." });
         }
+
+        var targetTypes = await _db.EmployeeRequests.AsNoTracking()
+            .Where(r => dto.RequestIds.Contains(r.RequestId))
+            .Select(r => r.RequestType)
+            .Distinct()
+            .ToListAsync(ct);
+        if (targetTypes.Any(t => !string.Equals(t, "LEAVE", StringComparison.OrdinalIgnoreCase)))
+            _access.EnsureAttendanceOpsAccess();
 
         bool approve = dto.Action?.Equals("APPROVE", StringComparison.OrdinalIgnoreCase) == true;
         int successCount = 0;
@@ -479,14 +492,17 @@ public class HrRequestsController : ControllerBase
         });
     }
 
-    /// <summary>HCNS xóa đơn (kể cả đơn đã duyệt do duyệt nhầm ngày hoặc sai thông tin).</summary>
+    /// <summary>HCNS xóa đơn (Giám đốc chỉ được thao tác trên đơn nghỉ phép LEAVE).</summary>
     [HttpDelete("{id}")]
     public async Task<IActionResult> DeleteRequest(int id, CancellationToken ct)
     {
-        if (!User.IsHR()) return StatusCode(403, new { message = "Bạn không có quyền HCNS." });
+        _access.EnsureLeaveApprovalAccess();
 
         var reqTarget = await _db.EmployeeRequests.AsNoTracking().FirstOrDefaultAsync(r => r.RequestId == id, ct);
         if (reqTarget == null) return NotFound(new { message = "Không tìm thấy đơn." });
+
+        if (!string.Equals(reqTarget.RequestType, "LEAVE", StringComparison.OrdinalIgnoreCase))
+            _access.EnsureAttendanceOpsAccess();
 
         await _access.EnsureEmployeeCodeAsync(reqTarget.EmployeeCode, reqTarget.CompanyId, ct);
 
@@ -499,11 +515,19 @@ public class HrRequestsController : ControllerBase
     [HttpPost("batch-delete")]
     public async Task<IActionResult> BatchDeleteRequests([FromBody] BatchDeleteDto dto, CancellationToken ct)
     {
-        if (!User.IsHR()) return StatusCode(403, new { message = "Bạn không có quyền HCNS." });
+        _access.EnsureLeaveApprovalAccess();
         if (dto.RequestIds == null || dto.RequestIds.Count == 0)
         {
             return BadRequest(new { message = "Danh sách đơn cần xóa không được rỗng." });
         }
+
+        var targetTypes = await _db.EmployeeRequests.AsNoTracking()
+            .Where(r => dto.RequestIds.Contains(r.RequestId))
+            .Select(r => r.RequestType)
+            .Distinct()
+            .ToListAsync(ct);
+        if (targetTypes.Any(t => !string.Equals(t, "LEAVE", StringComparison.OrdinalIgnoreCase)))
+            _access.EnsureAttendanceOpsAccess();
 
         int successCount = 0;
         var errors = new List<string>();

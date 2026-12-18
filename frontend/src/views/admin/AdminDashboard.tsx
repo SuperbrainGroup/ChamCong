@@ -1,21 +1,36 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
 import { api } from '../../api/client';
 import { PageHeader } from '../../components/PageHeader';
+import { DateInput } from '../../components/DateInput';
+import { DataTable, DataTableColumn } from '../../components/DataTable';
+import { TableActionButtons } from '../../components/TableActionButtons';
+import { DashboardTabSkeleton, TabsSwitcher } from '../../components/ui/DesignPrimitives';
+import { EmployeeProfile360Modal } from './EmployeeProfile360Modal';
 import {
-  Building2,
+  AttendanceTrendChart,
+  AttendanceTrendPoint,
+  DepartmentBarChart,
+  DepartmentChartRow,
+  DonutBreakdownChart,
+} from '../../components/dashboard/DashboardCharts';
+import {
+  HrAnalyticsData,
+  HrRecruitmentTab,
+  OperationsAnalyticsData,
+  OperationsAttendanceTab,
+  ResourcesAnalyticsData,
+  ResourcesFormsTab,
+} from '../../components/dashboard/DashboardAnalyticsTabs';
+import {
+  EmployeeKpiAnalyticsData,
+  EmployeeKpiTab,
+} from '../../components/dashboard/EmployeeKpiTab';
+import { ExecutiveMonthlyCalendar } from '../../components/dashboard/ExecutiveMonthlyCalendar';
+import {
   Users,
-  UserCheck,
-  Calendar,
-  Sliders,
-  FileText,
-  History,
-  Shield,
-  ArrowRight,
-  Clock,
-  ShieldCheck,
   CheckCircle2,
-  AlertTriangle,
   AlertCircle,
   TrendingUp,
   RefreshCw,
@@ -25,11 +40,23 @@ import {
   BarChart3,
   CalendarDays,
   FileSpreadsheet,
-  Award,
-  Zap,
-  Info,
   ClipboardCheck,
-  LayoutDashboard
+  LayoutDashboard,
+  FolderKanban,
+  Briefcase,
+  BellRing,
+  ShieldAlert,
+  UserCheck,
+  ArrowUpRight,
+  Eye,
+  ChevronDown,
+  ChevronUp,
+  GraduationCap,
+  Printer,
+  Target,
+  Download,
+  CreditCard,
+  Bot,
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -84,17 +111,6 @@ interface LateDetail {
   explanationReason?: string;
 }
 
-interface DailyTrendItem {
-  date: string;
-  fullDate: string;
-  dayOfWeek: string;
-  isWeekend: boolean;
-  onTimeCount: number;
-  lateCount: number;
-  leaveCount: number;
-  totalActive: number;
-}
-
 interface TodayEmployeeStatus {
   employeeCode: string;
   fullName: string;
@@ -107,6 +123,10 @@ interface TodayEmployeeStatus {
 interface DashboardData {
   month: number;
   year: number;
+  fromDate?: string;
+  toDate?: string;
+  isCustomRange?: boolean;
+  periodLabel?: string;
   companyId?: number;
   standardStartTime: string;
   gracePeriodMinutes?: number;
@@ -114,166 +134,668 @@ interface DashboardData {
   kpis: MonthlyKpis;
   employeeStats: EmployeeStat[];
   lateDetails: LateDetail[];
-  dailyTrend: DailyTrendItem[];
+  dailyTrend: AttendanceTrendPoint[];
   todayStatus: TodayEmployeeStatus[];
 }
 
+interface DailyWorkEmployeeItem {
+  employeeId: number;
+  employeeCode: string;
+  fullName: string;
+  departmentId?: number | null;
+  departmentName: string;
+  positionTitle?: string | null;
+  employeeType: string;
+  employmentStatus: string;
+  hasPunchedIn: boolean;
+  firstInTime?: string | null;
+  lastOutTime?: string | null;
+  hasSubmittedTasks: boolean;
+  keyTasks?: string | null;
+  progressPercent: number;
+  status: string;
+  notes?: string | null;
+}
+
+interface ProjectHighlightItem {
+  id: number;
+  code: string;
+  name: string;
+  status: string;
+  priority: string;
+  progressPercent: number;
+  dueDate: string;
+  completionScore?: number | null;
+  completionRating?: string | null;
+  ownerName: string;
+  totalTasks: number;
+  completedTasks: number;
+  blockedTasks: number;
+}
+
+interface BlockedOrOverdueTaskItem {
+  id: number;
+  title: string;
+  status: string;
+  priority: string;
+  dueDate: string;
+  blockerReason?: string | null;
+  progressPercent: number;
+  isOverdue: boolean;
+  assigneeName: string;
+  assigneeCode: string;
+  projectName?: string | null;
+}
+
+interface EmployeeTaskSummary {
+  employeeId: number;
+  totalTasks: number;
+  doneTasks: number;
+  inProgressTasks: number;
+  blockedTasks: number;
+}
+
+interface AllInOneData {
+  workDate: string;
+  departments: Array<{ id: number; name: string }>;
+  workforce: {
+    totalEmployees: number;
+    byType: {
+      standard: number;
+      remote: number;
+      parttime: number;
+      parttimeHourly: number;
+    };
+    byStatus: {
+      official: number;
+      probation: number;
+      maternity: number;
+      suspended: number;
+    };
+    departmentBreakdown: DepartmentChartRow[];
+  };
+  dailyWork: {
+    totalEmployees: number;
+    punchedCount: number;
+    submittedCount: number;
+    completedCount: number;
+    blockedCount: number;
+    avgProgress: number;
+    items: DailyWorkEmployeeItem[];
+  };
+  projectsAndTasks: {
+    totalProjects: number;
+    activeProjects: number;
+    planningProjects: number;
+    completedProjects: number;
+    totalTasks: number;
+    overdueTasks: number;
+    taskStatusBreakdown: {
+      backlog: number;
+      todo: number;
+      inProgress: number;
+      blocked: number;
+      done: number;
+    };
+    projects: ProjectHighlightItem[];
+    blockedOrOverdueTasks: BlockedOrOverdueTaskItem[];
+    employeeTaskCounts: EmployeeTaskSummary[];
+  };
+  modulePulse?: {
+    training: {
+      activeDocsCount: number;
+      quizCompletedEmployees: number;
+      quizCompletionRate: number;
+      avgQuizScore: number;
+    };
+    forms: {
+      monthTotalCount: number;
+      pendingSignedCount: number;
+      approvedCount: number;
+      totalRequestedAmount: number;
+      approvedAmount: number;
+    };
+    assets: {
+      totalCount: number;
+      assignedCount: number;
+      availableCount: number;
+      maintenanceCount: number;
+      atRiskCount: number;
+    };
+    recruitment: {
+      totalCandidates: number;
+      activeCandidates: number;
+      interviewingCandidates: number;
+      hiredThisMonth: number;
+    };
+    recurringServices?: {
+      activeCount: number;
+      overdueCount: number;
+      dueSoonCount: number;
+      monthExpenseTotal: number;
+    };
+  };
+  pendingQueues: {
+    pendingLeaves: number;
+    pendingRegularizations: number;
+    pendingDevices: number;
+    expiringContracts: number;
+    pendingOffboardings: number;
+    readyForDirectorOffboardings: number;
+    pendingFormSubmissions?: number;
+    atRiskAssets?: number;
+    pendingDeliverables?: number;
+    overdueServices?: number;
+    dueSoonServices?: number;
+    totalPending: number;
+  };
+}
+
+const EMPLOYEE_TYPE_LABELS: Record<string, string> = {
+  STANDARD: 'Toàn thời gian',
+  REMOTE: 'Từ xa (Remote)',
+  PARTTIME: 'Part-time cố định',
+  PARTTIME_HOURLY: 'Part-time theo giờ',
+};
+
+const PROJECT_STATUS_LABELS: Record<string, { label: string; cls: string }> = {
+  PLANNING: { label: 'Lập kế hoạch', cls: 'bg-violet-50 text-violet-800 border-violet-200' },
+  ACTIVE: { label: 'Đang triển khai', cls: 'bg-blue-50 text-[#0056B3] border-blue-200' },
+  ON_HOLD: { label: 'Tạm dừng', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+  COMPLETED: { label: 'Hoàn thành', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+};
+
+const getLocalTodayIso = () => {
+  const now = new Date();
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 10);
+};
+
+const formatDateVi = (iso?: string | null) => {
+  if (!iso) return '—';
+  const clean = iso.slice(0, 10);
+  const parts = clean.split('-');
+  if (parts.length !== 3) return clean;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+};
+
+const formatShortDateVi = (iso?: string | null) => {
+  if (!iso) return '—';
+  const clean = iso.slice(0, 10);
+  const parts = clean.split('-');
+  if (parts.length !== 3) return clean;
+  return `${parts[2]}/${parts[1]}`;
+};
+
+const getMonthBoundsIso = (year: number, month: number, todayIso: string) => {
+  const mm = String(month).padStart(2, '0');
+  const firstDay = `${year}-${mm}-01`;
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const lastDay = `${year}-${mm}-${String(daysInMonth).padStart(2, '0')}`;
+  const effectiveEnd = firstDay <= todayIso && todayIso <= lastDay ? todayIso : lastDay;
+  return { firstDay, lastDay, effectiveEnd };
+};
+
+const formatCompactVnd = (amount?: number | null) => {
+  if (!amount) return '0 đ';
+  if (amount >= 1_000_000_000) return `${(amount / 1_000_000_000).toFixed(1)} tỷ`;
+  if (amount >= 1_000_000) return `${(amount / 1_000_000).toFixed(1)} tr`;
+  if (amount >= 1_000) return `${Math.round(amount / 1_000)}k`;
+  return `${amount.toLocaleString('vi-VN')} đ`;
+};
+
+type DashboardTab = 'overview' | 'kpi' | 'people' | 'resources';
+type PeopleSubTab = 'attendance-list' | 'hr-contracts';
+type PeriodFilterMode = 'MONTH' | 'RANGE';
+
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) => {
-  const { selectedCompany, companies, setSelectedCompany, user } = useAuth();
-  const isAdmin = user?.role === 'Admin';
+  const { selectedCompany, user } = useAuth();
+  const toast = useToast();
+  const isDirectorOrAdmin = user?.role === 'Admin' || user?.role === 'Director';
 
   const today = new Date();
+  const todayIso = getLocalTodayIso();
+  const initialBounds = getMonthBoundsIso(today.getFullYear(), today.getMonth() + 1, todayIso);
+
+  const [activeTab, setActiveTab] = useState<DashboardTab>('overview');
+  const [peopleSubTab, setPeopleSubTab] = useState<PeopleSubTab>('attendance-list');
+  const [filterMode, setFilterMode] = useState<PeriodFilterMode>('MONTH');
   const [selectedMonth, setSelectedMonth] = useState<number>(today.getMonth() + 1);
   const [selectedYear, setSelectedYear] = useState<number>(today.getFullYear());
+  const [rangeFrom, setRangeFrom] = useState<string>(initialBounds.firstDay);
+  const [rangeTo, setRangeTo] = useState<string>(initialBounds.effectiveEnd);
+  const [workDate, setWorkDate] = useState<string>(todayIso);
+  const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>('ALL');
 
   const [data, setData] = useState<DashboardData | null>(null);
+  const [allInOne, setAllInOne] = useState<AllInOneData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
-  const [activeTab, setActiveTab] = useState<'overview' | 'employees' | 'late-details' | 'today' | 'shortcuts'>('overview');
+  const [exportingExcel, setExportingExcel] = useState<boolean>(false);
 
-  // Bộ lọc bảng nhân viên
+  // Lazy-loaded analytics tabs (cached per filter key)
+  const [kpiAnalytics, setKpiAnalytics] = useState<EmployeeKpiAnalyticsData | null>(null);
+  const [hrAnalytics, setHrAnalytics] = useState<HrAnalyticsData | null>(null);
+  const [opsAnalytics, setOpsAnalytics] = useState<OperationsAnalyticsData | null>(null);
+  const [resAnalytics, setResAnalytics] = useState<ResourcesAnalyticsData | null>(null);
+  const [loadingTab, setLoadingTab] = useState<boolean>(false);
+  const loadedKeysRef = useRef<Record<string, string>>({});
+
+  // Bộ lọc Báo cáo công việc ngày
+  const [workFilter, setWorkFilter] = useState<'ALL' | 'SUBMITTED' | 'NOT_SUBMITTED' | 'BLOCKED'>('ALL');
+  const [workSearch, setWorkSearch] = useState('');
+
+  // Bộ lọc Bảng nhân viên hợp nhất
   const [empSearch, setEmpSearch] = useState('');
-  const [empFilter, setEmpFilter] = useState<'ALL' | 'ON_TIME' | 'LATE' | 'HIGH_LATE'>('ALL');
+  const [empFilter, setEmpFilter] = useState<'ALL' | 'ON_TIME' | 'LATE' | 'HIGH_LATE' | 'NO_WORKLOG'>('ALL');
 
-  // Bộ lọc bảng chi tiết trễ
+  // Chi tiết đi trễ (mở rộng/thu gọn)
+  const [showLateDetails, setShowLateDetails] = useState(false);
   const [lateSearch, setLateSearch] = useState('');
 
-  const fetchDashboardData = async () => {
+  // Xem nhanh Hồ sơ 360°
+  const [profileModalEmpId, setProfileModalEmpId] = useState<number | null>(null);
+
+  const filterKey =
+    filterMode === 'RANGE'
+      ? `${selectedCompany?.id || 'all'}_RANGE_${rangeFrom}_${rangeTo}_${selectedDepartmentId}`
+      : `${selectedCompany?.id || 'all'}_MONTH_${selectedYear}_${selectedMonth}_${selectedDepartmentId}`;
+
+  const periodShortLabel =
+    filterMode === 'RANGE'
+      ? `${formatShortDateVi(rangeFrom)}–${formatShortDateVi(rangeTo)}`
+      : `T${selectedMonth}`;
+
+  const periodFullLabel =
+    filterMode === 'RANGE'
+      ? `${formatDateVi(rangeFrom)} – ${formatDateVi(rangeTo)}`
+      : `Tháng ${selectedMonth}/${selectedYear}`;
+
+  const periodFileSuffix =
+    filterMode === 'RANGE'
+      ? `${rangeFrom.replace(/-/g, '')}_${rangeTo.replace(/-/g, '')}`
+      : `T${String(selectedMonth).padStart(2, '0')}_${selectedYear}`;
+
+  const appendPeriodParams = (params: URLSearchParams) => {
+    if (filterMode === 'RANGE') {
+      if (rangeFrom) params.append('fromDate', rangeFrom);
+      if (rangeTo) params.append('toDate', rangeTo);
+    } else {
+      params.append('month', selectedMonth.toString());
+      params.append('year', selectedYear.toString());
+    }
+  };
+
+  const fetchTabAnalytics = async (tab: DashboardTab, force = false) => {
+    if (tab === 'overview') return;
+    if (!force && loadedKeysRef.current[tab] === filterKey) return;
+
+    setLoadingTab(true);
+    try {
+      const params = new URLSearchParams();
+      appendPeriodParams(params);
+      if (selectedCompany?.id) params.append('companyId', selectedCompany.id.toString());
+      if (selectedDepartmentId !== 'ALL') params.append('departmentId', selectedDepartmentId);
+
+      if (tab === 'kpi') {
+        const res = await api.get<EmployeeKpiAnalyticsData>(`/dashboard/analytics/employee-kpi?${params.toString()}`);
+        setKpiAnalytics(res.data);
+      } else if (tab === 'people') {
+        const [hrRes, opsRes] = await Promise.all([
+          api.get<HrAnalyticsData>(`/dashboard/analytics/hr?${params.toString()}`),
+          api.get<OperationsAnalyticsData>(`/dashboard/analytics/operations?${params.toString()}`),
+        ]);
+        setHrAnalytics(hrRes.data);
+        setOpsAnalytics(opsRes.data);
+      } else if (tab === 'resources') {
+        const res = await api.get<ResourcesAnalyticsData>(`/dashboard/analytics/resources?${params.toString()}`);
+        setResAnalytics(res.data);
+      }
+      loadedKeysRef.current[tab] = filterKey;
+    } catch (err) {
+      console.error(`Lỗi tải phân tích tab ${tab}:`, err);
+      toast.error('Không thể tải dữ liệu phân tích chuyên sâu.');
+    } finally {
+      setLoadingTab(false);
+    }
+  };
+
+  const fetchDashboardData = async (forceAll = false) => {
     setLoading(true);
     try {
       const cid = selectedCompany ? selectedCompany.id : undefined;
-      const params = new URLSearchParams({
-        month: selectedMonth.toString(),
-        year: selectedYear.toString(),
-      });
-      if (cid) params.append('companyId', cid.toString());
 
-      const res = await api.get<DashboardData>(`/dashboard/monthly-overview?${params.toString()}`);
-      setData(res.data);
+      const monthlyParams = new URLSearchParams();
+      appendPeriodParams(monthlyParams);
+      if (cid) monthlyParams.append('companyId', cid.toString());
+
+      const allInOneParams = new URLSearchParams({
+        workDate,
+      });
+      appendPeriodParams(allInOneParams);
+      if (cid) allInOneParams.append('companyId', cid.toString());
+      if (selectedDepartmentId !== 'ALL') allInOneParams.append('departmentId', selectedDepartmentId);
+
+      const [monthlyRes, allInOneRes] = await Promise.all([
+        api.get<DashboardData>(`/dashboard/monthly-overview?${monthlyParams.toString()}`),
+        api.get<AllInOneData>(`/dashboard/all-in-one?${allInOneParams.toString()}`),
+      ]);
+
+      setData(monthlyRes.data);
+      setAllInOne(allInOneRes.data);
+
+      if (forceAll) {
+        loadedKeysRef.current = {};
+      }
+      if (activeTab !== 'overview') {
+        void fetchTabAnalytics(activeTab, forceAll);
+      }
     } catch (err) {
-      console.error('Lỗi khi tải dữ liệu tổng quan:', err);
+      console.error('Lỗi khi tải dữ liệu All-in-One Dashboard:', err);
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchDashboardData();
-  }, [selectedMonth, selectedYear, selectedCompany?.id]);
+    loadedKeysRef.current = {};
+    void fetchDashboardData(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterKey, workDate]);
 
-  // Điều hướng tháng
-  const handlePrevMonth = () => {
-    if (selectedMonth === 1) {
-      setSelectedMonth(12);
-      setSelectedYear((prev) => prev - 1);
-    } else {
-      setSelectedMonth((prev) => prev - 1);
+  useEffect(() => {
+    if (activeTab !== 'overview') {
+      void fetchTabAnalytics(activeTab, false);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, filterKey]);
+
+  const handleExportExecutiveExcel = async () => {
+    setExportingExcel(true);
+    try {
+      const params = new URLSearchParams();
+      appendPeriodParams(params);
+      if (selectedCompany?.id) params.append('companyId', selectedCompany.id.toString());
+      if (selectedDepartmentId !== 'ALL') params.append('departmentId', selectedDepartmentId);
+
+      const res = await api.get(`/dashboard/export-executive-excel?${params.toString()}`, {
+        responseType: 'blob',
+      });
+      const blob = new Blob([res.data], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `Bao_Cao_Tong_Quan_${periodFileSuffix}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+      toast.success('Đã xuất file Báo cáo Tổng quan Excel (6 sheet) thành công!');
+    } catch {
+      toast.error('Không thể xuất báo cáo Excel tổng hợp.');
+    } finally {
+      setExportingExcel(false);
+    }
+  };
+
+  const handleSwitchFilterMode = (nextMode: PeriodFilterMode) => {
+    if (nextMode === filterMode) return;
+    const nowIso = getLocalTodayIso();
+    if (nextMode === 'RANGE') {
+      const bounds = getMonthBoundsIso(selectedYear, selectedMonth, nowIso);
+      setRangeFrom(bounds.firstDay);
+      setRangeTo(bounds.effectiveEnd);
+      setWorkDate(bounds.effectiveEnd <= nowIso ? bounds.effectiveEnd : nowIso);
+    } else {
+      const anchor = rangeTo || nowIso;
+      const parts = anchor.split('-').map(Number);
+      const y = parts[0] || today.getFullYear();
+      const m = parts[1] || today.getMonth() + 1;
+      setSelectedYear(y);
+      setSelectedMonth(m);
+      const bounds = getMonthBoundsIso(y, m, nowIso);
+      setWorkDate(bounds.effectiveEnd <= nowIso ? bounds.effectiveEnd : nowIso);
+    }
+    setFilterMode(nextMode);
+  };
+
+  const handleRangeFromChange = (val: string) => {
+    if (!val) return;
+    const nowIso = getLocalTodayIso();
+    const nextTo = val > rangeTo ? val : rangeTo;
+    setRangeFrom(val);
+    if (val > rangeTo) setRangeTo(val);
+    setWorkDate(nextTo <= nowIso ? nextTo : nowIso);
+  };
+
+  const handleRangeToChange = (val: string) => {
+    if (!val) return;
+    const nowIso = getLocalTodayIso();
+    setRangeTo(val);
+    if (val < rangeFrom) setRangeFrom(val);
+    setWorkDate(val <= nowIso ? val : nowIso);
+  };
+
+  const handlePrevMonth = () => {
+    const nowIso = getLocalTodayIso();
+    const nextM = selectedMonth === 1 ? 12 : selectedMonth - 1;
+    const nextY = selectedMonth === 1 ? selectedYear - 1 : selectedYear;
+    setSelectedMonth(nextM);
+    setSelectedYear(nextY);
+    const bounds = getMonthBoundsIso(nextY, nextM, nowIso);
+    setWorkDate(bounds.effectiveEnd <= nowIso ? bounds.effectiveEnd : nowIso);
   };
 
   const handleNextMonth = () => {
-    if (selectedMonth === 12) {
-      setSelectedMonth(1);
-      setSelectedYear((prev) => prev + 1);
-    } else {
-      setSelectedMonth((prev) => prev + 1);
-    }
+    const nowIso = getLocalTodayIso();
+    const nextM = selectedMonth === 12 ? 1 : selectedMonth + 1;
+    const nextY = selectedMonth === 12 ? selectedYear + 1 : selectedYear;
+    setSelectedMonth(nextM);
+    setSelectedYear(nextY);
+    const bounds = getMonthBoundsIso(nextY, nextM, nowIso);
+    setWorkDate(bounds.effectiveEnd <= nowIso ? bounds.effectiveEnd : nowIso);
   };
 
   const handleCurrentMonth = () => {
-    setSelectedMonth(today.getMonth() + 1);
-    setSelectedYear(today.getFullYear());
+    const now = new Date();
+    const nowIso = getLocalTodayIso();
+    const curM = now.getMonth() + 1;
+    const curY = now.getFullYear();
+    setSelectedMonth(curM);
+    setSelectedYear(curY);
+    const bounds = getMonthBoundsIso(curY, curM, nowIso);
+    setRangeFrom(bounds.firstDay);
+    setRangeTo(nowIso);
+    setWorkDate(nowIso);
   };
 
-  // Lọc danh sách nhân viên
-  const filteredEmployees = useMemo(() => {
-    if (!data?.employeeStats) return [];
-    return data.employeeStats.filter((emp) => {
-      const matchSearch =
-        emp.fullName.toLowerCase().includes(empSearch.toLowerCase()) ||
-        emp.employeeCode.toLowerCase().includes(empSearch.toLowerCase()) ||
-        emp.department.toLowerCase().includes(empSearch.toLowerCase());
+  const scrollToSection = (sectionId: string) => {
+    const el = document.getElementById(sectionId);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
-      if (!matchSearch) return false;
+  // Map dữ liệu theo nhân viên (Chấm công + WorkLog + Tasks)
+  const unifiedEmployees = useMemo(() => {
+    const statsById = new Map<number, EmployeeStat>();
+    (data?.employeeStats || []).forEach((s) => statsById.set(s.employeeId, s));
 
+    const todayByCode = new Map<string, TodayEmployeeStatus>();
+    (data?.todayStatus || []).forEach((t) => todayByCode.set(t.employeeCode.toUpperCase(), t));
+
+    const tasksByEmpId = new Map<number, EmployeeTaskSummary>();
+    (allInOne?.projectsAndTasks.employeeTaskCounts || []).forEach((tc) => tasksByEmpId.set(tc.employeeId, tc));
+
+    const dailyItems = allInOne?.dailyWork.items || [];
+    if (dailyItems.length > 0) {
+      return dailyItems.map((dw) => {
+        const stat = statsById.get(dw.employeeId);
+        const todaySt = todayByCode.get(dw.employeeCode.toUpperCase());
+        const taskCount = tasksByEmpId.get(dw.employeeId);
+        return {
+          employeeId: dw.employeeId,
+          employeeCode: dw.employeeCode,
+          fullName: dw.fullName,
+          department: dw.departmentName,
+          employeeType: dw.employeeType,
+          employmentStatus: dw.employmentStatus,
+          todayStatus: todaySt?.status || (dw.hasPunchedIn ? 'Đã chấm công' : 'Chưa chấm công'),
+          todayInTime: todaySt?.inTime || dw.firstInTime || undefined,
+          onTimeCount: stat?.onTimeCount ?? 0,
+          lateCount: stat?.lateCount ?? 0,
+          totalLateMinutes: stat?.totalLateMinutes ?? 0,
+          leaveDays: stat?.leaveDays ?? 0,
+          presentDays: stat?.presentDays ?? 0,
+          punctualityRate: stat?.punctualityRate ?? 100,
+          statusTag: stat?.statusTag ?? 'Chưa có dữ liệu',
+          hasSubmittedTasks: dw.hasSubmittedTasks,
+          workProgress: dw.progressPercent,
+          workStatus: dw.status,
+          totalTasks: taskCount?.totalTasks ?? 0,
+          doneTasks: taskCount?.doneTasks ?? 0,
+          blockedTasks: taskCount?.blockedTasks ?? 0,
+        };
+      });
+    }
+
+    return (data?.employeeStats || []).map((stat) => {
+      const todaySt = todayByCode.get(stat.employeeCode.toUpperCase());
+      const taskCount = tasksByEmpId.get(stat.employeeId);
+      return {
+        employeeId: stat.employeeId,
+        employeeCode: stat.employeeCode,
+        fullName: stat.fullName,
+        department: stat.department,
+        employeeType: 'STANDARD',
+        employmentStatus: 'OFFICIAL',
+        todayStatus: todaySt?.status || 'Chưa chấm công',
+        todayInTime: todaySt?.inTime,
+        onTimeCount: stat.onTimeCount,
+        lateCount: stat.lateCount,
+        totalLateMinutes: stat.totalLateMinutes,
+        leaveDays: stat.leaveDays,
+        presentDays: stat.presentDays,
+        punctualityRate: stat.punctualityRate,
+        statusTag: stat.statusTag,
+        hasSubmittedTasks: false,
+        workProgress: 0,
+        workStatus: 'NOT_SUBMITTED',
+        totalTasks: taskCount?.totalTasks ?? 0,
+        doneTasks: taskCount?.doneTasks ?? 0,
+        blockedTasks: taskCount?.blockedTasks ?? 0,
+      };
+    });
+  }, [data?.employeeStats, data?.todayStatus, allInOne]);
+
+  const filteredUnifiedEmployees = useMemo(() => {
+    const q = empSearch.trim().toLowerCase();
+    return unifiedEmployees.filter((emp) => {
+      if (
+        q &&
+        !emp.fullName.toLowerCase().includes(q) &&
+        !emp.employeeCode.toLowerCase().includes(q) &&
+        !emp.department.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
       if (empFilter === 'ON_TIME') return emp.lateCount === 0 && emp.presentDays > 0;
       if (empFilter === 'LATE') return emp.lateCount > 0;
       if (empFilter === 'HIGH_LATE') return emp.lateCount >= 3;
+      if (empFilter === 'NO_WORKLOG') return !emp.hasSubmittedTasks;
       return true;
     });
-  }, [data?.employeeStats, empSearch, empFilter]);
+  }, [unifiedEmployees, empSearch, empFilter]);
 
-  // Lọc danh sách chi tiết đi trễ
+  const filteredDailyWork = useMemo(() => {
+    const q = workSearch.trim().toLowerCase();
+    return (allInOne?.dailyWork.items || []).filter((item) => {
+      if (
+        q &&
+        !item.fullName.toLowerCase().includes(q) &&
+        !item.employeeCode.toLowerCase().includes(q) &&
+        !item.departmentName.toLowerCase().includes(q) &&
+        !(item.keyTasks || '').toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      if (workFilter === 'SUBMITTED') return item.hasSubmittedTasks;
+      if (workFilter === 'NOT_SUBMITTED') return !item.hasSubmittedTasks;
+      if (workFilter === 'BLOCKED') return item.status === 'BLOCKED';
+      return true;
+    });
+  }, [allInOne?.dailyWork.items, workSearch, workFilter]);
+
   const filteredLateDetails = useMemo(() => {
     if (!data?.lateDetails) return [];
-    return data.lateDetails.filter((item) => {
-      return (
-        item.fullName.toLowerCase().includes(lateSearch.toLowerCase()) ||
-        item.employeeCode.toLowerCase().includes(lateSearch.toLowerCase()) ||
-        item.workDateFormatted.includes(lateSearch)
-      );
-    });
+    const q = lateSearch.trim().toLowerCase();
+    if (!q) return data.lateDetails;
+    return data.lateDetails.filter(
+      (item) =>
+        item.fullName.toLowerCase().includes(q) ||
+        item.employeeCode.toLowerCase().includes(q) ||
+        item.workDateFormatted.includes(q)
+    );
   }, [data?.lateDetails, lateSearch]);
 
-  // Xuất file CSV báo cáo chuyên cần nhân viên
   const handleExportEmployeesCsv = () => {
-    if (!filteredEmployees || filteredEmployees.length === 0) return;
+    if (filteredUnifiedEmployees.length === 0) return;
     const headers = [
       'STT',
-      'Mã Nhân Viên',
+      'Mã NV',
       'Họ Và Tên',
       'Bộ Phận',
-      `Số Ngày Đúng Giờ (<= ${standardStartTime})`,
-      `Số Lần Đi Trễ (> ${standardStartTime})`,
+      'Hình Thức',
+      'Điểm Danh Hôm Nay',
+      'Đúng Giờ (Tháng)',
+      'Đi Trễ (Lần)',
       'Tổng Phút Trễ',
-      'Số Ngày Nghỉ Phép',
-      'Số Ngày Đi Làm',
       'Tỷ Lệ Đúng Giờ (%)',
-      'Đánh Giá'
+      'Báo Cáo Việc Ngày (%)',
+      'Công Việc (Xong/Tổng)',
     ];
-    const rows = filteredEmployees.map((emp, idx) => [
+    const rows = filteredUnifiedEmployees.map((emp, idx) => [
       idx + 1,
       emp.employeeCode,
       emp.fullName,
       emp.department,
+      EMPLOYEE_TYPE_LABELS[emp.employeeType] || emp.employeeType,
+      emp.todayInTime ? `${emp.todayStatus} (${emp.todayInTime})` : emp.todayStatus,
       emp.onTimeCount,
       emp.lateCount,
       emp.totalLateMinutes,
-      emp.leaveDays,
-      emp.presentDays,
       `${emp.punctualityRate}%`,
-      emp.statusTag
+      emp.hasSubmittedTasks ? `${emp.workProgress}%` : 'Chưa nộp',
+      `${emp.doneTasks}/${emp.totalTasks}`,
     ]);
 
     const bom = '\uFEFF';
     const csvContent = [
       headers.map((h) => `"${h.replace(/"/g, '""')}"`).join(','),
-      ...rows.map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(','))
+      ...rows.map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')),
     ].join('\r\n');
 
     const blob = new Blob([bom + csvContent], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `Bao_Cao_Chuyen_Can_T${selectedMonth}_${selectedYear}.csv`;
+    link.download = `Dashboard_Nhan_Vien_${periodFileSuffix}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
   };
 
-  // Xuất file CSV chi tiết các lần đi trễ
   const handleExportLateDetailsCsv = () => {
-    if (!filteredLateDetails || filteredLateDetails.length === 0) return;
+    if (filteredLateDetails.length === 0) return;
     const headers = [
       'STT',
       'Ngày Làm Việc',
       'Thứ',
-      'Mã Nhân Viên',
+      'Mã NV',
       'Họ Và Tên',
       'Bộ Phận',
       'Giờ Ca Chuẩn',
       'Giờ Vào Thực Tế',
       'Số Phút Trễ',
-      'Tình Trạng Giải Trình',
-      'Lý Do Giải Trình'
+      'Giải Trình',
     ];
     const rows = filteredLateDetails.map((item, idx) => [
       idx + 1,
@@ -287,964 +809,1438 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
       item.lateMinutes,
       item.hasExplanation
         ? item.explanationStatus === 'APPROVED'
-          ? 'Đã duyệt giải trình'
-          : 'Chờ duyệt giải trình'
-        : 'Chưa có giải trình',
-      item.explanationReason || ''
+          ? 'Đã duyệt'
+          : 'Chờ duyệt'
+        : 'Chưa giải trình',
     ]);
 
     const bom = '\uFEFF';
     const csvContent = [
       headers.map((h) => `"${h.replace(/"/g, '""')}"`).join(','),
-      ...rows.map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(','))
+      ...rows.map((row) => row.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(',')),
     ].join('\r\n');
 
     const blob = new Blob([bom + csvContent], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
-    link.download = `Chi_Tiet_Di_Tre_T${selectedMonth}_${selectedYear}.csv`;
+    link.download = `Chi_Tiet_Di_Tre_${periodFileSuffix}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
   };
 
-  const adminModules = [
-    { id: 'operator', title: 'Chấm Công Máy (Workflow 4 Bước)', desc: 'Nạp file dữ liệu máy chấm công (.xlsx, .csv), kiểm tra dữ liệu, tính công tự động và chốt kỳ.', icon: Clock, color: '#0056B3' },
-    { id: 'admin-employee-timesheet', title: 'Bảng Chấm Công Từng Người', desc: 'Xem chi tiết ngày công, thâm niên, quỹ phép năm, số lần trễ và lịch sử quẹt thẻ từng nhân sự.', icon: FileSpreadsheet, color: '#0056B3' },
-    { id: 'admin-hr-attendance', title: 'Duyệt Chấm Công Di Động (ESS)', desc: 'Duyệt cờ GPS/IP drift, phê duyệt thiết bị di động, cấu hình Geofence hội sở và công bố bảng công.', icon: ShieldCheck, color: '#0f766e' },
-    { id: 'admin-regularization', title: 'Duyệt Giải Trình Chấm Công', desc: 'Phê duyệt các đơn xin bổ sung giờ vào/ra, quên quẹt thẻ, công tác ngoài có kèm ảnh minh chứng.', icon: ClipboardCheck, color: '#d97706' },
-    { id: 'admin-companies', title: 'Hội sở / Công ty', desc: 'Quản lý danh sách các hội sở đa đơn vị, tải logo thương hiệu riêng.', icon: Building2, color: '#2563eb' },
-    { id: 'admin-users', title: 'Tài khoản & Phân quyền', desc: 'Quản lý tài khoản đăng nhập, gán vai trò Admin / Nhân viên chấm công và hội sở phụ trách.', icon: Users, color: '#0f766e' },
-    { id: 'admin-employees', title: 'Danh mục Nhân sự', desc: 'Bộ phận, Khối nhân viên (Chuẩn, Part-time, Remote), hồ sơ nhân sự, mã máy chấm công.', icon: UserCheck, color: '#16a34a' },
-    { id: 'admin-codes', title: 'Bảng mã ký hiệu chấm công', desc: '14 mã quy chuẩn (1, 0.5, L, P, P/2, BL...), giá trị quy đổi công và màu hiển thị.', icon: FileText, color: '#d97706' },
-    { id: 'admin-parameters', title: 'Bảng cấu hình tham số', desc: '11 tham số quản trị: Ca chuẩn, Nghỉ trưa, Flexitime bù giờ đối xứng, Ân hạn, Ngưỡng công.', icon: Sliders, color: '#7c3aed' },
-    { id: 'admin-calendar', title: 'Lịch làm việc & Ngày lễ', desc: 'Lịch làm việc từng ngày, tạo nhanh lịch năm với ngày Lễ quốc gia và chế độ Thứ 7.', icon: Calendar, color: '#ea580c' },
-    { id: 'admin-leave', title: 'Quản lý nghỉ phép & Giải trình', desc: 'Đơn nghỉ phép năm/bù đã duyệt, khởi tạo số dư đầu kỳ quỹ phép năm và giải trình.', icon: History, color: '#0284c7' },
-    { id: 'admin-audit', title: 'Nhật ký thao tác hệ thống', desc: 'Kiểm toán toàn bộ hoạt động nạp file, tính công, sửa tay, đổi tham số (chỉ ghi thêm).', icon: Shield, color: '#475569' },
-  ];
-
   const kpis = data?.kpis;
   const standardStartTime = data?.standardStartTime || '08:00';
+  const taskBreakdown = allInOne?.projectsAndTasks.taskStatusBreakdown;
+  const totalTasks = allInOne?.projectsAndTasks.totalTasks ?? 0;
+  const doneRate = totalTasks > 0 && taskBreakdown ? Math.round((taskBreakdown.done / totalTasks) * 100) : 0;
+
+  const taskSegments = [
+    { key: 'done', label: 'Hoàn thành', value: taskBreakdown?.done ?? 0, color: '#16A34A' },
+    { key: 'inProgress', label: 'Đang thực hiện', value: taskBreakdown?.inProgress ?? 0, color: '#0056B3' },
+    { key: 'todo', label: 'Cần làm (To-do)', value: taskBreakdown?.todo ?? 0, color: '#64748B' },
+    { key: 'backlog', label: 'Backlog', value: taskBreakdown?.backlog ?? 0, color: '#7C3AED' },
+    { key: 'blocked', label: 'Vướng mắc (Blocker)', value: taskBreakdown?.blocked ?? 0, color: '#DC2626' },
+  ];
+
+  const empTypeSegments = [
+    { key: 'standard', label: 'Toàn thời gian', value: allInOne?.workforce.byType.standard ?? 0, color: '#0056B3' },
+    { key: 'remote', label: 'Làm từ xa (Remote)', value: allInOne?.workforce.byType.remote ?? 0, color: '#0D9488' },
+    { key: 'parttime', label: 'Part-time cố định', value: allInOne?.workforce.byType.parttime ?? 0, color: '#F59E0B' },
+    { key: 'parttimeHourly', label: 'Part-time theo giờ', value: allInOne?.workforce.byType.parttimeHourly ?? 0, color: '#7C3AED' },
+  ];
+
+  const queues = allInOne?.pendingQueues;
+  const totalAlerts = queues?.totalPending ?? kpis?.pendingActionCount ?? 0;
 
   return (
-    <div className="admin-page-shell" style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      {/* ============================================================== */}
-      {/* 1. TOP HEADER & MONTH SELECTOR BAR */}
-      {/* ============================================================== */}
+    <div className="admin-page-shell space-y-5 animate-in fade-in duration-200 pb-8">
+      {/* 1. HEADER & UNIFIED FILTER BAR (SỬ DỤNG HỘI SỞ TỪ TEAM SWITCHER SIDEBAR) */}
       <PageHeader
         className="admin-page-header"
         icon={LayoutDashboard}
-        title="Trang Tổng Quan Chấm Công"
-        subtitle={`Thống kê chuyên cần tháng ${selectedMonth}/${selectedYear} • Báo cáo nhân viên đi đúng giờ & đi trễ theo chuẩn ca`}
+        title="Trang Tổng Quan"
+        subtitle="Theo dõi đồng thời Biểu đồ chuyên cần, Báo cáo công việc hằng ngày, Dự án, Nhân viên."
         actions={
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-            {/* Nhãn ca chuẩn & chính sách du di */}
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+            {/* Chuyển chế độ lọc: Theo tháng | Từ ngày - Đến ngày (chuẩn cao 36px) */}
             <div
               style={{
-                display: 'flex',
+                display: 'inline-flex',
                 alignItems: 'center',
-                gap: '6px',
-                padding: '6px 12px',
+                height: '36px',
+                padding: '3px',
                 borderRadius: '8px',
-                backgroundColor: '#EFF6FF',
-                border: '1px solid #BFDBFE',
-                fontSize: '12px',
-                fontWeight: 700,
-                color: '#1E40AF'
+                border: '1px solid var(--neutral-300)',
+                backgroundColor: '#F1F5F9',
+                boxSizing: 'border-box',
+                flexShrink: 0,
               }}
-              title={`Quy định giờ vào ca: Đúng giờ (≤ ${standardStartTime}). Được du di trễ ≤ ${data?.gracePeriodMinutes ?? 10} phút (tối đa ${data?.graceMaxTimesMonth ?? 2} lần/tháng). Quá số lần hoặc vượt quá số phút du di sẽ tính là Đi trễ.`}
             >
-              <Clock size={14} color="#2563EB" />
-              <span>
-                Ca làm việc: {standardStartTime} • Du di: {data?.gracePeriodMinutes ?? 10}p (tối đa {data?.graceMaxTimesMonth ?? 2} lần/tháng)
-              </span>
-            </div>
-
-            {/* Chọn tháng năm */}
-            <div style={{ display: 'flex', alignItems: 'center', backgroundColor: '#F1F5F9', borderRadius: '10px', padding: '3px' }}>
               <button
                 type="button"
-                onClick={handlePrevMonth}
-                className="btn btn-secondary btn-sm"
-                style={{ padding: '6px 8px', border: 'none', backgroundColor: 'transparent' }}
-                title="Tháng trước"
+                onClick={() => handleSwitchFilterMode('MONTH')}
+                style={{
+                  height: '28px',
+                  minHeight: '28px',
+                  padding: '0 10px',
+                  borderRadius: '6px',
+                  border: 'none',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  backgroundColor: filterMode === 'MONTH' ? '#FFFFFF' : 'transparent',
+                  color: filterMode === 'MONTH' ? '#0056B3' : '#475569',
+                  boxShadow: filterMode === 'MONTH' ? '0 1px 2px rgba(15,23,42,0.08)' : 'none',
+                }}
               >
-                <ChevronLeft size={16} />
+                Tháng
               </button>
-
-              <span style={{ padding: '0 12px', fontWeight: 800, fontSize: '14px', color: '#1E293B' }}>
-                Tháng {selectedMonth} / {selectedYear}
-              </span>
-
               <button
                 type="button"
-                onClick={handleNextMonth}
-                className="btn btn-secondary btn-sm"
-                style={{ padding: '6px 8px', border: 'none', backgroundColor: 'transparent' }}
-                title="Tháng sau"
+                onClick={() => handleSwitchFilterMode('RANGE')}
+                style={{
+                  height: '28px',
+                  minHeight: '28px',
+                  padding: '0 10px',
+                  borderRadius: '6px',
+                  border: 'none',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                  backgroundColor: filterMode === 'RANGE' ? '#FFFFFF' : 'transparent',
+                  color: filterMode === 'RANGE' ? '#0056B3' : '#475569',
+                  boxShadow: filterMode === 'RANGE' ? '0 1px 2px rgba(15,23,42,0.08)' : 'none',
+                }}
               >
-                <ChevronRight size={16} />
+                Tùy chọn
               </button>
             </div>
+
+            {filterMode === 'MONTH' ? (
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  height: '36px',
+                  padding: '0 4px',
+                  borderRadius: '8px',
+                  border: '1px solid var(--neutral-300)',
+                  backgroundColor: '#FFFFFF',
+                  boxSizing: 'border-box',
+                  flexShrink: 0,
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={handlePrevMonth}
+                  title="Tháng trước"
+                  style={{
+                    width: '28px',
+                    height: '28px',
+                    minHeight: '28px',
+                    padding: 0,
+                    border: 'none',
+                    borderRadius: '6px',
+                    backgroundColor: 'transparent',
+                    color: '#475569',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <ChevronLeft size={15} />
+                </button>
+                <span
+                  style={{
+                    padding: '0 10px',
+                    fontSize: '13px',
+                    fontWeight: 700,
+                    color: '#1E293B',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  Tháng {selectedMonth}/{selectedYear}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleNextMonth}
+                  title="Tháng sau"
+                  style={{
+                    width: '28px',
+                    height: '28px',
+                    minHeight: '28px',
+                    padding: 0,
+                    border: 'none',
+                    borderRadius: '6px',
+                    backgroundColor: 'transparent',
+                    color: '#475569',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+            ) : (
+              <div
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  flexWrap: 'nowrap',
+                  flexShrink: 0,
+                }}
+              >
+                <DateInput
+                  value={rangeFrom}
+                  onChange={handleRangeFromChange}
+                  placeholder="Từ ngày"
+                  className="form-control"
+                  style={{ width: '136px', flexShrink: 0 }}
+                  inputStyle={{
+                    height: '36px',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    borderRadius: '8px',
+                    paddingLeft: '10px',
+                    paddingRight: '30px',
+                  }}
+                />
+                <span style={{ color: '#94A3B8', fontWeight: 700, fontSize: '13px', userSelect: 'none' }}>–</span>
+                <DateInput
+                  value={rangeTo}
+                  onChange={handleRangeToChange}
+                  placeholder="Đến ngày"
+                  className="form-control"
+                  style={{ width: '136px', flexShrink: 0 }}
+                  inputStyle={{
+                    height: '36px',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    borderRadius: '8px',
+                    paddingLeft: '10px',
+                    paddingRight: '30px',
+                  }}
+                />
+              </div>
+            )}
+
+            {allInOne?.departments && allInOne.departments.length > 0 && (
+              <select
+                value={selectedDepartmentId}
+                onChange={(e) => setSelectedDepartmentId(e.target.value)}
+                className="form-control"
+                style={{
+                  width: 'auto',
+                  minWidth: '154px',
+                  height: '36px',
+                  padding: '0 12px',
+                  fontSize: '13px',
+                  fontWeight: 600,
+                  borderRadius: '8px',
+                  flexShrink: 0,
+                }}
+              >
+                <option value="ALL">Tất cả bộ phận</option>
+                {allInOne.departments.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            )}
 
             <button
               type="button"
               onClick={handleCurrentMonth}
               className="btn btn-secondary btn-sm"
-              style={{ padding: '7px 12px', fontSize: '12.5px', fontWeight: 700 }}
+              style={{ height: '36px', minHeight: '36px', padding: '0 12px', fontSize: '13px', fontWeight: 700, borderRadius: '8px' }}
             >
-              Tháng này
+              Hôm nay
             </button>
 
             <button
               type="button"
-              onClick={fetchDashboardData}
-              disabled={loading}
-              className="btn btn-primary btn-sm"
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 14px' }}
+              onClick={handleExportExecutiveExcel}
+              disabled={exportingExcel}
+              className="btn btn-secondary btn-sm"
+              style={{
+                height: '36px',
+                minHeight: '36px',
+                padding: '0 12px',
+                fontSize: '13px',
+                fontWeight: 700,
+                borderRadius: '8px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+              }}
+              title="Xuất báo cáo tổng hợp 6 sheet (KPI, Chuyên cần, Nhân sự, Tuyển dụng, Đào tạo, Biểu mẫu & Tài sản)"
             >
-              <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
-              <span>{loading ? 'Đang tải...' : 'Làm mới'}</span>
+              <Download size={14} color="#16A34A" />
+              <span>{exportingExcel ? 'Đang xuất...' : 'Xuất Excel'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void fetchDashboardData(true)}
+              disabled={loading || loadingTab}
+              className="btn btn-primary btn-sm"
+              style={{
+                height: '36px',
+                minHeight: '36px',
+                padding: '0 12px',
+                fontSize: '13px',
+                fontWeight: 700,
+                borderRadius: '8px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '6px',
+              }}
+            >
+              <RefreshCw size={14} className={loading || loadingTab ? 'animate-spin' : ''} />
+              <span>{loading || loadingTab ? 'Đang tải...' : 'Làm mới'}</span>
             </button>
           </div>
         }
       />
 
-      {/* ============================================================== */}
-      {/* 2. DẢI THẺ KPI SUMMARY CARDS */}
-      {/* ============================================================== */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-          gap: '16px'
-        }}
-      >
-        {/* Card 1: Tỷ lệ Đúng Giờ */}
-        <div
-          style={{
-            backgroundColor: '#ffffff',
-            borderRadius: '16px',
-            padding: '20px',
-            border: '1px solid var(--neutral-200)',
-            boxShadow: '0 2px 6px rgba(0,0,0,0.03)',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between',
-            position: 'relative',
-            overflow: 'hidden'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
-            <div>
-              <div style={{ fontSize: '12px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                Tỷ Lệ Đúng Giờ
-              </div>
-              <div style={{ fontSize: '28px', fontWeight: 900, color: '#16A34A', marginTop: '6px', lineHeight: 1 }}>
-                {kpis ? `${kpis.onTimeRate}%` : '---'}
-              </div>
-            </div>
-            <div
-              style={{
-                width: '42px',
-                height: '42px',
-                borderRadius: '12px',
-                backgroundColor: '#DCFCE7',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#16A34A'
-              }}
-            >
-              <CheckCircle2 size={24} />
-            </div>
-          </div>
+      {/* 1.5. EXECUTIVE ANALYTICS TAB BAR (4 TABS TINH GỌN — DECISION-FIRST) */}
+      <TabsSwitcher<DashboardTab>
+        ariaLabel="Phân mục báo cáo Dashboard"
+        activeId={activeTab}
+        onChange={setActiveTab}
+        style={{ marginTop: '16px' }}
+        tabs={[
+          { id: 'overview', label: 'Tổng quan', icon: LayoutDashboard },
+          { id: 'kpi', label: 'Hiệu Suất & KPI Nhân Viên', icon: Target },
+          { id: 'people', label: 'Chấm Công & Nhân Sự', icon: Users },
+          { id: 'resources', label: 'Tài Sản, Đào Tạo & Chi Phí', icon: GraduationCap },
+        ]}
+      />
 
-          <div style={{ marginTop: '14px', borderTop: '1px solid #F1F5F9', paddingTop: '12px', fontSize: '12.5px', color: '#475569' }}>
-            <span style={{ fontWeight: 800, color: '#16A34A' }}>{kpis?.onTimePunches ?? 0}</span> lượt đến đúng giờ (≤ {standardStartTime}) trên tổng số {kpis?.totalPunches ?? 0} lượt.
-          </div>
-        </div>
+      {/* 2. EXECUTIVE HEALTH SCORECARD (4 THẺ ĐÈN GIAO THÔNG XANH / VÀNG / ĐỎ — NHÌN LÀ ĐÁNH GIÁ NGAY) */}
+      {loading && !data && !allInOne ? (
+        <DashboardTabSkeleton cards={4} label="Đang tải dữ liệu Tổng quan điều hành..." />
+      ) : (
+        <>
+          {(() => {
+            const onTimeRateVal = Number(kpis?.onTimeRate ?? 0);
+            const attTone = onTimeRateVal >= 90
+              ? { label: 'Ổn định', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', border: 'border-emerald-200/80', num: 'text-emerald-700' }
+              : onTimeRateVal >= 80
+                ? { label: 'Cần lưu ý', cls: 'bg-amber-50 text-amber-800 border-amber-200', border: 'border-amber-300', num: 'text-amber-700' }
+                : { label: 'Cảnh báo', cls: 'bg-rose-50 text-rose-700 border-rose-200', border: 'border-rose-300', num: 'text-rose-700' };
 
-        {/* Card 2: Lượt Đi Trễ */}
-        <div
-          style={{
-            backgroundColor: '#ffffff',
-            borderRadius: '16px',
-            padding: '20px',
-            border: '1px solid var(--neutral-200)',
-            boxShadow: '0 2px 6px rgba(0,0,0,0.03)',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
-            <div>
-              <div style={{ fontSize: '12px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                Tổng Lượt Đi Trễ
-              </div>
-              <div style={{ fontSize: '28px', fontWeight: 900, color: '#DC2626', marginTop: '6px', lineHeight: 1 }}>
-                {kpis ? `${kpis.latePunches}` : '---'}
-                <span style={{ fontSize: '14px', fontWeight: 600, color: '#64748B', marginLeft: '6px' }}>lượt</span>
-              </div>
-            </div>
-            <div
-              style={{
-                width: '42px',
-                height: '42px',
-                borderRadius: '12px',
-                backgroundColor: '#FEE2E2',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#DC2626'
-              }}
-            >
-              <AlertTriangle size={24} />
-            </div>
-          </div>
+            const overdueT = allInOne?.projectsAndTasks.overdueTasks ?? 0;
+            const blockedT = taskBreakdown?.blocked ?? 0;
+            const workTone = doneRate >= 80 && blockedT === 0 && overdueT === 0
+              ? { label: 'Đúng tiến độ', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', border: 'border-emerald-200/80', num: 'text-[#0056B3]' }
+              : doneRate >= 60 && blockedT <= 2
+                ? { label: 'Cần theo dõi', cls: 'bg-amber-50 text-amber-800 border-amber-200', border: 'border-amber-300', num: 'text-amber-700' }
+                : { label: 'Có điểm nghẽn', cls: 'bg-rose-50 text-rose-700 border-rose-200', border: 'border-rose-300', num: 'text-rose-700' };
 
-          <div style={{ marginTop: '14px', borderTop: '1px solid #F1F5F9', paddingTop: '12px', fontSize: '12.5px', color: '#475569' }}>
-            Tổng <strong style={{ color: '#DC2626' }}>{kpis?.totalLateMinutes ?? 0} phút trễ</strong> • Trung bình trễ ~{kpis?.averageLateMinutes ?? 0} phút/lần.
-          </div>
-        </div>
+            const svcOverdue = allInOne?.modulePulse?.recurringServices?.overdueCount ?? queues?.overdueServices ?? 0;
+            const svcDueSoon = allInOne?.modulePulse?.recurringServices?.dueSoonCount ?? queues?.dueSoonServices ?? 0;
+            const svcMonthTotal = allInOne?.modulePulse?.recurringServices?.monthExpenseTotal ?? 0;
+            const costTone = svcOverdue > 0
+              ? { label: `${svcOverdue} quá hạn`, cls: 'bg-rose-50 text-rose-700 border-rose-200', border: 'border-rose-300' }
+              : svcDueSoon > 0
+                ? { label: `${svcDueSoon} sắp tới hạn`, cls: 'bg-amber-50 text-amber-800 border-amber-200', border: 'border-amber-300' }
+                : { label: 'Ổn định', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', border: 'border-slate-200' };
 
-        {/* Card 3: Điểm Danh Hôm Nay */}
-        <div
-          style={{
-            backgroundColor: '#ffffff',
-            borderRadius: '16px',
-            padding: '20px',
-            border: '1px solid var(--neutral-200)',
-            boxShadow: '0 2px 6px rgba(0,0,0,0.03)',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
-            <div>
-              <div style={{ fontSize: '12px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                Điểm Danh Hôm Nay
-              </div>
-              <div style={{ fontSize: '28px', fontWeight: 900, color: '#0284C7', marginTop: '6px', lineHeight: 1 }}>
-                {kpis ? `${kpis.todayCheckedIn} / ${kpis.totalEmployees}` : '---'}
-              </div>
-            </div>
-            <div
-              style={{
-                width: '42px',
-                height: '42px',
-                borderRadius: '12px',
-                backgroundColor: '#E0F2FE',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#0284C7'
-              }}
-            >
-              <UserCheck size={24} />
-            </div>
-          </div>
-
-          <div style={{ marginTop: '14px', borderTop: '1px solid #F1F5F9', paddingTop: '12px', fontSize: '12.5px', color: '#475569' }}>
-            Hôm nay: <strong style={{ color: '#16A34A' }}>{kpis?.todayOnTime ?? 0} đúng giờ</strong> • <strong style={{ color: '#DC2626' }}>{kpis?.todayLate ?? 0} đi trễ</strong> • {kpis?.todayNotCheckedIn ?? 0} chưa điểm danh.
-          </div>
-        </div>
-
-        {/* Card 4: Nghỉ Phép & Chờ Duyệt */}
-        <div
-          style={{
-            backgroundColor: '#ffffff',
-            borderRadius: '16px',
-            padding: '20px',
-            border: '1px solid var(--neutral-200)',
-            boxShadow: '0 2px 6px rgba(0,0,0,0.03)',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between' }}>
-            <div>
-              <div style={{ fontSize: '12px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                Nghỉ Phép & Chờ Duyệt
-              </div>
-              <div style={{ fontSize: '28px', fontWeight: 900, color: '#D97706', marginTop: '6px', lineHeight: 1 }}>
-                {kpis ? `${kpis.totalLeaveCount}` : '---'}
-                <span style={{ fontSize: '14px', fontWeight: 600, color: '#64748B', marginLeft: '6px' }}>ngày phép</span>
-              </div>
-            </div>
-            <div
-              style={{
-                width: '42px',
-                height: '42px',
-                borderRadius: '12px',
-                backgroundColor: '#FEF3C7',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: '#D97706'
-              }}
-            >
-              <CalendarDays size={24} />
-            </div>
-          </div>
-
-          <div style={{ marginTop: '14px', borderTop: '1px solid #F1F5F9', paddingTop: '12px', fontSize: '12.5px', color: '#475569', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
-            <div>
-              <span style={{ fontWeight: 800, color: (kpis?.pendingActionCount ?? 0) > 0 ? '#DC2626' : '#16A34A' }}>
-                {kpis?.pendingActionCount ?? 0} việc chờ duyệt:
-              </span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span
-                style={{ cursor: 'pointer', textDecoration: 'underline', color: (kpis?.pendingRegularizations ?? 0) > 0 ? '#D97706' : '#64748B', fontWeight: (kpis?.pendingRegularizations ?? 0) > 0 ? 700 : 500 }}
-                onClick={() => onNavigate('admin-regularization')}
-                title="Bấm để mở trang Duyệt Giải Trình Chấm Công"
-              >
-                {kpis?.pendingRegularizations ?? 0} giải trình
-              </span>
-              <span>•</span>
-              <span
-                style={{ cursor: 'pointer', textDecoration: 'underline', color: (kpis?.pendingLeaves ?? 0) > 0 ? '#2563EB' : '#64748B', fontWeight: (kpis?.pendingLeaves ?? 0) > 0 ? 700 : 500 }}
-                onClick={() => onNavigate('admin-leave')}
-                title="Bấm để mở trang Quản lý Nghỉ Phép"
-              >
-                {kpis?.pendingLeaves ?? 0} phép
-              </span>
-              <span>•</span>
-              <span
-                style={{ cursor: 'pointer', textDecoration: 'underline', color: (kpis?.pendingDevices ?? 0) > 0 ? '#0F766E' : '#64748B', fontWeight: (kpis?.pendingDevices ?? 0) > 0 ? 700 : 500 }}
-                onClick={() => onNavigate('admin-hr-attendance')}
-                title="Bấm để mở trang Duyệt Thiết Bị"
-              >
-                {kpis?.pendingDevices ?? 0} thiết bị
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ============================================================== */}
-      {/* 3. TABS CHUYỂN ĐỔI CHẾ ĐỘ XEM */}
-      {/* ============================================================== */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          borderBottom: '2px solid #E2E8F0',
-          paddingBottom: '2px',
-          overflowX: 'auto'
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => setActiveTab('overview')}
-          style={{
-            padding: '10px 18px',
-            borderRadius: '10px 10px 0 0',
-            fontWeight: activeTab === 'overview' ? 800 : 600,
-            fontSize: '14px',
-            color: activeTab === 'overview' ? '#1D4ED8' : '#64748B',
-            backgroundColor: activeTab === 'overview' ? '#EFF6FF' : 'transparent',
-            border: 'none',
-            borderBottom: activeTab === 'overview' ? '3px solid #2563EB' : '3px solid transparent',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            whiteSpace: 'nowrap'
-          }}
-        >
-          <TrendingUp size={16} />
-          <span>Xu hướng theo ngày ({selectedMonth}/{selectedYear})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('employees')}
-          style={{
-            padding: '10px 18px',
-            borderRadius: '10px 10px 0 0',
-            fontWeight: activeTab === 'employees' ? 800 : 600,
-            fontSize: '14px',
-            color: activeTab === 'employees' ? '#1D4ED8' : '#64748B',
-            backgroundColor: activeTab === 'employees' ? '#EFF6FF' : 'transparent',
-            border: 'none',
-            borderBottom: activeTab === 'employees' ? '3px solid #2563EB' : '3px solid transparent',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            whiteSpace: 'nowrap'
-          }}
-        >
-          <Award size={16} />
-          <span>Báo cáo chuyên cần nhân viên ({data?.employeeStats?.length || 0})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('late-details')}
-          style={{
-            padding: '10px 18px',
-            borderRadius: '10px 10px 0 0',
-            fontWeight: activeTab === 'late-details' ? 800 : 600,
-            fontSize: '14px',
-            color: activeTab === 'late-details' ? '#DC2626' : '#64748B',
-            backgroundColor: activeTab === 'late-details' ? '#FEF2F2' : 'transparent',
-            border: 'none',
-            borderBottom: activeTab === 'late-details' ? '3px solid #DC2626' : '3px solid transparent',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            whiteSpace: 'nowrap'
-          }}
-        >
-          <AlertCircle size={16} />
-          <span>Chi tiết các lần đi trễ ({data?.lateDetails?.length || 0})</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveTab('today')}
-          style={{
-            padding: '10px 18px',
-            borderRadius: '10px 10px 0 0',
-            fontWeight: activeTab === 'today' ? 800 : 600,
-            fontSize: '14px',
-            color: activeTab === 'today' ? '#0284C7' : '#64748B',
-            backgroundColor: activeTab === 'today' ? '#F0F9FF' : 'transparent',
-            border: 'none',
-            borderBottom: activeTab === 'today' ? '3px solid #0284C7' : '3px solid transparent',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            whiteSpace: 'nowrap'
-          }}
-        >
-          <Clock size={16} />
-          <span>Điểm danh hôm nay ({data?.todayStatus?.length || 0})</span>
-        </button>
-      </div>
-
-      {/* ============================================================== */}
-      {/* 4. NỘI DUNG TỪNG TAB */}
-      {/* ============================================================== */}
-
-      {/* TAB 1: XU HƯỚNG THEO NGÀY (CHART & SUMMARY) */}
-      {activeTab === 'overview' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          {/* Card Biểu đồ cột phân bổ từng ngày */}
-          <div className="card">
-            <div className="card-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '16px 20px' }}>
-              <div>
-                <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A', margin: 0 }}>
-                  Biểu đồ phân bổ chuyên cần theo từng ngày trong tháng {selectedMonth}/{selectedYear}
-                </h3>
-                <p style={{ fontSize: '12.5px', color: '#64748B', margin: '3px 0 0' }}>
-                  Xanh lá: Đến đúng giờ (trước hoặc đúng {standardStartTime}) • Đỏ cam: Đi trễ (sau {standardStartTime}) • Vàng: Nghỉ phép
-                </p>
-              </div>
-
-              {/* Chú thích màu */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '14px', fontSize: '12px', fontWeight: 600 }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                  <span style={{ width: '10px', height: '10px', borderRadius: '3px', backgroundColor: '#16A34A' }} />
-                  Đúng giờ
-                </span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                  <span style={{ width: '10px', height: '10px', borderRadius: '3px', backgroundColor: '#DC2626' }} />
-                  Đi trễ
-                </span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '5px' }}>
-                  <span style={{ width: '10px', height: '10px', borderRadius: '3px', backgroundColor: '#F59E0B' }} />
-                  Nghỉ phép
-                </span>
-              </div>
-            </div>
-
-            <div className="card-body" style={{ padding: '24px 20px' }}>
-              {loading ? (
-                <div style={{ padding: '40px', textAlign: 'center', color: '#64748B' }}>Đang tải biểu đồ xu hướng...</div>
-              ) : !data?.dailyTrend || data.dailyTrend.length === 0 ? (
-                <div style={{ padding: '40px', textAlign: 'center', color: '#94A3B8' }}>Chưa có dữ liệu chấm công cho tháng này</div>
-              ) : (
-                <div style={{ overflowX: 'auto', paddingBottom: '10px' }}>
-                  <div style={{ display: 'flex', alignItems: 'flex-end', gap: '8px', minWidth: '700px', height: '220px', paddingTop: '20px' }}>
-                    {data.dailyTrend.map((day) => {
-                      const maxVal = Math.max(1, ...data.dailyTrend.map((d) => d.totalActive + d.leaveCount));
-                      const onTimeH = Math.round((day.onTimeCount / maxVal) * 160);
-                      const lateH = Math.round((day.lateCount / maxVal) * 160);
-                      const leaveH = Math.round((day.leaveCount / maxVal) * 160);
-
-                      return (
-                        <div
-                          key={day.date}
-                          style={{
-                            flex: 1,
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            height: '100%',
-                            justifyContent: 'flex-end'
-                          }}
-                          title={`Ngày ${day.date} (${day.dayOfWeek}):\n• Đúng giờ: ${day.onTimeCount}\n• Đi trễ: ${day.lateCount}\n• Nghỉ phép: ${day.leaveCount}`}
-                        >
-                          {/* Thanh cột xếp chồng */}
-                          <div
-                            style={{
-                              width: '100%',
-                              maxWidth: '24px',
-                              display: 'flex',
-                              flexDirection: 'column-reverse',
-                              borderRadius: '4px',
-                              overflow: 'hidden',
-                              backgroundColor: day.isWeekend ? '#F1F5F9' : '#F8FAFC',
-                              border: day.isWeekend ? '1px dashed #CBD5E1' : '1px solid #E2E8F0'
-                            }}
-                          >
-                            {/* Khối đúng giờ */}
-                            {day.onTimeCount > 0 && (
-                              <div
-                                style={{
-                                  height: `${onTimeH}px`,
-                                  backgroundColor: '#16A34A',
-                                  transition: 'height 0.3s ease'
-                                }}
-                              />
-                            )}
-                            {/* Khối đi trễ */}
-                            {day.lateCount > 0 && (
-                              <div
-                                style={{
-                                  height: `${lateH}px`,
-                                  backgroundColor: '#DC2626',
-                                  transition: 'height 0.3s ease'
-                                }}
-                              />
-                            )}
-                            {/* Khối nghỉ phép */}
-                            {day.leaveCount > 0 && (
-                              <div
-                                style={{
-                                  height: `${leaveH}px`,
-                                  backgroundColor: '#F59E0B',
-                                  transition: 'height 0.3s ease'
-                                }}
-                              />
-                            )}
-                          </div>
-
-                          {/* Nhãn ngày bên dưới */}
-                          <div style={{ marginTop: '8px', textAlign: 'center' }}>
-                            <div style={{ fontSize: '11px', fontWeight: 700, color: day.isWeekend ? '#94A3B8' : '#334155' }}>
-                              {day.date}
-                            </div>
-                            <div style={{ fontSize: '9px', color: '#94A3B8' }}>{day.dayOfWeek}</div>
-                          </div>
-                        </div>
-                      );
-                    })}
+            return (
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+                {/* Health Card 1: Chuyên cần & Nhân sự */}
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setActiveTab('people')}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveTab('people'); } }}
+                  className={`bg-white rounded-2xl border ${attTone.border} p-4 shadow-2xs flex flex-col justify-between cursor-pointer hover:shadow-md transition`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                          Chuyên Cần ({periodShortLabel})
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${attTone.cls}`}>
+                          {attTone.label}
+                        </span>
+                      </div>
+                      <div className={`text-2xl font-black mt-1.5 ${attTone.num}`}>
+                        {kpis ? `${kpis.onTimeRate}%` : '---'}
+                        <span className="text-xs font-semibold text-slate-500 ml-1.5">
+                          ({allInOne?.workforce.totalEmployees ?? kpis?.totalEmployees ?? 0} NV)
+                        </span>
+                      </div>
+                    </div>
+                    <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+                      <CheckCircle2 className="w-4 h-4" />
+                    </div>
                   </div>
+                  <div className="mt-2.5 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
+                    <span>
+                      Hôm nay: <strong className="text-emerald-700">{kpis?.todayOnTime ?? 0}</strong> đúng ·{' '}
+                      <strong className="text-rose-600">{kpis?.todayLate ?? 0}</strong> trễ
+                    </span>
+                    <span className="text-[10px] text-slate-400">Chuẩn ≥90%</span>
+                  </div>
+                </div>
+
+                {/* Health Card 2: Hiệu suất & Tiến độ Công việc */}
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setActiveTab('kpi')}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveTab('kpi'); } }}
+                  className={`bg-white rounded-2xl border ${workTone.border} p-4 shadow-2xs flex flex-col justify-between cursor-pointer hover:shadow-md transition`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                          Hiệu Suất Công Việc
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${workTone.cls}`}>
+                          {workTone.label}
+                        </span>
+                      </div>
+                      <div className={`text-2xl font-black mt-1.5 ${workTone.num}`}>
+                        {doneRate}%
+                        <span className="text-xs font-semibold text-slate-500 ml-1.5">hoàn thành</span>
+                      </div>
+                    </div>
+                    <div className="w-9 h-9 rounded-xl bg-violet-50 border border-violet-100 text-violet-700 flex items-center justify-center shrink-0">
+                      <Target className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <div className="mt-2.5 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
+                    <span>
+                      Quá hạn: <strong className={overdueT > 0 ? 'text-rose-600' : 'text-slate-800'}>{overdueT}</strong> ·{' '}
+                      Blocker: <strong className={blockedT > 0 ? 'text-rose-600' : 'text-slate-800'}>{blockedT}</strong> ·{' '}
+                      DA chạy: <strong>{allInOne?.projectsAndTasks.activeProjects ?? 0}</strong>
+                    </span>
+                    <span className="text-[10px] text-slate-400">Chuẩn ≥80%</span>
+                  </div>
+                </div>
+
+                {/* Health Card 3: Chi phí Dịch vụ cố định & Trình ký */}
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onNavigate('admin-recurring-services')}
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onNavigate('admin-recurring-services'); } }}
+                  className={`bg-white rounded-2xl border ${costTone.border} p-4 shadow-2xs flex flex-col justify-between cursor-pointer hover:shadow-md transition`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+                          Chi Phí Cố Định ({periodShortLabel})
+                        </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${costTone.cls}`}>
+                          {costTone.label}
+                        </span>
+                      </div>
+                      <div className="text-2xl font-black text-[#0056B3] mt-1.5">
+                        {formatCompactVnd(svcMonthTotal)}
+                        <span className="text-xs font-semibold text-slate-500 ml-1.5">
+                          ({allInOne?.modulePulse?.recurringServices?.activeCount ?? 0} DV)
+                        </span>
+                      </div>
+                    </div>
+                    <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-100 text-[#0056B3] flex items-center justify-center shrink-0">
+                      <CreditCard className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <div className="mt-2.5 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
+                    <span>
+                      Trình ký: <strong className="text-slate-800">{allInOne?.modulePulse?.forms.monthTotalCount ?? 0}</strong> phiếu ({formatCompactVnd(allInOne?.modulePulse?.forms.totalRequestedAmount)})
+                    </span>
+                    <ArrowUpRight className="w-3.5 h-3.5 text-[#0056B3]" />
+                  </div>
+                </div>
+
+                {/* Health Card 4: Cần BGĐ Xử Lý Ngay + Trợ Lý AI */}
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => {
+                    if (activeTab !== 'overview') setActiveTab('overview');
+                    setTimeout(() => scrollToSection('dash-alerts'), 60);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      if (activeTab !== 'overview') setActiveTab('overview');
+                      setTimeout(() => scrollToSection('dash-alerts'), 60);
+                    }
+                  }}
+                  className={`rounded-2xl border p-4 shadow-2xs flex flex-col justify-between cursor-pointer transition hover:shadow-md ${totalAlerts > 0 ? 'bg-amber-50/70 border-amber-300' : 'bg-white border-slate-200'
+                    }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className={`text-[11px] font-extrabold uppercase tracking-wider ${totalAlerts > 0 ? 'text-amber-900' : 'text-slate-500'}`}>
+                          Cần Xử Lý & Phê Duyệt
+                        </span>
+                      </div>
+                      <div className={`text-2xl font-black mt-1.5 ${totalAlerts > 0 ? 'text-amber-700' : 'text-slate-900'}`}>
+                        {totalAlerts}
+                        <span className="text-xs font-semibold text-slate-500 ml-1.5">đầu mục</span>
+                      </div>
+                    </div>
+                    <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${totalAlerts > 0 ? 'bg-amber-100 border-amber-300 text-amber-700' : 'bg-slate-50 border-slate-200 text-slate-400'}`}>
+                      <BellRing className="w-4 h-4" />
+                    </div>
+                  </div>
+                  <div className="mt-2.5 pt-2 border-t border-amber-200/60 text-[11px] text-slate-600 flex items-center justify-between gap-2">
+                    <span className="truncate">
+                      Phép: <strong>{queues?.pendingLeaves ?? 0}</strong> · HĐ: <strong>{queues?.expiringContracts ?? 0}</strong> · Phiếu: <strong>{queues?.pendingFormSubmissions ?? 0}</strong>
+                    </span>
+                    {isDirectorOrAdmin && (
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); onNavigate('admin-director-assistant'); }}
+                        className="inline-flex items-center gap-1 font-extrabold text-[#0056B3] hover:underline shrink-0"
+                      >
+                        <Bot className="w-3.5 h-3.5" /> Hỏi Trợ lý
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* TAB 2: HIỆU SUẤT & KPI NHÂN VIÊN */}
+          {activeTab === 'kpi' && (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-blue-200 bg-blue-50/50 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-700">
+                <div>
+                  <strong className="text-[#0056B3]">Cách đọc nhanh đánh giá KPI:</strong> Điểm tổng hợp từ tỷ lệ hoàn thành đúng hạn, mức độ bám sát yêu cầu vị trí và số việc quá hạn/Blocker.
+                </div>
+                <div className="flex flex-wrap items-center gap-2 font-bold">
+                  <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">A (≥85đ): Xuất sắc</span>
+                  <span className="px-2 py-0.5 rounded bg-blue-100 text-[#0056B3]">B (70–84đ): Tốt</span>
+                  <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800">C (50–69đ): Trung bình</span>
+                  <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800">D (&lt;50đ): Cần nhắc nhở</span>
+                </div>
+              </div>
+              <EmployeeKpiTab
+                data={kpiAnalytics}
+                loading={loadingTab}
+                onNavigate={onNavigate}
+                onOpenProfile={(empId) => setProfileModalEmpId(empId)}
+                isDirectorOrAdmin={isDirectorOrAdmin}
+                onRefresh={() => void fetchTabAnalytics('kpi', true)}
+              />
+            </div>
+          )}
+
+          {/* TAB 4: TÀI SẢN, ĐÀO TẠO & CHI PHÍ */}
+          {activeTab === 'resources' && (
+            <div className="space-y-4">
+              <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 text-[#0056B3] flex items-center justify-center shrink-0">
+                    <CreditCard className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="text-sm font-extrabold text-slate-900">
+                      Dịch vụ Đăng ký & Khoản Phát Sinh Cố Định ({periodFullLabel})
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      Tổng dự chi tháng: <strong className="text-[#0056B3]">{formatCompactVnd(allInOne?.modulePulse?.recurringServices?.monthExpenseTotal)}</strong> ·{' '}
+                      Đang theo dõi: <strong>{allInOne?.modulePulse?.recurringServices?.activeCount ?? 0}</strong> dịch vụ ·{' '}
+                      Quá hạn: <strong className="text-rose-600">{allInOne?.modulePulse?.recurringServices?.overdueCount ?? 0}</strong> ·{' '}
+                      Sắp đến hạn: <strong className="text-amber-700">{allInOne?.modulePulse?.recurringServices?.dueSoonCount ?? 0}</strong>
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('admin-recurring-services')}
+                  className="btn btn-primary btn-sm"
+                >
+                  Mở sổ Dịch vụ & Lịch thanh toán <ArrowUpRight size={14} />
+                </button>
+              </div>
+
+              <ResourcesFormsTab
+                data={resAnalytics}
+                loading={loadingTab}
+                onNavigate={onNavigate}
+                onOpenProfile={(empId) => setProfileModalEmpId(empId)}
+                isDirectorOrAdmin={isDirectorOrAdmin}
+              />
+            </div>
+          )}
+
+          {/* TAB 1: ĐIỀU HÀNH & LỊCH THÁNG HỢP NHẤT (MẶC ĐỊNH — SẠCH, TẬP TRUNG, KHÔNG RỐI CHART) */}
+          {activeTab === 'overview' && (
+            <div className="space-y-5">
+              {/* 1) LỊCH ĐIỀU HÀNH THÁNG HỢP NHẤT (SINH NHẬT · DỊCH VỤ TỚI HẠN · HỢP ĐỒNG HẾT HẠN · DỰ ÁN · PART-TIME) */}
+              <ExecutiveMonthlyCalendar
+                companyId={selectedCompany?.id}
+                initialMonth={selectedMonth}
+                initialYear={selectedYear}
+                onNavigate={onNavigate}
+                onOpenProfile={(empId) => setProfileModalEmpId(empId)}
+              />
+
+              {/* 2) HÀNG ĐỢI CẦN XỬ LÝ NGAY + RỦI RO TRỌNG ĐIỂM */}
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+                {/* Cột trái (7 cột): Trung tâm Phê duyệt 1 chạm */}
+                <section id="dash-alerts" className="xl:col-span-7 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-2xs flex flex-col justify-between">
+                  <div>
+                    <div className="flex items-center justify-between mb-3">
+                      <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                        <BellRing className="w-4 h-4 text-amber-600" />
+                        Trung tâm Phê duyệt & Cảnh báo Cần Xử Lý
+                      </h3>
+                      <span className="text-xs text-slate-500">Bấm vào từng thẻ để mở xử lý ngay</span>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                      {[
+                        {
+                          title: 'Dịch vụ quá hạn / sắp hạn',
+                          count: (queues?.overdueServices ?? 0) + (queues?.dueSoonServices ?? 0),
+                          sub: (queues?.overdueServices ?? 0) > 0 ? `${queues?.overdueServices} quá hạn` : undefined,
+                          view: 'admin-recurring-services',
+                        },
+                        {
+                          title: 'Hạng mục DA chờ nghiệm thu',
+                          count: queues?.pendingDeliverables ?? 0,
+                          view: '__DASH_KPI__',
+                        },
+                        {
+                          title: 'Hợp đồng sắp hết hạn (30N)',
+                          count: queues?.expiringContracts ?? 0,
+                          view: 'admin-contracts-insurance',
+                        },
+                        {
+                          title: 'Đơn nghỉ phép chờ duyệt',
+                          count: queues?.pendingLeaves ?? kpis?.pendingLeaves ?? 0,
+                          view: 'admin-leave',
+                        },
+                        {
+                          title: 'Giải trình công chờ duyệt',
+                          count: queues?.pendingRegularizations ?? kpis?.pendingRegularizations ?? 0,
+                          view: 'admin-regularization',
+                        },
+                        {
+                          title: 'Phiếu chờ xác nhận ký',
+                          count: queues?.pendingFormSubmissions ?? 0,
+                          view: 'admin-forms',
+                        },
+                        {
+                          title: 'Thiết bị / MAC chờ duyệt',
+                          count: queues?.pendingDevices ?? kpis?.pendingDevices ?? 0,
+                          view: 'admin-hr-attendance',
+                        },
+                        {
+                          title: 'Bàn giao nghỉ việc',
+                          count: queues?.pendingOffboardings ?? 0,
+                          sub: queues?.readyForDirectorOffboardings
+                            ? `${queues.readyForDirectorOffboardings} chờ GĐ`
+                            : undefined,
+                          view: 'admin-offboarding',
+                        },
+                        {
+                          title: 'Tài sản cần thu hồi',
+                          count: queues?.atRiskAssets ?? 0,
+                          view: isDirectorOrAdmin ? '__DASH_ASSETS__' : 'admin-assets',
+                        },
+                      ].map((card) => (
+                        <button
+                          key={card.title}
+                          type="button"
+                          onClick={() => {
+                            if (card.view === '__DASH_ASSETS__') {
+                              setActiveTab('resources');
+                              setTimeout(() => scrollToSection('dash-assets-section'), 120);
+                            } else if (card.view === '__DASH_KPI__') {
+                              setActiveTab('kpi');
+                            } else {
+                              onNavigate(card.view);
+                            }
+                          }}
+                          className={`text-left p-3.5 rounded-xl border transition hover:shadow-sm flex flex-col justify-between gap-2 ${card.count > 0
+                              ? 'bg-amber-50/40 border-amber-200 hover:border-amber-400'
+                              : 'bg-slate-50/60 border-slate-200 hover:border-slate-300'
+                            }`}
+                        >
+                          <div className="flex items-start justify-between gap-1.5">
+                            <span className="text-xs font-bold text-slate-700 leading-snug">{card.title}</span>
+                            <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          </div>
+                          <div className="flex items-baseline justify-between">
+                            <span className={`text-2xl font-black ${card.count > 0 ? 'text-amber-700' : 'text-slate-900'}`}>
+                              {card.count}
+                            </span>
+                            {card.sub && <span className="text-[11px] font-extrabold text-rose-600">{card.sub}</span>}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </section>
+
+                {/* Cột phải (5 cột): Rủi ro Trọng điểm (Blocker / Quá hạn & Dự án đang chạy) */}
+                <section id="dash-projects" className="xl:col-span-5 space-y-4">
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
+                    <div className="flex items-center justify-between mb-3">
+                      <h3 className="text-sm font-extrabold text-rose-700 flex items-center gap-2">
+                        <ShieldAlert className="w-4 h-4 text-rose-600" />
+                        Công việc Vướng mắc (Blocker) & Quá hạn
+                      </h3>
+                      <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
+                        {allInOne?.projectsAndTasks.blockedOrOverdueTasks.length ?? 0} việc
+                      </span>
+                    </div>
+
+                    {allInOne?.projectsAndTasks.blockedOrOverdueTasks &&
+                      allInOne.projectsAndTasks.blockedOrOverdueTasks.length > 0 ? (
+                      <div className="space-y-2 max-h-[210px] overflow-y-auto pr-1">
+                        {allInOne.projectsAndTasks.blockedOrOverdueTasks.slice(0, 6).map((t) => (
+                          <div
+                            key={t.id}
+                            onClick={() => onNavigate('admin-work-projects')}
+                            className="p-2.5 rounded-xl bg-rose-50/40 border border-rose-200/70 hover:bg-rose-50 transition cursor-pointer text-xs space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-bold text-slate-900 truncate">{t.title}</span>
+                              <span className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold shrink-0 ${t.status === 'BLOCKED' ? 'bg-rose-600 text-white' : 'bg-amber-100 text-amber-800'}`}>
+                                {t.status === 'BLOCKED' ? 'BLOCKED' : 'QUÁ HẠN'}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between text-[11px] text-slate-600">
+                              <span>Phụ trách: <strong>{t.assigneeName}</strong></span>
+                              <span>Hạn: <strong className="text-rose-700">{formatDateVi(t.dueDate)}</strong></span>
+                            </div>
+                            {t.blockerReason && (
+                              <div className="text-[11px] text-rose-700 italic line-clamp-1">Lý do: {t.blockerReason}</div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="py-5 text-center text-xs text-emerald-700 font-semibold">
+                        Không có đầu việc vướng mắc hay quá hạn.
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
+                    <div className="flex items-center justify-between mb-3">
+                      <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                        <FolderKanban className="w-4 h-4 text-[#0056B3]" />
+                        Dự án trọng điểm ({allInOne?.projectsAndTasks.activeProjects ?? 0} đang chạy)
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('admin-work-projects')}
+                        className="text-xs font-bold text-[#0056B3] hover:underline inline-flex items-center gap-1"
+                      >
+                        Quản lý dự án <ArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    {allInOne?.projectsAndTasks.projects && allInOne.projectsAndTasks.projects.length > 0 ? (
+                      <div className="space-y-2 max-h-[190px] overflow-y-auto pr-1">
+                        {allInOne.projectsAndTasks.projects.slice(0, 5).map((p) => {
+                          const statusMeta = PROJECT_STATUS_LABELS[p.status] || {
+                            label: p.status,
+                            cls: 'bg-slate-100 text-slate-700 border-slate-200',
+                          };
+                          return (
+                            <div
+                              key={p.id}
+                              onClick={() => onNavigate('admin-work-projects')}
+                              className="p-2.5 rounded-xl border border-slate-200/80 hover:border-[#0056B3]/40 hover:bg-blue-50/20 transition cursor-pointer space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="font-bold text-xs text-slate-900 truncate">
+                                  <span className="font-mono text-[#0056B3] mr-1">[{p.code}]</span>
+                                  {p.name}
+                                </div>
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shrink-0 ${statusMeta.cls}`}>
+                                  {statusMeta.label}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                  <div className="h-full bg-[#0056B3] rounded-full" style={{ width: `${p.progressPercent}%` }} />
+                                </div>
+                                <span className="text-[11px] font-extrabold text-slate-800 w-9 text-right">{p.progressPercent}%</span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="py-4 text-center text-xs text-slate-400">Chưa có dự án nào được khởi tạo.</div>
+                    )}
+                  </div>
+                </section>
+              </div>
+            </div>
+          )}
+
+          {/* TAB 3: CHẤM CÔNG & NHÂN SỰ (GỘP GỌN KHÔNG TRÙNG LẶP CHART) */}
+          {activeTab === 'people' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setPeopleSubTab('attendance-list')}
+                    className={`px-3 py-1.5 rounded-lg font-bold transition ${peopleSubTab === 'attendance-list' ? 'bg-white text-[#0056B3] shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                  >
+                    Chuyên cần & Bảng Nhân Viên ({periodShortLabel})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPeopleSubTab('hr-contracts')}
+                    className={`px-3 py-1.5 rounded-lg font-bold transition ${peopleSubTab === 'hr-contracts' ? 'bg-white text-[#0056B3] shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                  >
+                    Hợp Đồng, Tuyển Dụng & Quỹ Phép
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    sessionStorage.setItem('spb_calendar_tab', 'parttime-remote');
+                    onNavigate('admin-calendar');
+                  }}
+                  className="btn btn-secondary btn-sm text-xs"
+                >
+                  <CalendarDays size={14} /> Xem Lịch Part-time / Remote
+                </button>
+              </div>
+
+              {peopleSubTab === 'hr-contracts' ? (
+                <div className="space-y-5">
+                  <HrRecruitmentTab
+                    data={hrAnalytics}
+                    loading={loadingTab}
+                    onNavigate={onNavigate}
+                    onOpenProfile={(empId) => setProfileModalEmpId(empId)}
+                  />
+                  <OperationsAttendanceTab
+                    data={opsAnalytics}
+                    loading={loadingTab}
+                    onNavigate={onNavigate}
+                    onOpenKpiTab={() => setActiveTab('kpi')}
+                  />
+                </div>
+              ) : (
+                <div className="space-y-5">
+                  {/* 2 BIỂU ĐỒ CỐT LÕI DUY NHẤT: XU HƯỚNG CHUYÊN CẦN + SO SÁNH BỘ PHẬN */}
+                  <section id="dash-charts" className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+                    <div className="xl:col-span-7 bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
+                      <div className="flex items-center justify-between gap-2 mb-3">
+                        <div>
+                          <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                            <TrendingUp className="w-4 h-4 text-[#0056B3]" />
+                            Xu hướng chuyên cần theo ngày — {periodFullLabel}
+                          </h3>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            Tổng số lượt Đúng giờ, Đi trễ và Nghỉ phép từng ngày trong kỳ lọc.
+                          </p>
+                        </div>
+                        <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">
+                          {kpis?.totalPunches ?? 0} lượt chấm công
+                        </span>
+                      </div>
+                      <AttendanceTrendChart
+                        data={data?.dailyTrend || []}
+                        loading={loading}
+                        standardStartTime={standardStartTime}
+                      />
+                    </div>
+
+                    <div className="xl:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs">
+                      <div className="flex items-center justify-between gap-2 mb-3">
+                        <div>
+                          <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                            <BarChart3 className="w-4 h-4 text-[#0056B3]" />
+                            Điểm danh & Báo cáo việc theo Bộ phận
+                          </h3>
+                          <p className="text-xs text-slate-500 mt-0.5">
+                            Đối chiếu ngày {formatDateVi(workDate)} giữa các bộ phận.
+                          </p>
+                        </div>
+                      </div>
+                      <DepartmentBarChart rows={allInOne?.workforce.departmentBreakdown || []} />
+                    </div>
+                  </section>
+
+                  {/* BÁO CÁO CÔNG VIỆC HẰNG NGÀY (DailyWorkLogs) */}
+                  <section id="dash-worklog" className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden flex flex-col">
+                    <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                          <ClipboardCheck className="w-4 h-4 text-[#0056B3]" />
+                          Báo cáo công việc hằng ngày — {formatDateVi(workDate)}
+                        </h3>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Đã nộp: <strong className="text-[#0056B3]">{allInOne?.dailyWork.submittedCount ?? 0}</strong>/{allInOne?.dailyWork.totalEmployees ?? 0} NV •
+                          Đã check-in: <strong className="text-emerald-700">{allInOne?.dailyWork.punchedCount ?? 0}</strong> •
+                          Vướng mắc: <strong className="text-red-600">{allInOne?.dailyWork.blockedCount ?? 0}</strong>
+                        </p>
+                      </div>
+
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+                        <DateInput
+                          value={workDate}
+                          onChange={(val) => val && setWorkDate(val)}
+                          className="form-control"
+                          style={{ width: '132px', flexShrink: 0 }}
+                          inputStyle={{
+                            height: '34px',
+                            fontSize: '12.5px',
+                            fontWeight: 600,
+                            borderRadius: '8px',
+                            paddingLeft: '10px',
+                            paddingRight: '28px',
+                          }}
+                        />
+                        <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+                          <Search className="w-3.5 h-3.5 text-slate-400" style={{ position: 'absolute', left: '10px', pointerEvents: 'none' }} />
+                          <input
+                            type="text"
+                            placeholder="Tìm nhân viên, đầu việc..."
+                            value={workSearch}
+                            onChange={(e) => setWorkSearch(e.target.value)}
+                            className="form-control"
+                            style={{ height: '34px', width: '180px', paddingLeft: '30px', paddingRight: '10px', fontSize: '12.5px', borderRadius: '8px' }}
+                          />
+                        </div>
+                        <div
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            height: '34px',
+                            padding: '3px',
+                            borderRadius: '8px',
+                            backgroundColor: '#F1F5F9',
+                            border: '1px solid var(--neutral-200)',
+                            boxSizing: 'border-box',
+                          }}
+                        >
+                          {[
+                            { id: 'ALL', label: 'Tất cả' },
+                            { id: 'SUBMITTED', label: 'Đã nộp' },
+                            { id: 'NOT_SUBMITTED', label: 'Chưa nộp' },
+                            { id: 'BLOCKED', label: 'Blocker' },
+                          ].map((f) => (
+                            <button
+                              key={f.id}
+                              type="button"
+                              onClick={() => setWorkFilter(f.id as any)}
+                              style={{
+                                height: '26px',
+                                minHeight: '26px',
+                                padding: '0 8px',
+                                borderRadius: '6px',
+                                border: 'none',
+                                fontSize: '11.5px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                whiteSpace: 'nowrap',
+                                backgroundColor: workFilter === f.id ? '#FFFFFF' : 'transparent',
+                                color: workFilter === f.id ? '#0056B3' : '#475569',
+                                boxShadow: workFilter === f.id ? '0 1px 2px rgba(15,23,42,0.08)' : 'none',
+                              }}
+                            >
+                              {f.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <DataTable
+                      flat
+                      compact
+                      stickyHeader
+                      data={filteredDailyWork}
+                      emptyMessage="Không có dữ liệu báo cáo công việc phù hợp."
+                      rowKey={(item) => item.employeeId}
+                      defaultPageSize={10}
+                      itemLabel="nhân viên"
+                      columns={[
+                        {
+                          key: 'employee',
+                          header: 'Nhân viên',
+                          render: (item) => (
+                            <div>
+                              <div className="font-bold text-slate-900">{item.fullName}</div>
+                              <div className="text-[11px] text-slate-400">
+                                {item.employeeCode} · {item.departmentName}
+                              </div>
+                            </div>
+                          ),
+                        },
+                        {
+                          key: 'checkin',
+                          header: 'Check-in',
+                          nowrap: true,
+                          render: (item) =>
+                            item.hasPunchedIn ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 font-bold border border-emerald-200 text-xs">
+                                {item.firstInTime}
+                                {item.lastOutTime ? ` → ${item.lastOutTime}` : ''}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400 text-xs">Chưa vào</span>
+                            ),
+                        },
+                        {
+                          key: 'tasks',
+                          header: 'Đầu việc trọng tâm trong ngày',
+                          render: (item) =>
+                            item.hasSubmittedTasks ? (
+                              <div className="text-slate-700 line-clamp-2 whitespace-pre-line max-w-[260px] text-xs" title={item.keyTasks || ''}>
+                                {item.keyTasks}
+                              </div>
+                            ) : (
+                              <span className="italic text-slate-400 text-xs">Chưa cập nhật báo cáo công việc</span>
+                            ),
+                        },
+                        {
+                          key: 'progress',
+                          header: 'Tiến độ',
+                          width: 112,
+                          render: (item) => (
+                            <div className="flex items-center gap-1.5">
+                              <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${item.status === 'BLOCKED'
+                                    ? 'bg-red-500'
+                                    : item.progressPercent >= 100
+                                      ? 'bg-emerald-600'
+                                      : 'bg-[#0056B3]'
+                                    }`}
+                                  style={{ width: `${item.progressPercent}%` }}
+                                />
+                              </div>
+                              <span className="font-bold text-slate-700 w-8 text-right tabular-nums text-xs">{item.progressPercent}%</span>
+                            </div>
+                          ),
+                        },
+                        {
+                          key: 'status',
+                          header: 'Trạng thái',
+                          align: 'right',
+                          nowrap: true,
+                          render: (item) => (
+                            <>
+                              {item.status === 'COMPLETED' && (
+                                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  Hoàn thành
+                                </span>
+                              )}
+                              {item.status === 'IN_PROGRESS' && (
+                                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-[#0056B3] border border-blue-200">
+                                  Đang làm
+                                </span>
+                              )}
+                              {item.status === 'BLOCKED' && (
+                                <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-red-50 text-red-700 border border-red-200">
+                                  Vướng mắc
+                                </span>
+                              )}
+                              {item.status === 'NOT_SUBMITTED' && (
+                                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 border border-slate-200">
+                                  Chưa nộp
+                                </span>
+                              )}
+                            </>
+                          ),
+                        },
+                      ]}
+                    />
+                  </section>
+
+                  {/* BẢNG NHÂN VIÊN HỢP NHẤT (NHÂN SỰ + CHẤM CÔNG + BÁO CÁO VIỆC + TASK) */}
+                  <section id="dash-employees" className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+                    <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                          <UserCheck className="w-4 h-4 text-[#0056B3]" />
+                          Bảng Tổng Hợp Nhân Viên — {periodFullLabel} & Ngày {formatDateVi(workDate)}
+                        </h3>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Theo dõi đồng bộ chuyên cần tháng, điểm danh hôm nay, báo cáo công việc và tiến độ task trên từng nhân viên.
+                        </p>
+                      </div>
+
+                      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
+                        <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
+                          <Search className="w-3.5 h-3.5 text-slate-400" style={{ position: 'absolute', left: '10px', pointerEvents: 'none' }} />
+                          <input
+                            type="text"
+                            placeholder="Tìm mã NV, họ tên, bộ phận..."
+                            value={empSearch}
+                            onChange={(e) => setEmpSearch(e.target.value)}
+                            className="form-control"
+                            style={{ height: '34px', width: '210px', paddingLeft: '30px', paddingRight: '10px', fontSize: '12.5px', borderRadius: '8px' }}
+                          />
+                        </div>
+
+                        <div
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            minHeight: '34px',
+                            padding: '3px',
+                            borderRadius: '8px',
+                            backgroundColor: '#F1F5F9',
+                            border: '1px solid var(--neutral-200)',
+                            boxSizing: 'border-box',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          {[
+                            { id: 'ALL', label: 'Tất cả' },
+                            { id: 'ON_TIME', label: '100% Đúng giờ' },
+                            { id: 'LATE', label: 'Có đi trễ' },
+                            { id: 'HIGH_LATE', label: 'Trễ ≥ 3 lần' },
+                            { id: 'NO_WORKLOG', label: 'Chưa nộp BC việc' },
+                          ].map((f) => (
+                            <button
+                              key={f.id}
+                              type="button"
+                              onClick={() => setEmpFilter(f.id as any)}
+                              style={{
+                                height: '26px',
+                                minHeight: '26px',
+                                padding: '0 10px',
+                                borderRadius: '6px',
+                                border: 'none',
+                                fontSize: '11.5px',
+                                fontWeight: 700,
+                                cursor: 'pointer',
+                                whiteSpace: 'nowrap',
+                                backgroundColor: empFilter === f.id ? '#FFFFFF' : 'transparent',
+                                color: empFilter === f.id ? '#0056B3' : '#475569',
+                                boxShadow: empFilter === f.id ? '0 1px 2px rgba(15,23,42,0.08)' : 'none',
+                              }}
+                            >
+                              {f.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={handleExportEmployeesCsv}
+                          disabled={filteredUnifiedEmployees.length === 0}
+                          className="btn btn-secondary btn-sm"
+                          style={{
+                            height: '34px',
+                            minHeight: '34px',
+                            padding: '0 12px',
+                            fontSize: '12.5px',
+                            fontWeight: 700,
+                            borderRadius: '8px',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                          }}
+                        >
+                          <FileSpreadsheet size={14} color="#16A34A" />
+                          <span>Xuất CSV</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <DataTable
+                      flat
+                      compact
+                      data={filteredUnifiedEmployees}
+                      emptyMessage="Không có nhân viên nào phù hợp bộ lọc."
+                      rowKey={(emp) => emp.employeeId}
+                      defaultPageSize={10}
+                      itemLabel="nhân viên"
+                      columns={[
+                        {
+                          key: 'stt',
+                          header: 'STT',
+                          width: 48,
+                          align: 'center',
+                          render: (_emp, idx) => <span className="text-slate-400 font-semibold">{idx + 1}</span>,
+                        },
+                        {
+                          key: 'employee',
+                          header: 'Nhân viên',
+                          render: (emp) => (
+                            <div>
+                              <div className="font-bold text-slate-900">{emp.fullName}</div>
+                              <div className="font-mono text-[11px] text-slate-400">{emp.employeeCode}</div>
+                            </div>
+                          ),
+                        },
+                        {
+                          key: 'department',
+                          header: 'Bộ phận / Hình thức',
+                          render: (emp) => (
+                            <div>
+                              <div className="font-semibold text-slate-700">{emp.department}</div>
+                              <div className="text-[11px] text-slate-400">
+                                {EMPLOYEE_TYPE_LABELS[emp.employeeType] || emp.employeeType}
+                              </div>
+                            </div>
+                          ),
+                        },
+                        {
+                          key: 'today',
+                          header: 'Điểm danh hôm nay',
+                          align: 'center',
+                          nowrap: true,
+                          render: (emp) => (
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ${emp.todayStatus === 'Đúng giờ' || emp.todayStatus === 'Đã chấm công'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : emp.todayStatus === 'Đi trễ'
+                                  ? 'bg-red-50 text-red-700 border-red-200'
+                                  : emp.todayStatus === 'Nghỉ phép'
+                                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                    : 'bg-slate-100 text-slate-500 border-slate-200'
+                                }`}
+                            >
+                              {emp.todayStatus}
+                              {emp.todayInTime ? ` (${emp.todayInTime})` : ''}
+                            </span>
+                          ),
+                        },
+                        {
+                          key: 'punctuality',
+                          header: `Chuyên cần (${periodShortLabel})`,
+                          align: 'center',
+                          nowrap: true,
+                          render: (emp) => (
+                            <div>
+                              <div className="font-extrabold text-slate-900">{emp.punctualityRate}% đúng giờ</div>
+                              <div className="text-[11px] text-slate-500">
+                                <span className="text-emerald-700 font-semibold">{emp.onTimeCount} đúng</span> ·{' '}
+                                <span className={emp.lateCount > 0 ? 'text-red-600 font-bold' : 'text-slate-400'}>
+                                  {emp.lateCount} trễ
+                                </span>
+                              </div>
+                            </div>
+                          ),
+                        },
+                        {
+                          key: 'dailyWork',
+                          header: 'Báo cáo việc ngày',
+                          align: 'center',
+                          nowrap: true,
+                          render: (emp) =>
+                            emp.hasSubmittedTasks ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-[#0056B3] border border-blue-200">
+                                {emp.workProgress}%
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-slate-400 italic">Chưa nộp</span>
+                            ),
+                        },
+                        {
+                          key: 'tasks',
+                          header: 'Công việc giao',
+                          align: 'center',
+                          nowrap: true,
+                          render: (emp) =>
+                            emp.totalTasks > 0 ? (
+                              <span className="font-bold text-slate-800">
+                                <span className="text-emerald-700">{emp.doneTasks}</span>/{emp.totalTasks}
+                                {emp.blockedTasks > 0 && <span className="text-red-600 ml-1">({emp.blockedTasks}!)</span>}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            ),
+                        },
+                        {
+                          key: 'actions',
+                          header: 'Thao tác',
+                          width: 85,
+                          align: 'right',
+                          nowrap: true,
+                          render: (emp) => (
+                            <TableActionButtons
+                              extraActions={[
+                                {
+                                  key: 'profile-360',
+                                  label: 'Xem Hồ sơ 360°',
+                                  icon: <Eye size={14} />,
+                                  variant: 'primary',
+                                  onClick: () => setProfileModalEmpId(emp.employeeId),
+                                },
+                                {
+                                  key: 'timesheet',
+                                  label: 'Xem bảng công chi tiết',
+                                  icon: <CalendarDays size={14} />,
+                                  onClick: () => {
+                                    localStorage.setItem('hr_selected_employee_id', emp.employeeId.toString());
+                                    onNavigate('admin-employee-timesheet');
+                                  },
+                                },
+                              ]}
+                            />
+                          ),
+                        },
+                      ]}
+                    />
+
+                    {/* Chi tiết đi trễ trong tháng (mở rộng khi cần) */}
+                    <div className="border-t border-slate-200 bg-slate-50/50">
+                      <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowLateDetails((v) => !v)}
+                          className="inline-flex items-center gap-2 text-xs font-extrabold text-red-700 hover:underline"
+                        >
+                          <AlertCircle className="w-4 h-4" />
+                          <span>Chi tiết các lần đi trễ ({periodFullLabel}) — {data?.lateDetails?.length ?? 0} lượt</span>
+                          {showLateDetails ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                        </button>
+
+                        {showLateDetails && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <input
+                              type="text"
+                              placeholder="Tìm mã NV, tên, ngày..."
+                              value={lateSearch}
+                              onChange={(e) => setLateSearch(e.target.value)}
+                              className="form-control"
+                              style={{ height: '34px', width: '190px', padding: '0 10px', fontSize: '12.5px', borderRadius: '8px' }}
+                            />
+                            <button
+                              type="button"
+                              onClick={handleExportLateDetailsCsv}
+                              disabled={filteredLateDetails.length === 0}
+                              className="btn btn-secondary btn-sm"
+                              style={{
+                                height: '34px',
+                                minHeight: '34px',
+                                padding: '0 12px',
+                                fontSize: '12.5px',
+                                fontWeight: 700,
+                                borderRadius: '8px',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '6px',
+                              }}
+                            >
+                              <FileSpreadsheet size={13} color="#DC2626" />
+                              <span>Xuất CSV Trễ</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {showLateDetails && (
+                        <div className="border-t border-slate-200 bg-white">
+                          <DataTable
+                            flat
+                            compact
+                            data={filteredLateDetails}
+                            emptyMessage="Không có lượt đi trễ nào."
+                            rowKey={(item, idx) => `${item.employeeCode}_${item.workDate}_${idx}`}
+                            defaultPageSize={10}
+                            itemLabel="lượt đi trễ"
+                            columns={[
+                              {
+                                key: 'date',
+                                header: 'Ngày',
+                                nowrap: true,
+                                render: (item) => <span className="font-semibold">{item.workDateFormatted} ({item.dayOfWeek})</span>,
+                              },
+                              {
+                                key: 'emp',
+                                header: 'Nhân viên',
+                                render: (item) => (
+                                  <div>
+                                    <span className="font-bold text-slate-900">{item.fullName}</span>{' '}
+                                    <span className="font-mono text-[11px] text-slate-400">({item.employeeCode})</span>
+                                  </div>
+                                ),
+                              },
+                              { key: 'dept', header: 'Bộ phận', render: (item) => <span className="text-slate-500">{item.department}</span> },
+                              {
+                                key: 'time',
+                                header: 'Giờ chuẩn / Thực tế',
+                                align: 'center',
+                                nowrap: true,
+                                render: (item) => (
+                                  <span>
+                                    {item.standardTime} → <strong className="text-red-600">{item.inTime}</strong>
+                                  </span>
+                                ),
+                              },
+                              {
+                                key: 'lateMin',
+                                header: 'Phút trễ',
+                                align: 'center',
+                                nowrap: true,
+                                render: (item) => <span className="font-bold text-red-600">+{item.lateMinutes} phút</span>,
+                              },
+                              {
+                                key: 'explanation',
+                                header: 'Giải trình',
+                                align: 'right',
+                                nowrap: true,
+                                render: (item) =>
+                                  item.hasExplanation ? (
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${item.explanationStatus === 'APPROVED'
+                                        ? 'bg-emerald-50 text-emerald-700'
+                                        : 'bg-amber-50 text-amber-800'
+                                        }`}
+                                    >
+                                      {item.explanationStatus === 'APPROVED' ? 'Đã duyệt' : 'Chờ duyệt'}
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-400">Chưa có</span>
+                                  ),
+                              },
+                            ]}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </section>
                 </div>
               )}
             </div>
-          </div>
-        </div>
+          )}
+
+          {/* MODAL XEM NHANH HỒ SƠ 360° */}
+        </>
       )}
-
-      {/* TAB 2: BÁO CÁO CHUYÊN CẦN THEO TỪNG NHÂN VIÊN */}
-      {activeTab === 'employees' && (
-        <div className="card">
-          <div className="card-header" style={{ padding: '16px 20px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
-              <div>
-                <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A', margin: 0 }}>
-                  Bảng đánh giá chuyên cần nhân sự — Tháng {selectedMonth}/{selectedYear}
-                </h3>
-                <p style={{ fontSize: '12.5px', color: '#64748B', margin: '3px 0 0' }}>
-                  Tổng hợp số ngày đi đúng giờ, số ngày đi trễ, tổng phút trễ và tỷ lệ chuyên cần của từng nhân viên.
-                </p>
-              </div>
-
-              {/* Bộ lọc nhân viên */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                <div style={{ position: 'relative', width: '220px' }}>
-                  <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#94A3B8' }} />
-                  <input
-                    type="text"
-                    placeholder="Tìm tên, mã NV..."
-                    value={empSearch}
-                    onChange={(e) => setEmpSearch(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '6px 10px 6px 30px',
-                      borderRadius: '8px',
-                      border: '1px solid #CBD5E1',
-                      fontSize: '12.5px'
-                    }}
-                  />
-                </div>
-
-                <div style={{ display: 'flex', backgroundColor: '#F1F5F9', borderRadius: '8px', padding: '2px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setEmpFilter('ALL')}
-                    className={`btn btn-sm ${empFilter === 'ALL' ? 'btn-primary' : 'btn-secondary'}`}
-                    style={{ padding: '5px 10px', fontSize: '12px', border: 'none' }}
-                  >
-                    Tất cả
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEmpFilter('ON_TIME')}
-                    className={`btn btn-sm ${empFilter === 'ON_TIME' ? 'btn-primary' : 'btn-secondary'}`}
-                    style={{ padding: '5px 10px', fontSize: '12px', border: 'none' }}
-                  >
-                    100% Đúng giờ
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEmpFilter('LATE')}
-                    className={`btn btn-sm ${empFilter === 'LATE' ? 'btn-primary' : 'btn-secondary'}`}
-                    style={{ padding: '5px 10px', fontSize: '12px', border: 'none' }}
-                  >
-                    Có đi trễ
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEmpFilter('HIGH_LATE')}
-                    className={`btn btn-sm ${empFilter === 'HIGH_LATE' ? 'btn-primary' : 'btn-secondary'}`}
-                    style={{ padding: '5px 10px', fontSize: '12px', border: 'none' }}
-                  >
-                    Trễ ≥ 3 lần
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleExportEmployeesCsv}
-                  disabled={filteredEmployees.length === 0}
-                  className="btn btn-secondary btn-sm"
-                  style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 12px', fontSize: '12.5px', fontWeight: 700 }}
-                  title="Xuất file Excel / CSV báo cáo chuyên cần"
-                >
-                  <FileSpreadsheet size={15} color="#16A34A" />
-                  <span>Xuất Excel / CSV</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="card-body" style={{ padding: 0 }}>
-            <div className="table-container" style={{ border: 'none' }}>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th style={{ width: '50px', textAlign: 'center' }}>STT</th>
-                    <th>Mã NV</th>
-                    <th>Họ và tên</th>
-                    <th>Bộ phận</th>
-                    <th style={{ textAlign: 'center', backgroundColor: '#F0FDF4', color: '#166534' }}>Đúng giờ (≤ {standardStartTime})</th>
-                    <th style={{ textAlign: 'center', backgroundColor: '#FEF2F2', color: '#991B1B' }}>Đi trễ (&gt; {standardStartTime})</th>
-                    <th style={{ textAlign: 'center' }}>Tổng phút trễ</th>
-                    <th style={{ textAlign: 'center' }}>Nghỉ phép</th>
-                    <th style={{ textAlign: 'center' }}>Số ngày đi làm</th>
-                    <th style={{ textAlign: 'center' }}>Tỷ lệ đúng giờ</th>
-                    <th style={{ textAlign: 'center' }}>Đánh giá</th>
-                    <th style={{ width: '105px', textAlign: 'center' }}>Bảng công</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredEmployees.length > 0 ? (
-                    filteredEmployees.map((emp, idx) => (
-                      <tr key={emp.employeeId}>
-                        <td style={{ textAlign: 'center' }}>{idx + 1}</td>
-                        <td style={{ fontWeight: 700 }}>{emp.employeeCode}</td>
-                        <td style={{ fontWeight: 600 }}>{emp.fullName}</td>
-                        <td style={{ color: '#64748B' }}>{emp.department}</td>
-                        <td style={{ textAlign: 'center', fontWeight: 800, color: '#16A34A', backgroundColor: '#F0FDF4' }}>
-                          {emp.onTimeCount} ngày
-                        </td>
-                        <td style={{ textAlign: 'center', fontWeight: 800, color: emp.lateCount > 0 ? '#DC2626' : '#94A3B8', backgroundColor: '#FEF2F2' }}>
-                          {emp.lateCount > 0 ? `${emp.lateCount} lần` : '-'}
-                        </td>
-                        <td style={{ textAlign: 'center', fontWeight: 700, color: emp.totalLateMinutes > 0 ? '#DC2626' : '#94A3B8' }}>
-                          {emp.totalLateMinutes > 0 ? `${emp.totalLateMinutes} phút` : '-'}
-                        </td>
-                        <td style={{ textAlign: 'center' }}>{emp.leaveDays > 0 ? `${emp.leaveDays} ngày` : '-'}</td>
-                        <td style={{ textAlign: 'center', fontWeight: 600 }}>{emp.presentDays} ngày</td>
-                        <td style={{ textAlign: 'center' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
-                            <div style={{ width: '48px', height: '6px', backgroundColor: '#E2E8F0', borderRadius: '3px', overflow: 'hidden' }}>
-                              <div
-                                style={{
-                                  width: `${emp.punctualityRate}%`,
-                                  height: '100%',
-                                  backgroundColor: emp.punctualityRate >= 95 ? '#16A34A' : emp.punctualityRate >= 80 ? '#F59E0B' : '#DC2626'
-                                }}
-                              />
-                            </div>
-                            <span style={{ fontSize: '12px', fontWeight: 700 }}>{emp.punctualityRate}%</span>
-                          </div>
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <span
-                            className={`badge ${emp.statusTag.includes('Xuất sắc')
-                              ? 'badge-success'
-                              : emp.statusTag.includes('Tốt')
-                                ? 'badge-primary'
-                                : emp.statusTag.includes('Cần lưu ý')
-                                  ? 'badge-warning'
-                                  : 'badge-danger'
-                              }`}
-                            style={{ fontSize: '11px', padding: '3px 8px' }}
-                          >
-                            {emp.statusTag}
-                          </span>
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              localStorage.setItem('hr_selected_employee_id', emp.employeeId.toString());
-                              onNavigate('admin-employee-timesheet');
-                            }}
-                            className="btn btn-secondary btn-sm"
-                            style={{
-                              padding: '4px 8px',
-                              fontSize: '11.5px',
-                              fontWeight: 700,
-                              color: '#0056B3',
-                              backgroundColor: '#EFF6FF',
-                              borderColor: '#BFDBFE',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px'
-                            }}
-                            title={`Xem bảng chấm công chi tiết của ${emp.fullName}`}
-                          >
-                            <CalendarDays size={13} />
-                            <span>Xem công</span>
-                          </button>
-                        </td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={12} style={{ textAlign: 'center', padding: '36px', color: '#94A3B8' }}>
-                        Không có dữ liệu nhân viên phù hợp bộ lọc
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+      {profileModalEmpId !== null && (
+        <EmployeeProfile360Modal
+          employeeId={profileModalEmpId}
+          isOpen={true}
+          onClose={() => setProfileModalEmpId(null)}
+        />
       )}
-
-      {/* TAB 3: CHI TIẾT CÁC LẦN ĐI TRỄ */}
-      {activeTab === 'late-details' && (
-        <div className="card">
-          <div className="card-header" style={{ padding: '16px 20px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
-              <div>
-                <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#DC2626', margin: 0 }}>
-                  Danh sách chi tiết các lần nhân viên đi trễ — Tháng {selectedMonth}/{selectedYear}
-                </h3>
-                <p style={{ fontSize: '12.5px', color: '#64748B', margin: '3px 0 0' }}>
-                  Mọi lần check-in sau {standardStartTime} được hệ thống tự động ghi nhận số phút trễ và tình trạng giải trình.
-                </p>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div style={{ position: 'relative', width: '220px' }}>
-                  <Search size={14} style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: '#94A3B8' }} />
-                  <input
-                    type="text"
-                    placeholder="Tìm theo mã NV, tên, ngày..."
-                    value={lateSearch}
-                    onChange={(e) => setLateSearch(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '6px 10px 6px 30px',
-                      borderRadius: '8px',
-                      border: '1px solid #CBD5E1',
-                      fontSize: '12.5px'
-                    }}
-                  />
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleExportLateDetailsCsv}
-                  disabled={filteredLateDetails.length === 0}
-                  className="btn btn-secondary btn-sm"
-                  style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 12px', fontSize: '12.5px', fontWeight: 700 }}
-                  title="Xuất file Excel / CSV danh sách đi trễ"
-                >
-                  <FileSpreadsheet size={15} color="#DC2626" />
-                  <span>Xuất Excel / CSV</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="card-body" style={{ padding: 0 }}>
-            <div className="table-container" style={{ border: 'none' }}>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th style={{ width: '50px', textAlign: 'center' }}>STT</th>
-                    <th>Ngày làm việc</th>
-                    <th>Thứ</th>
-                    <th>Mã NV</th>
-                    <th>Họ và tên</th>
-                    <th>Bộ phận</th>
-                    <th style={{ textAlign: 'center' }}>Giờ ca chuẩn</th>
-                    <th style={{ textAlign: 'center', color: '#DC2626' }}>Giờ vào thực tế</th>
-                    <th style={{ textAlign: 'center', color: '#DC2626' }}>Số phút trễ</th>
-                    <th style={{ textAlign: 'center' }}>Giải trình chấm công</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredLateDetails.length > 0 ? (
-                    filteredLateDetails.map((item, idx) => (
-                      <tr key={`${item.employeeCode}_${item.workDate}_${idx}`}>
-                        <td style={{ textAlign: 'center' }}>{idx + 1}</td>
-                        <td style={{ fontWeight: 700 }}>{item.workDateFormatted}</td>
-                        <td style={{ color: '#64748B' }}>{item.dayOfWeek}</td>
-                        <td style={{ fontWeight: 700 }}>{item.employeeCode}</td>
-                        <td style={{ fontWeight: 600 }}>{item.fullName}</td>
-                        <td style={{ color: '#64748B' }}>{item.department}</td>
-                        <td style={{ textAlign: 'center', fontWeight: 600 }}>{item.standardTime}</td>
-                        <td style={{ textAlign: 'center', fontWeight: 800, color: '#DC2626', backgroundColor: '#FEF2F2' }}>
-                          {item.inTime}
-                        </td>
-                        <td style={{ textAlign: 'center', fontWeight: 800, color: '#DC2626' }}>
-                          +{item.lateMinutes} phút
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          {item.hasExplanation ? (
-                            <span
-                              className={`badge ${item.explanationStatus === 'APPROVED' ? 'badge-success' : 'badge-warning'}`}
-                              style={{ fontSize: '11px' }}
-                              title={item.explanationReason || 'Có đơn giải trình'}
-                            >
-                              {item.explanationStatus === 'APPROVED' ? 'Đã duyệt giải trình' : 'Chờ duyệt giải trình'}
-                            </span>
-                          ) : (
-                            <span className="badge badge-neutral" style={{ fontSize: '11px', color: '#94A3B8' }}>
-                              Chưa có giải trình
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={10} style={{ textAlign: 'center', padding: '36px', color: '#16A34A' }}>
-                        <div style={{ fontWeight: 700, fontSize: '14px' }}>Tuyệt vời! Không có lượt đi trễ nào trong danh sách.</div>
-                        <div style={{ fontSize: '12px', color: '#64748B', marginTop: '4px' }}>Tất cả nhân viên đều đến làm đúng giờ quy định.</div>
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 4: ĐIỂM DANH HÔM NAY (REALTIME TODAY) */}
-      {activeTab === 'today' && (
-        <div className="card">
-          <div className="card-header" style={{ padding: '16px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div>
-              <h3 style={{ fontSize: '16px', fontWeight: 800, color: '#0F172A', margin: 0 }}>
-                Tình hình điểm danh thực tế hôm nay — {today.toLocaleDateString('vi-VN')}
-              </h3>
-              <p style={{ fontSize: '12.5px', color: '#64748B', margin: '3px 0 0' }}>
-                Cập nhật tức thời nhân viên đã vào làm, đúng giờ hay đi trễ so với giờ ca {standardStartTime}.
-              </p>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <button
-                type="button"
-                onClick={fetchDashboardData}
-                className="btn btn-secondary btn-sm"
-                style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
-              >
-                <RefreshCw size={13} />
-                <span>Cập nhật realtime</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="card-body" style={{ padding: 0 }}>
-            <div className="table-container" style={{ border: 'none' }}>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th style={{ width: '50px', textAlign: 'center' }}>STT</th>
-                    <th>Mã NV</th>
-                    <th>Họ và tên</th>
-                    <th>Bộ phận</th>
-                    <th style={{ textAlign: 'center' }}>Giờ Check-in</th>
-                    <th style={{ textAlign: 'center' }}>Trạng thái điểm danh</th>
-                    <th style={{ textAlign: 'center' }}>Số phút trễ</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data?.todayStatus && data.todayStatus.length > 0 ? (
-                    data.todayStatus.map((item, idx) => (
-                      <tr key={item.employeeCode}>
-                        <td style={{ textAlign: 'center' }}>{idx + 1}</td>
-                        <td style={{ fontWeight: 700 }}>{item.employeeCode}</td>
-                        <td style={{ fontWeight: 600 }}>{item.fullName}</td>
-                        <td style={{ color: '#64748B' }}>{item.department}</td>
-                        <td style={{ textAlign: 'center', fontWeight: 700 }}>{item.inTime || '---'}</td>
-                        <td style={{ textAlign: 'center' }}>
-                          <span
-                            className={`badge ${item.status === 'Đúng giờ'
-                              ? 'badge-success'
-                              : item.status === 'Đi trễ'
-                                ? 'badge-danger'
-                                : item.status === 'Nghỉ phép'
-                                  ? 'badge-warning'
-                                  : 'badge-neutral'
-                              }`}
-                            style={{ fontSize: '11px', padding: '3px 8px' }}
-                          >
-                            {item.status}
-                          </span>
-                        </td>
-                        <td style={{ textAlign: 'center', fontWeight: 700, color: item.lateMinutes > 0 ? '#DC2626' : '#94A3B8' }}>
-                          {item.lateMinutes > 0 ? `+${item.lateMinutes} phút` : '-'}
-                        </td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={7} style={{ textAlign: 'center', padding: '36px', color: '#94A3B8' }}>
-                        Chưa có dữ liệu điểm danh hôm nay
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      )}
-
     </div>
   );
 };

@@ -2,7 +2,10 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { schedulesApi } from '../../api/client';
-import { WorkSchedule } from '../../types';
+import { CompanyShiftConfig, WorkSchedule } from '../../types';
+import { DataTable, DataTableColumn } from '../../components/DataTable';
+import { TableActionButtons } from '../../components/TableActionButtons';
+import { Skeleton } from '../../components/ui/DesignPrimitives';
 import {
   Calendar as CalendarIcon,
   ChevronLeft,
@@ -53,11 +56,14 @@ export const EmployeeScheduleView: React.FC<EmployeeScheduleViewProps> = ({ onBa
   const [schedules, setSchedules] = useState<WorkSchedule[]>([]);
   const [companyCalendar, setCompanyCalendar] = useState<CompanyCalendarDayItem[]>([]);
   const [employeeInfo, setEmployeeInfo] = useState<any>(null);
+  const [companyShift, setCompanyShift] = useState<CompanyShiftConfig | null>(null);
   const [loading, setLoading] = useState(false);
 
   // Chế độ chọn nhiều ngày để đăng ký (Batch select)
   const [selectedDates, setSelectedDates] = useState<string[]>([]);
-  const [batchShift, setBatchShift] = useState<'FULL' | 'MORNING' | 'AFTERNOON'>('FULL');
+  const [batchShift, setBatchShift] = useState<string>('FULL');
+  const [batchStartTime, setBatchStartTime] = useState<string>('08:00');
+  const [batchEndTime, setBatchEndTime] = useState<string>('17:00');
   const [batchNote, setBatchNote] = useState<string>('');
   const [submittingBatch, setSubmittingBatch] = useState(false);
 
@@ -79,6 +85,19 @@ export const EmployeeScheduleView: React.FC<EmployeeScheduleViewProps> = ({ onBa
       setSchedules(res.schedules || []);
       setCompanyCalendar(res.companyCalendar || []);
       if (res.employee) setEmployeeInfo(res.employee);
+      if (res.companyShift) {
+        setCompanyShift(res.companyShift);
+        const firstOpt = res.companyShift.availableShifts[0];
+        if (firstOpt) {
+          setBatchShift(firstOpt.code);
+          setBatchStartTime(firstOpt.startTime);
+          setBatchEndTime(firstOpt.endTime);
+        } else {
+          setBatchShift('CUSTOM');
+          setBatchStartTime(res.companyShift.shiftStart);
+          setBatchEndTime(res.companyShift.shiftEnd);
+        }
+      }
     } catch (err: any) {
       console.error('Lỗi tải lịch làm việc:', err);
       addToast(err.response?.data?.message || 'Không thể tải lịch làm việc cá nhân.', 'error');
@@ -141,29 +160,49 @@ export const EmployeeScheduleView: React.FC<EmployeeScheduleViewProps> = ({ onBa
   // Thống kê tháng
   const monthStats = useMemo(() => {
     let fullCount = 0;
-    let morningCount = 0;
-    let afternoonCount = 0;
+    let halfOrCustomCount = 0;
+    let totalDays = 0;
+
+    const toMinutes = (hm?: string | null) => {
+      if (!hm || !hm.includes(':')) return null;
+      const [h, m] = hm.split(':').map(Number);
+      return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null;
+    };
+    const compStartMin = toMinutes(companyShift?.shiftStart) ?? 480;
+    const compEndMin = toMinutes(companyShift?.shiftEnd) ?? 1020;
+    const compSpan = Math.max(60, compEndMin - compStartMin);
 
     Object.values(schedulesByDate).forEach(s => {
       const d = s.workDate.split('T')[0];
       const [y, m] = d.split('-').map(Number);
       if (y === currentYear && m === currentMonth) {
-        if (s.shiftCode === 'MORNING') morningCount++;
-        else if (s.shiftCode === 'AFTERNOON') afternoonCount++;
-        else fullCount++;
+        if (s.shiftCode === 'FULL') {
+          fullCount++;
+          totalDays += 1;
+        } else if (s.shiftCode === 'MORNING' || s.shiftCode === 'AFTERNOON' || s.shiftCode === 'EVENING') {
+          halfOrCustomCount++;
+          totalDays += 0.5;
+        } else {
+          const sMin = toMinutes(s.startTime);
+          const eMin = toMinutes(s.endTime);
+          if (sMin !== null && eMin !== null && eMin > sMin && (eMin - sMin) >= compSpan * 0.75) {
+            fullCount++;
+            totalDays += 1;
+          } else {
+            halfOrCustomCount++;
+            totalDays += 0.5;
+          }
+        }
       }
     });
 
-    const totalDays = fullCount + (morningCount + afternoonCount) * 0.5;
-
     return {
-      totalRegistered: fullCount + morningCount + afternoonCount,
+      totalRegistered: fullCount + halfOrCustomCount,
       fullCount,
-      morningCount,
-      afternoonCount,
+      halfOrCustomCount,
       totalDays
     };
-  }, [schedulesByDate, currentYear, currentMonth]);
+  }, [schedulesByDate, currentYear, currentMonth, companyShift]);
 
   // Lưới Calendar Grid 7 cột (Thứ Hai -> Chủ Nhật)
   const calendarGrid = useMemo(() => {
@@ -207,7 +246,7 @@ export const EmployeeScheduleView: React.FC<EmployeeScheduleViewProps> = ({ onBa
   }, [currentYear, currentMonth, schedulesByDate, companyCalByDate, todayStr]);
 
   const currentEmpType = employeeInfo?.employeeType || user?.employeeType || 'STANDARD';
-  const isEligibleForSchedule = currentEmpType === 'PARTTIME' || currentEmpType === 'REMOTE' || user?.role !== 'Employee';
+  const isEligibleForSchedule = currentEmpType === 'PARTTIME' || currentEmpType === 'PARTTIME_HOURLY' || currentEmpType === 'REMOTE' || user?.role !== 'Employee';
 
   // Toggle chọn ngày để đăng ký theo Batch
   const handleToggleSelectDate = (dateStr: string) => {
@@ -257,11 +296,24 @@ export const EmployeeScheduleView: React.FC<EmployeeScheduleViewProps> = ({ onBa
       return;
     }
 
+    if (batchStartTime && batchEndTime) {
+      if (batchStartTime >= batchEndTime) {
+        addToast('Giờ vào làm phải nhỏ hơn giờ tan ca.', 'warning');
+        return;
+      }
+      if (companyShift && (batchStartTime < companyShift.shiftStart || batchEndTime > companyShift.shiftEnd)) {
+        addToast(`Khung giờ ca đăng ký (${batchStartTime} - ${batchEndTime}) phải nằm trong giờ làm việc hội sở (${companyShift.shiftStart} - ${companyShift.shiftEnd}).`, 'warning');
+        return;
+      }
+    }
+
     setSubmittingBatch(true);
     try {
       const res = await schedulesApi.register({
         dates: selectedDates,
         shiftCode: batchShift,
+        startTime: batchStartTime || undefined,
+        endTime: batchEndTime || undefined,
         note: batchNote.trim() || undefined
       });
 
@@ -299,18 +351,55 @@ export const EmployeeScheduleView: React.FC<EmployeeScheduleViewProps> = ({ onBa
     }
   };
 
-  const getShiftBadge = (shiftCode: string) => {
+  const getShiftBadge = (shiftCode: string, startTime?: string | null, endTime?: string | null) => {
+    const opt = companyShift?.availableShifts.find(s => s.code === shiftCode);
+    const timeText = startTime && endTime
+      ? `${startTime}-${endTime}`
+      : (opt ? `${opt.startTime}-${opt.endTime}` : '');
+
     switch (shiftCode) {
       case 'MORNING':
-        return { label: 'Ca sáng (08h-12h)', color: '#0369A1', bg: '#E0F2FE', border: '#BAE6FD' };
+        return {
+          label: timeText ? `Ca sáng (${timeText})` : 'Ca sáng',
+          color: '#0369A1',
+          bg: '#E0F2FE',
+          border: '#BAE6FD'
+        };
       case 'AFTERNOON':
-        return { label: 'Ca chiều (13h-17h)', color: '#92400E', bg: '#FEF3C7', border: '#FDE68A' };
-      default:
-        return { label: 'Cả ngày (08h-17h)', color: '#166534', bg: '#DCFCE7', border: '#BBF7D0' };
+        return {
+          label: timeText ? `Ca chiều (${timeText})` : 'Ca chiều',
+          color: '#92400E',
+          bg: '#FEF3C7',
+          border: '#FDE68A'
+        };
+      case 'EVENING':
+        return {
+          label: timeText ? `Ca tối (${timeText})` : 'Ca tối',
+          color: '#6D28D9',
+          bg: '#EDE9FE',
+          border: '#DDD6FE'
+        };
+      case 'CUSTOM':
+        return {
+          label: timeText ? `Ca riêng (${timeText})` : 'Ca tự chọn',
+          color: '#0F766E',
+          bg: '#CCFBF1',
+          border: '#99F6E4'
+        };
+      default: {
+        const fullLabel = opt?.label || 'Cả ngày';
+        return {
+          label: timeText ? `${fullLabel} (${timeText})` : fullLabel,
+          color: '#166534',
+          bg: '#DCFCE7',
+          border: '#BBF7D0'
+        };
+      }
     }
   };
 
   return (
+    
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px', maxWidth: '1400px', margin: '0 auto', paddingBottom: '80px' }}>
       {/* 1. TOP HEADER CARD */}
       <div
@@ -355,11 +444,11 @@ export const EmployeeScheduleView: React.FC<EmployeeScheduleViewProps> = ({ onBa
                     fontWeight: 700,
                     padding: '2px 8px',
                     borderRadius: '6px',
-                    backgroundColor: employeeInfo.employeeType === 'PARTTIME' ? '#FEF3C7' : (employeeInfo.employeeType === 'REMOTE' ? '#E0F2FE' : '#F1F5F9'),
-                    color: employeeInfo.employeeType === 'PARTTIME' ? '#92400E' : (employeeInfo.employeeType === 'REMOTE' ? '#0369A1' : '#475569')
+                    backgroundColor: employeeInfo.employeeType === 'PARTTIME_HOURLY' ? '#F3E8FF' : (employeeInfo.employeeType === 'PARTTIME' ? '#FEF3C7' : (employeeInfo.employeeType === 'REMOTE' ? '#E0F2FE' : '#F1F5F9')),
+                    color: employeeInfo.employeeType === 'PARTTIME_HOURLY' ? '#6B21A8' : (employeeInfo.employeeType === 'PARTTIME' ? '#92400E' : (employeeInfo.employeeType === 'REMOTE' ? '#0369A1' : '#475569'))
                   }}
                 >
-                  {employeeInfo.employeeType === 'PARTTIME' ? 'Nhân sự Part-time' : (employeeInfo.employeeType === 'REMOTE' ? 'Nhân sự Remote' : 'Nhân sự Tiêu chuẩn')}
+                  {employeeInfo.employeeType === 'PARTTIME_HOURLY' ? 'Part-time (Theo giờ)' : (employeeInfo.employeeType === 'PARTTIME' ? 'Part-time (Theo ngày)' : (employeeInfo.employeeType === 'REMOTE' ? 'Nhân sự Remote' : 'Nhân sự Tiêu chuẩn'))}
                 </span>
               )}
             </div>
@@ -527,24 +616,26 @@ export const EmployeeScheduleView: React.FC<EmployeeScheduleViewProps> = ({ onBa
         </div>
 
         <div style={{ backgroundColor: '#FFFFFF', borderRadius: '12px', border: '1px solid #E2E8F0', padding: '16px 20px', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
-          <div style={{ fontSize: '12px', fontWeight: 600, color: '#64748B' }}>Ca Cả Ngày (08:00 - 17:00)</div>
+          <div style={{ fontSize: '12px', fontWeight: 600, color: '#64748B' }}>
+            {companyShift ? `Toàn Ca (${companyShift.shiftStart} - ${companyShift.shiftEnd})` : 'Ca Tiêu Chuẩn'}
+          </div>
           <div style={{ fontSize: '24px', fontWeight: 800, color: '#16A34A', marginTop: '4px' }}>
             {monthStats.fullCount}
             <span style={{ fontSize: '13px', fontWeight: 600, color: '#64748B' }}> ngày</span>
           </div>
           <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
-            Ca tiêu chuẩn 1.0 công
+            Làm toàn bộ khung giờ hội sở
           </div>
         </div>
 
         <div style={{ backgroundColor: '#FFFFFF', borderRadius: '12px', border: '1px solid #E2E8F0', padding: '16px 20px', boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
-          <div style={{ fontSize: '12px', fontWeight: 600, color: '#64748B' }}>Ca Sáng / Ca Chiều</div>
+          <div style={{ fontSize: '12px', fontWeight: 600, color: '#64748B' }}>Ca Theo Buổi / Tự Chọn Giờ</div>
           <div style={{ fontSize: '24px', fontWeight: 800, color: '#D97706', marginTop: '4px' }}>
-            {monthStats.morningCount + monthStats.afternoonCount}
-            <span style={{ fontSize: '13px', fontWeight: 600, color: '#64748B' }}> buổi</span>
+            {monthStats.halfOrCustomCount}
+            <span style={{ fontSize: '13px', fontWeight: 600, color: '#64748B' }}> ca</span>
           </div>
           <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
-            Sáng: {monthStats.morningCount} · Chiều: {monthStats.afternoonCount} (0.5 công/buổi)
+            Đăng ký theo buổi hoặc khung giờ riêng
           </div>
         </div>
 
@@ -634,13 +725,15 @@ export const EmployeeScheduleView: React.FC<EmployeeScheduleViewProps> = ({ onBa
       {viewMode === 'grid' && (
         <div
           style={{
-            backgroundColor: '#FFFFFF',
-            borderRadius: '14px',
-            border: '1px solid #E2E8F0',
+            backgroundColor: 'var(--color-surface-card)',
+            borderRadius: 'var(--radius-sm)',
+            border: '1px solid var(--color-border-subtle)',
             padding: '16px',
-            boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
+            boxShadow: 'var(--shadow-1)',
+            overflowX: 'auto'
           }}
         >
+          <div style={{ minWidth: '720px' }}>
           {/* Thứ trong tuần */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '8px', marginBottom: '8px', textAlign: 'center' }}>
             {['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật'].map((dayName, idx) => (
@@ -663,9 +756,10 @@ export const EmployeeScheduleView: React.FC<EmployeeScheduleViewProps> = ({ onBa
 
           {/* Ô ngày trong tháng */}
           {loading ? (
-            <div style={{ padding: '60px', textAlign: 'center', color: '#64748B' }}>
-              <RefreshCw size={28} className="animate-spin" style={{ margin: '0 auto 10px auto', display: 'block', color: '#2563EB' }} />
-              Đang tải lịch Tháng {currentMonth}/{currentYear}...
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '8px' }} role="status" aria-label={`Đang tải lịch Tháng ${currentMonth}/${currentYear}`}>
+              {Array.from({ length: 28 }).map((_, i) => (
+                <Skeleton key={i} height={96} />
+              ))}
             </div>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '8px' }}>
@@ -691,7 +785,7 @@ export const EmployeeScheduleView: React.FC<EmployeeScheduleViewProps> = ({ onBa
                 const isWeeklyOff = companyDay && companyDay.dayType === 3;
                 const isHalfWork = companyDay && companyDay.dayType === 2;
 
-                const shiftInfo = schedule ? getShiftBadge(schedule.shiftCode) : null;
+                const shiftInfo = schedule ? getShiftBadge(schedule.shiftCode, schedule.startTime, schedule.endTime) : null;
 
                 // Border & Background style
                 let cellBg = '#FFFFFF';
@@ -861,117 +955,125 @@ export const EmployeeScheduleView: React.FC<EmployeeScheduleViewProps> = ({ onBa
               })}
             </div>
           )}
+          </div>
         </div>
       )}
 
       {/* 5. CHẾ ĐỘ XEM BẢNG (TABLE VIEW) */}
       {viewMode === 'table' && (
-        <div style={{ backgroundColor: '#FFFFFF', borderRadius: '14px', border: '1px solid #E2E8F0', overflow: 'hidden', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-          <div style={{ padding: '16px 20px', borderBottom: '1px solid #E2E8F0', fontWeight: 700, fontSize: '14px', color: '#0F172A', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span>Danh sách các ngày đã đăng ký trong Tháng {currentMonth}/{currentYear} ({monthStats.totalRegistered} ngày)</span>
-          </div>
-
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-              <thead>
-                <tr style={{ backgroundColor: '#F8FAFC', borderBottom: '1px solid #E2E8F0', color: '#475569', textAlign: 'left' }}>
-                  <th style={{ padding: '12px 16px', width: '60px' }}>STT</th>
-                  <th style={{ padding: '12px 16px', width: '130px' }}>Ngày làm việc</th>
-                  <th style={{ padding: '12px 16px', width: '160px' }}>Ca đăng ký</th>
-                  <th style={{ padding: '12px 16px' }}>Chỗ làm việc / Ghi chú</th>
-                  <th style={{ padding: '12px 16px', width: '130px' }}>Trạng thái</th>
-                  <th style={{ padding: '12px 16px', width: '100px', textAlign: 'right' }}>Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {schedules.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} style={{ padding: '40px', textAlign: 'center', color: '#94A3B8' }}>
-                      Chưa có lịch làm việc nào được đăng ký trong tháng này.
-                    </td>
-                  </tr>
+        <DataTable<WorkSchedule>
+          data={schedules}
+          emptyMessage="Chưa có lịch làm việc nào được đăng ký trong tháng này."
+          rowKey={(s) => s.scheduleId}
+          itemLabel="ngày đăng ký"
+          defaultPageSize={15}
+          toolbar={
+            <div style={{ fontWeight: 700, fontSize: '14px', color: '#0F172A' }}>
+              Danh sách các ngày đã đăng ký trong Tháng {currentMonth}/{currentYear} ({monthStats.totalRegistered} ngày)
+            </div>
+          }
+          columns={[
+            {
+              key: 'stt',
+              header: 'STT',
+              width: 56,
+              align: 'center',
+              render: (_s, idx) => <span style={{ color: '#94A3B8' }}>{idx + 1}</span>,
+            },
+            {
+              key: 'date',
+              header: 'Ngày làm việc',
+              width: 145,
+              nowrap: true,
+              render: (s) => {
+                const dStr = s.workDate.split('T')[0];
+                return (
+                  <span style={{ fontWeight: 700, color: '#0F172A' }}>
+                    {dStr.split('-').reverse().join('/')}
+                    {dStr === todayStr && (
+                      <span style={{ marginLeft: '6px', fontSize: '10px', color: '#2563EB', backgroundColor: '#EFF6FF', padding: '1px 5px', borderRadius: '4px' }}>
+                        Hôm nay
+                      </span>
+                    )}
+                  </span>
+                );
+              },
+            },
+            {
+              key: 'shift',
+              header: 'Ca đăng ký',
+              width: 170,
+              nowrap: true,
+              render: (s) => {
+                const shift = getShiftBadge(s.shiftCode, s.startTime, s.endTime);
+                return (
+                  <span
+                    style={{
+                      fontSize: '12px',
+                      fontWeight: 700,
+                      color: shift.color,
+                      backgroundColor: shift.bg,
+                      border: `1px solid ${shift.border}`,
+                      padding: '2px 8px',
+                      borderRadius: '6px',
+                    }}
+                  >
+                    {shift.label}
+                  </span>
+                );
+              },
+            },
+            {
+              key: 'note',
+              header: 'Chỗ làm việc / Ghi chú',
+              render: (s) =>
+                s.note ? (
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#334155' }}>
+                    <MapPin size={13} color="#0056B3" />
+                    <span>{s.note}</span>
+                  </span>
                 ) : (
-                  schedules.map((s, idx) => {
-                    const dStr = s.workDate.split('T')[0];
-                    const isPast = dStr < todayStr;
-                    const shift = getShiftBadge(s.shiftCode);
-
-                    return (
-                      <tr key={s.scheduleId} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                        <td style={{ padding: '12px 16px', color: '#94A3B8' }}>{idx + 1}</td>
-                        <td style={{ padding: '12px 16px', fontWeight: 700, color: '#0F172A' }}>
-                          {dStr.split('-').reverse().join('/')}
-                          {dStr === todayStr && (
-                            <span style={{ marginLeft: '6px', fontSize: '10px', color: '#2563EB', backgroundColor: '#EFF6FF', padding: '1px 5px', borderRadius: '4px' }}>
-                              Hôm nay
-                            </span>
-                          )}
-                        </td>
-                        <td style={{ padding: '12px 16px' }}>
-                          <span
-                            style={{
-                              fontSize: '12px',
-                              fontWeight: 700,
-                              color: shift.color,
-                              backgroundColor: shift.bg,
-                              border: `1px solid ${shift.border}`,
-                              padding: '2px 8px',
-                              borderRadius: '6px'
-                            }}
-                          >
-                            {shift.label}
-                          </span>
-                        </td>
-                        <td style={{ padding: '12px 16px', color: '#334155' }}>
-                          {s.note ? (
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                              <MapPin size={13} color="#0056B3" />
-                              <span>{s.note}</span>
-                            </span>
-                          ) : (
-                            <span style={{ color: '#94A3B8' }}>Mặc định hội sở</span>
-                          )}
-                        </td>
-                        <td style={{ padding: '12px 16px' }}>
-                          {isPast ? (
-                            <span style={{ fontSize: '11px', color: '#64748B', backgroundColor: '#F1F5F9', padding: '2px 6px', borderRadius: '4px' }}>
-                              Đã hoàn thành
-                            </span>
-                          ) : (
-                            <span style={{ fontSize: '11px', fontWeight: 700, color: '#16A34A', backgroundColor: '#F0FDF4', padding: '2px 6px', borderRadius: '4px' }}>
-                              Sắp diễn ra
-                            </span>
-                          )}
-                        </td>
-                        <td style={{ padding: '12px 16px', textAlign: 'right' }}>
-                          {!isPast && (
-                            <button
-                              type="button"
-                              onClick={() => handleCancelSchedule(s.scheduleId, dStr)}
-                              disabled={cancellingId === s.scheduleId}
-                              style={{
-                                padding: '4px 8px',
-                                fontSize: '12px',
-                                color: '#DC2626',
-                                backgroundColor: '#FEF2F2',
-                                border: '1px solid #FECACA',
-                                borderRadius: '6px',
-                                cursor: 'pointer'
-                              }}
-                              title="Hủy lịch này"
-                            >
-                              Hủy
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                  <span style={{ color: '#94A3B8' }}>Mặc định hội sở</span>
+                ),
+            },
+            {
+              key: 'status',
+              header: 'Trạng thái',
+              width: 130,
+              nowrap: true,
+              render: (s) => {
+                const isPast = s.workDate.split('T')[0] < todayStr;
+                return isPast ? (
+                  <span style={{ fontSize: '11px', color: '#64748B', backgroundColor: '#F1F5F9', padding: '2px 6px', borderRadius: '4px' }}>
+                    Đã hoàn thành
+                  </span>
+                ) : (
+                  <span style={{ fontSize: '11px', fontWeight: 700, color: '#16A34A', backgroundColor: '#F0FDF4', padding: '2px 6px', borderRadius: '4px' }}>
+                    Sắp diễn ra
+                  </span>
+                );
+              },
+            },
+            {
+              key: 'actions',
+              header: 'Thao tác',
+              width: 85,
+              align: 'right',
+              nowrap: true,
+              render: (s) => {
+                const dStr = s.workDate.split('T')[0];
+                const isPast = dStr < todayStr;
+                return (
+                  <TableActionButtons
+                    onDelete={!isPast ? () => handleCancelSchedule(s.scheduleId, dStr) : undefined}
+                    deleteDisabled={cancellingId === s.scheduleId}
+                    deleteTitle="Hủy lịch làm việc này"
+                  />
+                );
+              },
+            },
+          ] as DataTableColumn<WorkSchedule>[]}
+        />
       )}
 
       {/* 6. FLOATING BATCH REGISTRATION BAR KHI CÓ NGÀY ĐƯỢC CHỌN */}
@@ -1036,16 +1138,24 @@ export const EmployeeScheduleView: React.FC<EmployeeScheduleViewProps> = ({ onBa
             </button>
           </div>
 
-          {/* Form chọn Ca & Chỗ làm */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px', alignItems: 'center' }}>
+          {/* Form chọn Ca & Giờ làm & Chỗ làm */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '12px', alignItems: 'end' }}>
             {/* Chọn ca */}
             <div>
               <label style={{ fontSize: '12px', fontWeight: 600, color: '#94A3B8', display: 'block', marginBottom: '4px' }}>
-                Ca làm việc
+                Ca làm việc {companyShift ? `(${companyShift.shiftStart} - ${companyShift.shiftEnd})` : ''}
               </label>
               <select
                 value={batchShift}
-                onChange={e => setBatchShift(e.target.value as any)}
+                onChange={e => {
+                  const code = e.target.value;
+                  setBatchShift(code);
+                  const found = companyShift?.availableShifts.find(s => s.code === code);
+                  if (found) {
+                    setBatchStartTime(found.startTime);
+                    setBatchEndTime(found.endTime);
+                  }
+                }}
                 style={{
                   width: '100%',
                   padding: '8px 12px',
@@ -1057,10 +1167,69 @@ export const EmployeeScheduleView: React.FC<EmployeeScheduleViewProps> = ({ onBa
                   fontWeight: 700
                 }}
               >
-                <option value="FULL">Cả ngày (08:00 - 17:00)</option>
-                <option value="MORNING">Ca sáng (08:00 - 12:00)</option>
-                <option value="AFTERNOON">Ca chiều (13:00 - 17:00)</option>
+                {(companyShift?.availableShifts || []).map(opt => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.label} ({opt.startTime} - {opt.endTime})
+                  </option>
+                ))}
+                <option value="CUSTOM">Tự chọn giờ vào / tan ca...</option>
               </select>
+            </div>
+
+            {/* Giờ vào / Giờ tan ca */}
+            <div>
+              <label style={{ fontSize: '12px', fontWeight: 600, color: '#94A3B8', display: 'block', marginBottom: '4px' }}>
+                Thời gian ca (Vào – Ra)
+              </label>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                <input
+                  type="time"
+                  value={batchStartTime}
+                  min={companyShift?.shiftStart}
+                  max={companyShift?.shiftEnd}
+                  onChange={e => {
+                    const nextStart = e.target.value;
+                    setBatchStartTime(nextStart);
+                    const matched = companyShift?.availableShifts.find(s => s.startTime === nextStart && s.endTime === batchEndTime);
+                    setBatchShift(matched ? matched.code : 'CUSTOM');
+                  }}
+                  style={{
+                    flex: 1,
+                    minWidth: '92px',
+                    padding: '7px 8px',
+                    backgroundColor: '#1E293B',
+                    border: '1px solid #475569',
+                    borderRadius: '8px',
+                    color: '#FFFFFF',
+                    fontSize: '13px',
+                    fontWeight: 700
+                  }}
+                />
+                <span style={{ color: '#94A3B8', fontWeight: 700 }}>–</span>
+                <input
+                  type="time"
+                  value={batchEndTime}
+                  min={companyShift?.shiftStart}
+                  max={companyShift?.shiftEnd}
+                  onChange={e => {
+                    const nextEnd = e.target.value;
+                    setBatchEndTime(nextEnd);
+                    const matched = companyShift?.availableShifts.find(s => s.startTime === batchStartTime && s.endTime === nextEnd);
+                    setBatchShift(matched ? matched.code : 'CUSTOM');
+                  }}
+                  style={{
+                    flex: 1,
+                    minWidth: '92px',
+                    padding: '7px 8px',
+                    backgroundColor: '#1E293B',
+                    border: '1px solid #475569',
+                    borderRadius: '8px',
+                    color: '#FFFFFF',
+                    fontSize: '13px',
+                    fontWeight: 700
+                  }}
+                />
+              </div>
             </div>
 
             {/* Chỗ làm / Ghi chú */}
@@ -1086,7 +1255,7 @@ export const EmployeeScheduleView: React.FC<EmployeeScheduleViewProps> = ({ onBa
             </div>
 
             {/* Nút hành động */}
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '8px', marginTop: '18px' }}>
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: '8px' }}>
               <button
                 type="button"
                 onClick={handleConfirmBatchRegister}
@@ -1204,7 +1373,7 @@ export const EmployeeScheduleView: React.FC<EmployeeScheduleViewProps> = ({ onBa
               <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 14px', backgroundColor: '#F8FAFC', borderRadius: '8px' }}>
                 <span style={{ color: '#64748B' }}>Ca đăng ký:</span>
                 <span style={{ fontWeight: 700, color: '#16A34A' }}>
-                  {getShiftBadge(viewingSchedule.shiftCode).label}
+                  {getShiftBadge(viewingSchedule.shiftCode, viewingSchedule.startTime, viewingSchedule.endTime).label}
                 </span>
               </div>
 

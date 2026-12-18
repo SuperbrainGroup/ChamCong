@@ -5,6 +5,9 @@ import { useToast } from '../../context/ToastContext';
 import { LaborContract, SocialInsurance, InsuranceHistory, Employee } from '../../types';
 import { PageHeader } from '../../components/PageHeader';
 import { AdminModal } from '../../components/AdminModal';
+import { DateInput } from '../../components/DateInput';
+import { DataTable, DataTableColumn } from '../../components/DataTable';
+import { TableActionButtons } from '../../components/TableActionButtons';
 import {
   Shield,
   FileText,
@@ -46,8 +49,7 @@ export const ContractsAndInsuranceManager: React.FC<ContractsAndInsuranceManager
   const [signDate, setSignDate] = useState(new Date().toISOString().split('T')[0]);
   const [effectiveDate, setEffectiveDate] = useState(new Date().toISOString().split('T')[0]);
   const [expiryDate, setExpiryDate] = useState('');
-  const [baseSalary, setBaseSalary] = useState<number>(10000000);
-  const [allowanceTotal, setAllowanceTotal] = useState<number>(1500000);
+  const [insuranceSalary, setInsuranceSalary] = useState<number>(5000000);
   const [parentContractId, setParentContractId] = useState<number | undefined>(undefined);
   const [savingContract, setSavingContract] = useState(false);
 
@@ -148,8 +150,9 @@ export const ContractsAndInsuranceManager: React.FC<ContractsAndInsuranceManager
         signDate,
         effectiveDate,
         expiryDate: expiryDate || null,
-        baseSalary,
-        allowanceTotal,
+        insuranceSalary,
+        baseSalary: insuranceSalary,
+        allowanceTotal: 0,
         status: 'ACTIVE'
       });
       toast.success('Tạo hợp đồng thành công và đã tự động đồng bộ hồ sơ nhân sự!');
@@ -257,8 +260,8 @@ export const ContractsAndInsuranceManager: React.FC<ContractsAndInsuranceManager
   const filteredContracts = contracts.filter(c => {
     const kw = contractSearch.toLowerCase();
     const matchKw = (c.contractNumber || '').toLowerCase().includes(kw) ||
-                    (c.employeeCode || '').toLowerCase().includes(kw) ||
-                    (c.employeeName || '').toLowerCase().includes(kw);
+      (c.employeeCode || '').toLowerCase().includes(kw) ||
+      (c.employeeName || '').toLowerCase().includes(kw);
     if (!matchKw) return false;
 
     if (contractFilter === 'EXPIRING') {
@@ -443,33 +446,45 @@ export const ContractsAndInsuranceManager: React.FC<ContractsAndInsuranceManager
         </div>
       </div>
 
-      {/* 3. TABS SWITCHER ĐỒNG BỘ */}
-      <div className="flex gap-2 border-b border-slate-200 pb-0 flex-wrap">
+      {/* Tabs Switcher */}
+      <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--neutral-200)', paddingBottom: '8px', flexWrap: 'wrap' }}>
         <button
-          className={`flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold border-b-2 transition-all ${activeTab === 'contracts' ? 'border-[#0056B3] text-[#0056B3] bg-blue-50/50' : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50'}`}
+          type="button"
+          className={`btn btn-sm ${activeTab === 'contracts' ? 'btn-primary' : 'btn-secondary'}`}
           onClick={() => setActiveTab('contracts')}
+          style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
         >
           <FileText size={15} />
           <span>Hợp Đồng Lao Động ({contracts.length})</span>
           {expiringCount > 0 && (
-            <span className="bg-amber-100 text-amber-800 text-[11px] font-black px-1.5 py-0.5 rounded-full ml-1">
+            <span
+              className="text-[11px] font-black px-1.5 py-0.5 rounded-full ml-0.5"
+              style={{
+                backgroundColor: activeTab === 'contracts' ? 'rgba(255,255,255,0.22)' : '#FEF3C7',
+                color: activeTab === 'contracts' ? '#FFFFFF' : '#92400E',
+              }}
+            >
               {expiringCount} sắp hết hạn
             </span>
           )}
         </button>
         <button
-          className={`flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold border-b-2 transition-all ${activeTab === 'insurances' ? 'border-[#0056B3] text-[#0056B3] bg-blue-50/50' : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50'}`}
+          type="button"
+          className={`btn btn-sm ${activeTab === 'insurances' ? 'btn-primary' : 'btn-secondary'}`}
           onClick={() => setActiveTab('insurances')}
+          style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
         >
           <CreditCard size={15} />
-          <span>Sổ BHXH & Thẻ BHYT ({insurances.length})</span>
+          <span>Sổ BHXH &amp; Thẻ BHYT ({insurances.length})</span>
         </button>
         <button
-          className={`flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold border-b-2 transition-all ${activeTab === 'histories' ? 'border-[#0056B3] text-[#0056B3] bg-blue-50/50' : 'border-transparent text-slate-600 hover:text-slate-900 hover:bg-slate-50'}`}
+          type="button"
+          className={`btn btn-sm ${activeTab === 'histories' ? 'btn-primary' : 'btn-secondary'}`}
           onClick={() => setActiveTab('histories')}
+          style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
         >
           <RefreshCw size={15} />
-          <span>Biến Động BHXH & Đối Chiếu Nghỉ KL ({histories.length})</span>
+          <span>Biến Động BHXH &amp; Đối Chiếu Nghỉ KL ({histories.length})</span>
         </button>
       </div>
 
@@ -551,126 +566,156 @@ export const ContractsAndInsuranceManager: React.FC<ContractsAndInsuranceManager
             </div>
 
             {/* BẢNG DANH SÁCH HỢP ĐỒNG */}
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider text-[11px]">
-                    <th className="py-3 px-4 w-32">Số Hợp Đồng</th>
-                    <th className="py-3 px-3">Nhân Viên</th>
-                    <th className="py-3 px-3">Loại Hợp Đồng</th>
-                    <th className="py-3 px-3">Thời Hạn Hiệu Lực</th>
-                    <th className="py-3 px-3">Mức Lương & Phụ Cấp</th>
-                    <th className="py-3 px-3">Tệp Đính Kèm</th>
-                    <th className="py-3 px-3">Trạng Thái</th>
-                    <th className="py-3 px-4 text-right w-24">Thao Tác</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {loadingContracts ? (
-                    <tr>
-                      <td colSpan={8} className="text-center py-10 text-slate-400">
-                        <RefreshCw className="w-5 h-5 animate-spin mx-auto mb-2 text-[#0056B3]" />
-                        <span className="text-xs font-semibold">Đang tải danh sách hợp đồng lao động...</span>
-                      </td>
-                    </tr>
-                  ) : filteredContracts.length > 0 ? (
-                    filteredContracts.map(c => {
-                      const isExpiringSoon = c.status === 'ACTIVE' && c.expiryDate && c.expiryDate >= today && c.expiryDate <= target30Days;
-                      return (
-                        <tr
-                          key={c.id}
-                          className={`hover:bg-slate-50/70 transition-colors ${isExpiringSoon ? 'bg-amber-50/40' : ''}`}
-                        >
-                          <td className="py-3.5 px-4 font-mono font-black text-[#0056B3]">
-                            <div>{c.contractNumber}</div>
-                            {c.parentContractId && (
-                              <span className="text-[11px] text-slate-400 font-normal">
-                                Phụ lục HĐ #{c.parentContractId}
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-3.5 px-3">
-                            <div className="font-bold text-slate-900">{c.employeeName}</div>
-                            <div className="font-mono text-[11px] text-slate-400">{c.employeeCode}</div>
-                          </td>
-                          <td className="py-3.5 px-3">{getContractTypeBadge(c.contractType)}</td>
-                          <td className="py-3.5 px-3">
-                            <div className="text-xs">
-                              <span className="text-slate-600">{c.effectiveDate.split('T')[0]}</span>
-                              <span className="text-slate-300 mx-1">→</span>
-                              <span className={`font-semibold ${isExpiringSoon ? 'text-amber-700 font-black' : 'text-slate-800'}`}>
-                                {c.expiryDate ? c.expiryDate.split('T')[0] : 'Vô thời hạn'}
-                              </span>
-                            </div>
-                            {isExpiringSoon && (
-                              <span className="inline-flex items-center gap-1 text-[11px] font-black bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded mt-1">
-                                <Clock className="w-3 h-3" /> Sắp hết hạn
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-3.5 px-3">
-                            <div className="font-black text-slate-900">
-                              {c.baseSalary ? `${c.baseSalary.toLocaleString('vi-VN')} đ` : '—'}
-                            </div>
-                            <div className="text-[11px] text-slate-400">
-                              Phụ cấp: {c.allowanceTotal ? `${c.allowanceTotal.toLocaleString('vi-VN')} đ` : '0 đ'}
-                            </div>
-                          </td>
-                          <td className="py-3.5 px-3">
-                            {c.scanFileUrl ? (
-                              <a
-                                href={c.scanFileUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-[#0056B3] font-bold hover:underline text-xs"
-                              >
-                                <ExternalLink className="w-3.5 h-3.5" />
-                                <span>Xem bản scan</span>
-                              </a>
-                            ) : (
-                              <label
-                                className="cursor-pointer inline-flex items-center gap-1 text-slate-500 hover:text-[#0056B3] text-xs transition-colors"
-                                title="Tải file scan PDF hoặc ảnh hợp đồng"
-                              >
-                                <Upload className="w-3.5 h-3.5" />
-                                <span>Tải lên</span>
-                                <input
-                                  type="file"
-                                  className="hidden"
-                                  accept=".pdf,image/*"
-                                  onChange={e => {
-                                    if (e.target.files && e.target.files[0]) {
-                                      handleUploadContractScan(c.id, e.target.files[0]);
-                                    }
-                                  }}
-                                />
-                              </label>
-                            )}
-                          </td>
-                          <td className="py-3.5 px-3">{getStatusBadge(c.status)}</td>
-                          <td className="py-3.5 px-4 text-right">
-                            {c.status === 'DRAFT' && (
-                              <button
-                                onClick={() => handleActivateContract(c.id)}
-                                className="btn btn-primary btn-sm"
-                              >
-                                Kích hoạt
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })
-                  ) : (
-                    <tr>
-                      <td colSpan={8} className="text-center py-10 text-slate-400 text-xs">
-                        Không tìm thấy hợp đồng nào phù hợp với bộ lọc.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+            <DataTable<LaborContract>
+              flat
+              data={filteredContracts}
+              loading={loadingContracts}
+              loadingText="Đang tải danh sách hợp đồng lao động..."
+              emptyMessage="Không tìm thấy hợp đồng nào phù hợp với bộ lọc."
+              rowKey={(c) => c.id}
+              itemLabel="hợp đồng"
+              rowClassName={(c) => {
+                const isExpiringSoon = c.status === 'ACTIVE' && c.expiryDate && c.expiryDate >= today && c.expiryDate <= target30Days;
+                return isExpiringSoon ? 'bg-amber-50/40' : '';
+              }}
+              columns={[
+                {
+                  key: 'contractNumber',
+                  header: 'Số Hợp Đồng',
+                  width: 140,
+                  render: (c) => (
+                    <div className="font-mono font-black text-[#0056B3]">
+                      <div>{c.contractNumber}</div>
+                      {c.parentContractId && (
+                        <span className="text-[11px] text-slate-400 font-normal">
+                          Phụ lục HĐ #{c.parentContractId}
+                        </span>
+                      )}
+                    </div>
+                  ),
+                },
+                {
+                  key: 'employee',
+                  header: 'Nhân Viên',
+                  render: (c) => (
+                    <div>
+                      <div className="font-bold text-slate-900">{c.employeeName}</div>
+                      <div className="font-mono text-[11px] text-slate-400">{c.employeeCode}</div>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'type',
+                  header: 'Loại Hợp Đồng',
+                  nowrap: true,
+                  render: (c) => getContractTypeBadge(c.contractType),
+                },
+                {
+                  key: 'period',
+                  header: 'Thời Hạn Hiệu Lực',
+                  render: (c) => {
+                    const isExpiringSoon = c.status === 'ACTIVE' && c.expiryDate && c.expiryDate >= today && c.expiryDate <= target30Days;
+                    return (
+                      <div>
+                        <div className="text-xs">
+                          <span className="text-slate-600">{c.effectiveDate.split('T')[0]}</span>
+                          <span className="text-slate-300 mx-1">→</span>
+                          <span className={`font-semibold ${isExpiringSoon ? 'text-amber-700 font-black' : 'text-slate-800'}`}>
+                            {c.expiryDate ? c.expiryDate.split('T')[0] : 'Vô thời hạn'}
+                          </span>
+                        </div>
+                        {isExpiringSoon && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-black bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded mt-1">
+                            <Clock className="w-3 h-3" /> Sắp hết hạn
+                          </span>
+                        )}
+                      </div>
+                    );
+                  },
+                },
+                {
+                  key: 'insuranceSalary',
+                  header: 'Lương Đóng Bảo Hiểm',
+                  nowrap: true,
+                  render: (c) => {
+                    const insSalary = c.insuranceSalary ?? c.baseSalary ?? 0;
+                    return (
+                      <div>
+                        <div className="font-black text-slate-900">
+                          {insSalary > 0 ? `${insSalary.toLocaleString('vi-VN')} đ` : '—'}
+                        </div>
+                        <div className="text-[11px] text-slate-400">Lương đóng BHXH</div>
+                      </div>
+                    );
+                  },
+                },
+                {
+                  key: 'scan',
+                  header: 'Tệp Đính Kèm',
+                  nowrap: true,
+                  render: (c) =>
+                    c.scanFileUrl ? (
+                      <a
+                        href={c.scanFileUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[#0056B3] font-bold hover:underline text-xs"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Xem bản scan</span>
+                      </a>
+                    ) : (
+                      <label
+                        className="cursor-pointer inline-flex items-center gap-1 text-slate-500 hover:text-[#0056B3] text-xs transition-colors"
+                        title="Tải file scan PDF hoặc ảnh hợp đồng"
+                      >
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>Tải lên</span>
+                        <input
+                          type="file"
+                          className="hidden"
+                          accept=".pdf,image/*"
+                          onChange={(e) => {
+                            if (e.target.files && e.target.files[0]) {
+                              handleUploadContractScan(c.id, e.target.files[0]);
+                            }
+                          }}
+                        />
+                      </label>
+                    ),
+                },
+                {
+                  key: 'status',
+                  header: 'Trạng Thái',
+                  nowrap: true,
+                  render: (c) => getStatusBadge(c.status),
+                },
+                {
+                  key: 'actions',
+                  header: 'Thao Tác',
+                  width: 90,
+                  align: 'right',
+                  nowrap: true,
+                  render: (c) => (
+                    <TableActionButtons
+                      extraActions={
+                        c.status === 'DRAFT'
+                          ? [
+                              {
+                                key: 'activate',
+                                label: 'Kích hoạt hợp đồng',
+                                icon: <CheckCircle2 size={14} />,
+                                variant: 'success',
+                                onClick: () => handleActivateContract(c.id),
+                              },
+                            ]
+                          : []
+                      }
+                    />
+                  ),
+                },
+              ] as DataTableColumn<LaborContract>[]}
+            />
           </div>
         </div>
       )}
@@ -695,84 +740,100 @@ export const ContractsAndInsuranceManager: React.FC<ContractsAndInsuranceManager
             </div>
           </div>
 
-          <div className="table-container" style={{ border: 'none', borderRadius: 0 }}>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Nhân Sự</th>
-                  <th>Số Sổ BHXH</th>
-                  <th>Số Thẻ BHYT</th>
-                  <th>Nơi KCB Ban Đầu</th>
-                  <th>Lương Đóng BH</th>
-                  <th>Tình Trạng Sổ</th>
-                  <th>Tham Gia BH</th>
-                  <th style={{ textAlign: 'right', width: '80px' }}>Thao Tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {loadingInsurances ? (
-                  <tr>
-                    <td colSpan={8} style={{ textAlign: 'center', padding: '36px', color: '#64748B' }}>
-                      <RefreshCw size={20} className="animate-spin" style={{ margin: '0 auto 8px auto', display: 'block', color: '#0056B3' }} />
-                      Đang tải thông tin sổ BHXH & thẻ BHYT...
-                    </td>
-                  </tr>
-                ) : insurances.length > 0 ? (
-                  insurances
-                    .filter(i => {
-                      const kw = insuranceSearch.toLowerCase();
-                      return (i.employeeName || '').toLowerCase().includes(kw) ||
-                             (i.employeeCode || '').toLowerCase().includes(kw) ||
-                             (i.socialInsuranceNo || '').toLowerCase().includes(kw);
-                    })
-                    .map(i => (
-                      <tr key={i.employeeId}>
-                        <td>
-                          <div style={{ fontWeight: 700, color: '#0F172A' }}>{i.employeeName}</div>
-                          <div style={{ fontFamily: 'monospace', fontSize: '11px', color: '#64748B' }}>{i.employeeCode}</div>
-                        </td>
-                        <td style={{ fontFamily: 'monospace', fontWeight: 700 }}>{i.socialInsuranceNo || '—'}</td>
-                        <td style={{ fontFamily: 'monospace' }}>{i.healthInsuranceNo || '—'}</td>
-                        <td>
-                          <div style={{ fontSize: '13px', fontWeight: 500 }}>{i.hospitalName || '—'}</div>
-                          {i.hospitalCode && (
-                            <span style={{ fontSize: '11px', color: '#64748B', fontFamily: 'monospace' }}>Mã BV: {i.hospitalCode}</span>
-                          )}
-                        </td>
-                        <td style={{ fontWeight: 800, color: '#E31837' }}>
-                          {i.currentInsuredSalary ? `${i.currentInsuredSalary.toLocaleString('vi-VN')} đ` : '—'}
-                        </td>
-                        <td>{getBookStatusBadge(i.bookStatus)}</td>
-                        <td>
-                          {i.isParticipating ? (
-                            <span className="badge badge-success" style={{ gap: '4px' }}>
-                              <Check size={12} /> Đang tham gia
-                            </span>
-                          ) : (
-                            <span className="badge badge-neutral">Chưa tham gia</span>
-                          )}
-                        </td>
-                        <td style={{ textAlign: 'right' }}>
-                          <button
-                            onClick={() => handleOpenEditInsurance(i)}
-                            className="btn btn-secondary btn-sm"
-                            style={{ padding: '2px 10px', fontSize: '12px', height: '28px' }}
-                          >
-                            Chỉnh sửa
-                          </button>
-                        </td>
-                      </tr>
-                    ))
-                ) : (
-                  <tr>
-                    <td colSpan={8} style={{ textAlign: 'center', padding: '36px', color: '#64748B' }}>
-                      Không có hồ sơ bảo hiểm nào.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+          <DataTable<SocialInsurance>
+            flat
+            data={insurances.filter((i) => {
+              const kw = insuranceSearch.toLowerCase();
+              return (
+                (i.employeeName || '').toLowerCase().includes(kw) ||
+                (i.employeeCode || '').toLowerCase().includes(kw) ||
+                (i.socialInsuranceNo || '').toLowerCase().includes(kw)
+              );
+            })}
+            loading={loadingInsurances}
+            loadingText="Đang tải thông tin sổ BHXH & thẻ BHYT..."
+            emptyMessage="Không có hồ sơ bảo hiểm nào."
+            rowKey={(i) => i.employeeId}
+            itemLabel="hồ sơ BHXH"
+            columns={[
+              {
+                key: 'employee',
+                header: 'Nhân Sự',
+                render: (i) => (
+                  <div>
+                    <div style={{ fontWeight: 700, color: '#0F172A' }}>{i.employeeName}</div>
+                    <div style={{ fontFamily: 'monospace', fontSize: '11px', color: '#64748B' }}>{i.employeeCode}</div>
+                  </div>
+                ),
+              },
+              {
+                key: 'bhxh',
+                header: 'Số Sổ BHXH',
+                nowrap: true,
+                render: (i) => <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{i.socialInsuranceNo || '—'}</span>,
+              },
+              {
+                key: 'bhyt',
+                header: 'Số Thẻ BHYT',
+                nowrap: true,
+                render: (i) => <span style={{ fontFamily: 'monospace' }}>{i.healthInsuranceNo || '—'}</span>,
+              },
+              {
+                key: 'hospital',
+                header: 'Nơi KCB Ban Đầu',
+                render: (i) => (
+                  <div>
+                    <div style={{ fontSize: '13px', fontWeight: 500 }}>{i.hospitalName || '—'}</div>
+                    {i.hospitalCode && (
+                      <span style={{ fontSize: '11px', color: '#64748B', fontFamily: 'monospace' }}>Mã BV: {i.hospitalCode}</span>
+                    )}
+                  </div>
+                ),
+              },
+              {
+                key: 'salary',
+                header: 'Lương Đóng BH',
+                nowrap: true,
+                render: (i) => (
+                  <span style={{ fontWeight: 800, color: '#E31837' }}>
+                    {i.currentInsuredSalary ? `${i.currentInsuredSalary.toLocaleString('vi-VN')} đ` : '—'}
+                  </span>
+                ),
+              },
+              {
+                key: 'bookStatus',
+                header: 'Tình Trạng Sổ',
+                nowrap: true,
+                render: (i) => getBookStatusBadge(i.bookStatus),
+              },
+              {
+                key: 'participating',
+                header: 'Tham Gia BH',
+                nowrap: true,
+                render: (i) =>
+                  i.isParticipating ? (
+                    <span className="badge badge-success" style={{ gap: '4px' }}>
+                      <Check size={12} /> Đang tham gia
+                    </span>
+                  ) : (
+                    <span className="badge badge-neutral">Chưa tham gia</span>
+                  ),
+              },
+              {
+                key: 'actions',
+                header: 'Thao Tác',
+                width: 85,
+                align: 'right',
+                nowrap: true,
+                render: (i) => (
+                  <TableActionButtons
+                    onEdit={() => handleOpenEditInsurance(i)}
+                    editTitle="Chỉnh sửa thông tin sổ BHXH & BHYT"
+                  />
+                ),
+              },
+            ] as DataTableColumn<SocialInsurance>[]}
+          />
         </div>
       )}
 
@@ -805,72 +866,99 @@ export const ContractsAndInsuranceManager: React.FC<ContractsAndInsuranceManager
             </button>
           </div>
 
-          <div className="table-container" style={{ border: 'none', borderRadius: 0 }}>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Nhân Sự</th>
-                  <th>Loại Biến Động</th>
-                  <th>Kỳ Hiệu Lực</th>
-                  <th>Mức Lương Biến Động</th>
-                  <th>Lý Do Biến Động</th>
-                  <th>Trạng Thái</th>
-                  <th style={{ textAlign: 'right', width: '130px' }}>Thao Tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {loadingHistories ? (
-                  <tr>
-                    <td colSpan={7} style={{ textAlign: 'center', padding: '36px', color: '#64748B' }}>
-                      <RefreshCw size={20} className="animate-spin" style={{ margin: '0 auto 8px auto', display: 'block', color: '#0056B3' }} />
-                      Đang tải danh sách biến động bảo hiểm...
-                    </td>
-                  </tr>
-                ) : histories.length > 0 ? (
-                  histories.map(h => (
-                    <tr key={h.id}>
-                      <td>
-                        <div style={{ fontWeight: 700, color: '#0F172A' }}>{h.employeeName}</div>
-                        <div style={{ fontFamily: 'monospace', fontSize: '11px', color: '#64748B' }}>{h.employeeCode}</div>
-                      </td>
-                      <td>
-                        {h.changeType === 'INCREASE' && <span className="badge badge-success">Báo Tăng BHXH</span>}
-                        {h.changeType === 'DECREASE' && <span className="badge badge-danger">Báo Giảm BHXH</span>}
-                        {h.changeType === 'SALARY_ADJUST' && <span className="badge badge-primary">Điều Chỉnh Lương</span>}
-                        {h.changeType === 'SICK_LEAVE' && <span className="badge badge-warning">Nghỉ Ốm Đau</span>}
-                        {h.changeType === 'MATERNITY' && <span className="badge badge-warning">Thai Sản</span>}
-                      </td>
-                      <td style={{ fontFamily: 'monospace', fontWeight: 800 }}>{h.effectiveMonth}</td>
-                      <td style={{ fontWeight: 700 }}>{h.salaryAmount ? `${h.salaryAmount.toLocaleString('vi-VN')} đ` : '—'}</td>
-                      <td style={{ color: '#475569', maxWidth: '300px' }}>{h.reason || '—'}</td>
-                      <td>
-                        {h.status === 'APPROVED' && <span className="badge badge-success">Đã duyệt</span>}
-                        {h.status === 'SUBMITTED' && <span className="badge badge-primary">Đã gửi hồ sơ</span>}
-                        {h.status === 'SUGGESTED' && <span className="badge badge-warning">Gợi ý từ Chấm công</span>}
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        {h.status === 'SUGGESTED' && (
-                          <button
-                            onClick={() => handleUpdateHistoryStatus(h.id, 'APPROVED')}
-                            className="btn btn-primary btn-sm"
-                            style={{ padding: '2px 8px', fontSize: '11px', height: '26px' }}
-                          >
-                            Xác nhận duyệt
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan={7} style={{ textAlign: 'center', padding: '36px', color: '#64748B' }}>
-                      Chưa có biến động bảo hiểm nào trong tháng {selectedMonth}. Nhấn "Quét công đối chiếu" để kiểm tra ngày nghỉ không lương của nhân viên.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+          <DataTable<InsuranceHistory>
+            flat
+            data={histories}
+            loading={loadingHistories}
+            loadingText="Đang tải danh sách biến động bảo hiểm..."
+            emptyMessage={`Chưa có biến động bảo hiểm nào trong tháng ${selectedMonth}.`}
+            emptySubMessage='Nhấn "Quét công đối chiếu" để kiểm tra ngày nghỉ không lương của nhân viên.'
+            rowKey={(h) => h.id}
+            itemLabel="biến động"
+            columns={[
+              {
+                key: 'employee',
+                header: 'Nhân Sự',
+                render: (h) => (
+                  <div>
+                    <div style={{ fontWeight: 700, color: '#0F172A' }}>{h.employeeName}</div>
+                    <div style={{ fontFamily: 'monospace', fontSize: '11px', color: '#64748B' }}>{h.employeeCode}</div>
+                  </div>
+                ),
+              },
+              {
+                key: 'changeType',
+                header: 'Loại Biến Động',
+                nowrap: true,
+                render: (h) => (
+                  <>
+                    {h.changeType === 'INCREASE' && <span className="badge badge-success">Báo Tăng BHXH</span>}
+                    {h.changeType === 'DECREASE' && <span className="badge badge-danger">Báo Giảm BHXH</span>}
+                    {h.changeType === 'SALARY_ADJUST' && <span className="badge badge-primary">Điều Chỉnh Lương</span>}
+                    {h.changeType === 'SICK_LEAVE' && <span className="badge badge-warning">Nghỉ Ốm Đau</span>}
+                    {h.changeType === 'MATERNITY' && <span className="badge badge-warning">Thai Sản</span>}
+                  </>
+                ),
+              },
+              {
+                key: 'month',
+                header: 'Kỳ Hiệu Lực',
+                nowrap: true,
+                render: (h) => <span style={{ fontFamily: 'monospace', fontWeight: 800 }}>{h.effectiveMonth}</span>,
+              },
+              {
+                key: 'amount',
+                header: 'Mức Lương Biến Động',
+                nowrap: true,
+                render: (h) => (
+                  <span style={{ fontWeight: 700 }}>
+                    {h.salaryAmount ? `${h.salaryAmount.toLocaleString('vi-VN')} đ` : '—'}
+                  </span>
+                ),
+              },
+              {
+                key: 'reason',
+                header: 'Lý Do Biến Động',
+                render: (h) => <span style={{ color: '#475569' }}>{h.reason || '—'}</span>,
+              },
+              {
+                key: 'status',
+                header: 'Trạng Thái',
+                nowrap: true,
+                render: (h) => (
+                  <>
+                    {h.status === 'APPROVED' && <span className="badge badge-success">Đã duyệt</span>}
+                    {h.status === 'SUBMITTED' && <span className="badge badge-primary">Đã gửi hồ sơ</span>}
+                    {h.status === 'SUGGESTED' && <span className="badge badge-warning">Gợi ý từ Chấm công</span>}
+                  </>
+                ),
+              },
+              {
+                key: 'actions',
+                header: 'Thao Tác',
+                width: 90,
+                align: 'right',
+                nowrap: true,
+                render: (h) => (
+                  <TableActionButtons
+                    extraActions={
+                      h.status === 'SUGGESTED'
+                        ? [
+                            {
+                              key: 'approve',
+                              label: 'Xác nhận duyệt',
+                              icon: <Check size={14} />,
+                              variant: 'success',
+                              onClick: () => handleUpdateHistoryStatus(h.id, 'APPROVED'),
+                            },
+                          ]
+                        : []
+                    }
+                  />
+                ),
+              },
+            ] as DataTableColumn<InsuranceHistory>[]}
+          />
         </div>
       )}
 
@@ -879,152 +967,142 @@ export const ContractsAndInsuranceManager: React.FC<ContractsAndInsuranceManager
         <AdminModal
           titleId="contracts-create-modal-title"
           title="Tạo hợp đồng lao động mới"
-          subtitle="Thiết lập nhân sự, thời hạn và chế độ lương cho hợp đồng."
+          subtitle="Thiết lập nhân sự, thời hạn và mức lương đóng bảo hiểm."
           icon={<FileText size={20} />}
           maxWidth="580px"
           onClose={() => setShowContractModal(false)}
           closeOnOverlayClick
         >
-            <form onSubmit={handleCreateContract}>
+          <form onSubmit={handleCreateContract}>
+            <div className="form-group">
+              <label className="form-label">Nhân Viên Tiếp Nhận HĐ *</label>
+              <select
+                value={selectedEmpId}
+                onChange={e => setSelectedEmpId(Number(e.target.value))}
+                className="form-control"
+                required
+              >
+                {employees.map(e => (
+                  <option key={e.id} value={e.id}>
+                    {e.employeeCode} - {e.fullName}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
               <div className="form-group">
-                <label className="form-label">Nhân Viên Tiếp Nhận HĐ *</label>
-                <select
-                  value={selectedEmpId}
-                  onChange={e => setSelectedEmpId(Number(e.target.value))}
-                  className="form-control"
+                <label className="form-label">Số Hợp Đồng *</label>
+                <input
+                  type="text"
                   required
+                  value={contractNo}
+                  onChange={e => setContractNo(e.target.value)}
+                  placeholder="HĐ-2026/001"
+                  className="form-control"
+                  style={{ fontFamily: 'monospace' }}
+                />
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Loại Hợp Đồng</label>
+                <select
+                  value={contractType}
+                  onChange={e => setContractType(e.target.value as any)}
+                  className="form-control"
                 >
-                  {employees.map(e => (
-                    <option key={e.id} value={e.id}>
-                      {e.employeeCode} - {e.fullName}
-                    </option>
-                  ))}
+                  <option value="PROBATION">Thử việc (PROBATION)</option>
+                  <option value="FIXED_1Y">Xác định thời hạn 1 năm</option>
+                  <option value="FIXED_3Y">Xác định thời hạn 3 năm</option>
+                  <option value="INDEFINITE">Không xác định thời hạn</option>
+                  <option value="COLLABORATOR">Cộng tác viên</option>
+                  <option value="APPENDIX">Phụ lục hợp đồng</option>
                 </select>
               </div>
+            </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                <div className="form-group">
-                  <label className="form-label">Số Hợp Đồng *</label>
-                  <input
-                    type="text"
-                    required
-                    value={contractNo}
-                    onChange={e => setContractNo(e.target.value)}
-                    placeholder="HĐ-2026/001"
-                    className="form-control"
-                    style={{ fontFamily: 'monospace' }}
-                  />
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Loại Hợp Đồng</label>
-                  <select
-                    value={contractType}
-                    onChange={e => setContractType(e.target.value as any)}
-                    className="form-control"
-                  >
-                    <option value="PROBATION">Thử việc (PROBATION)</option>
-                    <option value="FIXED_1Y">Xác định thời hạn 1 năm</option>
-                    <option value="FIXED_3Y">Xác định thời hạn 3 năm</option>
-                    <option value="INDEFINITE">Không xác định thời hạn</option>
-                    <option value="COLLABORATOR">Cộng tác viên</option>
-                    <option value="APPENDIX">Phụ lục hợp đồng</option>
-                  </select>
-                </div>
-              </div>
-
-              {contractType === 'APPENDIX' && (
-                <div className="form-group">
-                  <label className="form-label">Phụ Lục Cho HĐ Gốc Số:</label>
-                  <select
-                    value={parentContractId || ''}
-                    onChange={e => setParentContractId(e.target.value ? Number(e.target.value) : undefined)}
-                    className="form-control"
-                  >
-                    <option value="">-- Chọn HĐ gốc --</option>
-                    {contracts
-                      .filter(c => c.employeeId === selectedEmpId && c.contractType !== 'APPENDIX')
-                      .map(c => (
-                        <option key={c.id} value={c.id}>
-                          {c.contractNumber} ({c.contractType})
-                        </option>
-                      ))}
-                  </select>
-                </div>
-              )}
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
-                <div className="form-group">
-                  <label className="form-label">Ngày Ký</label>
-                  <input
-                    type="date"
-                    required
-                    value={signDate}
-                    onChange={e => setSignDate(e.target.value)}
-                    className="form-control"
-                  />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Hiệu Lực Từ</label>
-                  <input
-                    type="date"
-                    required
-                    value={effectiveDate}
-                    onChange={e => setEffectiveDate(e.target.value)}
-                    className="form-control"
-                  />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Đến Ngày</label>
-                  <input
-                    type="date"
-                    value={expiryDate}
-                    onChange={e => setExpiryDate(e.target.value)}
-                    className="form-control"
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                <div className="form-group">
-                  <label className="form-label">Lương Cơ Bản (VNĐ) *</label>
-                  <input
-                    type="number"
-                    required
-                    value={baseSalary}
-                    onChange={e => setBaseSalary(Number(e.target.value))}
-                    className="form-control"
-                    style={{ fontWeight: 700 }}
-                  />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Tổng Phụ Cấp (VNĐ)</label>
-                  <input
-                    type="number"
-                    value={allowanceTotal}
-                    onChange={e => setAllowanceTotal(Number(e.target.value))}
-                    className="form-control"
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '16px', borderTop: '1px solid #E2E8F0' }}>
-                <button
-                  type="button"
-                  onClick={() => setShowContractModal(false)}
-                  className="btn btn-secondary"
+            {contractType === 'APPENDIX' && (
+              <div className="form-group">
+                <label className="form-label">Phụ Lục Cho HĐ Gốc Số:</label>
+                <select
+                  value={parentContractId || ''}
+                  onChange={e => setParentContractId(e.target.value ? Number(e.target.value) : undefined)}
+                  className="form-control"
                 >
-                  Hủy bỏ
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingContract}
-                  className="btn btn-primary"
-                >
-                  {savingContract ? 'Đang lưu...' : 'Lưu & Kích Hoạt HĐ'}
-                </button>
+                  <option value="">-- Chọn HĐ gốc --</option>
+                  {contracts
+                    .filter(c => c.employeeId === selectedEmpId && c.contractType !== 'APPENDIX')
+                    .map(c => (
+                      <option key={c.id} value={c.id}>
+                        {c.contractNumber} ({c.contractType})
+                      </option>
+                    ))}
+                </select>
               </div>
-            </form>
+            )}
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '12px' }}>
+              <div className="form-group">
+                <label className="form-label">Ngày Ký</label>
+                <DateInput
+                  required
+                  value={signDate || ''}
+                  onChange={val => setSignDate(val)}
+                  className="form-control"
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Hiệu Lực Từ</label>
+                <DateInput
+                  required
+                  value={effectiveDate || ''}
+                  onChange={val => setEffectiveDate(val)}
+                  className="form-control"
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Đến Ngày</label>
+                <DateInput
+                  value={expiryDate || ''}
+                  onChange={val => setExpiryDate(val)}
+                  className="form-control"
+                />
+              </div>
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Lương Đóng Bảo Hiểm (VNĐ) *</label>
+              <input
+                type="number"
+                min={0}
+                required
+                value={insuranceSalary}
+                onChange={e => setInsuranceSalary(Number(e.target.value))}
+                className="form-control"
+                style={{ fontWeight: 700 }}
+              />
+              <div style={{ fontSize: '11px', color: '#64748B', marginTop: '4px' }}>
+                Hợp đồng lao động chỉ ghi nhận mức lương đóng BHXH để đồng bộ sang Sổ BHXH; lương chi tiết (lương cơ bản và phụ cấp) được phân quyền riêng.
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '16px', borderTop: '1px solid #E2E8F0' }}>
+              <button
+                type="button"
+                onClick={() => setShowContractModal(false)}
+                className="btn btn-secondary"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="submit"
+                disabled={savingContract}
+                className="btn btn-primary"
+              >
+                {savingContract ? 'Đang lưu...' : 'Lưu & Kích Hoạt HĐ'}
+              </button>
+            </div>
+          </form>
         </AdminModal>
       )}
 
@@ -1039,110 +1117,110 @@ export const ContractsAndInsuranceManager: React.FC<ContractsAndInsuranceManager
           onClose={() => setEditingIns(null)}
           closeOnOverlayClick
         >
-            <form onSubmit={handleSaveInsurance}>
+          <form onSubmit={handleSaveInsurance}>
+            <div className="form-group">
+              <label className="form-label">Số Sổ BHXH</label>
+              <input
+                type="text"
+                value={insNo}
+                onChange={e => setInsNo(e.target.value)}
+                className="form-control"
+                style={{ fontFamily: 'monospace' }}
+                placeholder="Nhập 10 chữ số sổ BHXH..."
+              />
+            </div>
+
+            <div className="form-group">
+              <label className="form-label">Số Thẻ BHYT</label>
+              <input
+                type="text"
+                value={healthNo}
+                onChange={e => setHealthNo(e.target.value)}
+                className="form-control"
+                style={{ fontFamily: 'monospace' }}
+                placeholder="Nhập mã thẻ BHYT..."
+              />
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '12px' }}>
               <div className="form-group">
-                <label className="form-label">Số Sổ BHXH</label>
+                <label className="form-label">Mã BV KCB</label>
                 <input
                   type="text"
-                  value={insNo}
-                  onChange={e => setInsNo(e.target.value)}
+                  value={hospitalCode}
+                  onChange={e => setHospitalCode(e.target.value)}
                   className="form-control"
-                  style={{ fontFamily: 'monospace' }}
-                  placeholder="Nhập 10 chữ số sổ BHXH..."
+                  placeholder="VD: 79-012"
                 />
               </div>
-
               <div className="form-group">
-                <label className="form-label">Số Thẻ BHYT</label>
+                <label className="form-label">Tên Cơ Sở KCB Ban Đầu</label>
                 <input
                   type="text"
-                  value={healthNo}
-                  onChange={e => setHealthNo(e.target.value)}
+                  value={hospitalName}
+                  onChange={e => setHospitalName(e.target.value)}
                   className="form-control"
-                  style={{ fontFamily: 'monospace' }}
-                  placeholder="Nhập mã thẻ BHYT..."
+                  placeholder="VD: Bệnh viện Nhân dân Gia Định"
                 />
               </div>
+            </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '12px' }}>
-                <div className="form-group">
-                  <label className="form-label">Mã BV KCB</label>
-                  <input
-                    type="text"
-                    value={hospitalCode}
-                    onChange={e => setHospitalCode(e.target.value)}
-                    className="form-control"
-                    placeholder="VD: 79-012"
-                  />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Tên Cơ Sở KCB Ban Đầu</label>
-                  <input
-                    type="text"
-                    value={hospitalName}
-                    onChange={e => setHospitalName(e.target.value)}
-                    className="form-control"
-                    placeholder="VD: Bệnh viện Nhân dân Gia Định"
-                  />
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
-                <div className="form-group">
-                  <label className="form-label">Lương Đóng BHXH (VNĐ)</label>
-                  <input
-                    type="number"
-                    value={insuredSalary}
-                    onChange={e => setInsuredSalary(Number(e.target.value))}
-                    className="form-control"
-                    style={{ fontWeight: 800, color: '#E31837' }}
-                  />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Tình Trạng Giữ Sổ</label>
-                  <select
-                    value={bookStatus}
-                    onChange={e => setBookStatus(e.target.value as any)}
-                    className="form-control"
-                  >
-                    <option value="COMPANY_HOLDING">Công ty giữ</option>
-                    <option value="EMPLOYEE_HOLDING">Nhân viên giữ</option>
-                    <option value="MERGING">Đang gộp sổ</option>
-                    <option value="FINALIZED">Đã chốt sổ</option>
-                  </select>
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: '8px 0 16px 0' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div className="form-group">
+                <label className="form-label">Lương Đóng BHXH (VNĐ)</label>
                 <input
-                  type="checkbox"
-                  id="partCheck"
-                  checked={isPart}
-                  onChange={e => setIsPart(e.target.checked)}
-                  style={{ width: '16px', height: '16px', cursor: 'pointer' }}
+                  type="number"
+                  value={insuredSalary}
+                  onChange={e => setInsuredSalary(Number(e.target.value))}
+                  className="form-control"
+                  style={{ fontWeight: 800, color: '#E31837' }}
                 />
-                <label htmlFor="partCheck" style={{ fontSize: '13px', fontWeight: 700, color: '#334155', cursor: 'pointer' }}>
-                  Đang tham gia đóng BHXH/BHYT bắt buộc
-                </label>
               </div>
+              <div className="form-group">
+                <label className="form-label">Tình Trạng Giữ Sổ</label>
+                <select
+                  value={bookStatus}
+                  onChange={e => setBookStatus(e.target.value as any)}
+                  className="form-control"
+                >
+                  <option value="COMPANY_HOLDING">Công ty giữ</option>
+                  <option value="EMPLOYEE_HOLDING">Nhân viên giữ</option>
+                  <option value="MERGING">Đang gộp sổ</option>
+                  <option value="FINALIZED">Đã chốt sổ</option>
+                </select>
+              </div>
+            </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '16px', borderTop: '1px solid #E2E8F0' }}>
-                <button
-                  type="button"
-                  onClick={() => setEditingIns(null)}
-                  className="btn btn-secondary"
-                >
-                  Hủy bỏ
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingIns}
-                  className="btn btn-primary"
-                >
-                  {savingIns ? 'Đang lưu...' : 'Lưu Thay Đổi'}
-                </button>
-              </div>
-            </form>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', margin: '8px 0 16px 0' }}>
+              <input
+                type="checkbox"
+                id="partCheck"
+                checked={isPart}
+                onChange={e => setIsPart(e.target.checked)}
+                style={{ width: '16px', height: '16px', cursor: 'pointer' }}
+              />
+              <label htmlFor="partCheck" style={{ fontSize: '13px', fontWeight: 700, color: '#334155', cursor: 'pointer' }}>
+                Đang tham gia đóng BHXH/BHYT bắt buộc
+              </label>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '16px', borderTop: '1px solid #E2E8F0' }}>
+              <button
+                type="button"
+                onClick={() => setEditingIns(null)}
+                className="btn btn-secondary"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="submit"
+                disabled={savingIns}
+                className="btn btn-primary"
+              >
+                {savingIns ? 'Đang lưu...' : 'Lưu Thay Đổi'}
+              </button>
+            </div>
+          </form>
         </AdminModal>
       )}
     </div>

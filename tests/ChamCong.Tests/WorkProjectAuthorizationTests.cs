@@ -110,7 +110,7 @@ public class WorkProjectAuthorizationTests
     {
         using var db = CreateInMemoryDb();
         await SeedDepartmentsAndEmployees(db);
-        var (access, http) = CreateAccess(db, 900, Roles.HR, "hr900", 1);
+        var (access, http) = CreateAccess(db, 900, Roles.Director, "dir900", 1);
         var controller = new TasksController(db, access, new AuditService(db, http));
 
         var result = await controller.Create(new TasksController.SaveTaskDto
@@ -637,7 +637,7 @@ public class WorkProjectAuthorizationTests
     {
         using var db = CreateInMemoryDb();
         await SeedDepartmentsAndEmployees(db);
-        var (access, http) = CreateAccess(db, 900, Roles.HR, "hr900", 1);
+        var (access, http) = CreateAccess(db, 900, Roles.Director, "dir900", 1);
         var controller = new ProjectsController(db, access, new AuditService(db, http));
 
         var result = await controller.Create(new ProjectsController.SaveProjectDto
@@ -660,7 +660,7 @@ public class WorkProjectAuthorizationTests
     {
         using var db = CreateInMemoryDb();
         await SeedDepartmentsAndEmployees(db);
-        var (access, http) = CreateAccess(db, 900, Roles.HR, "hr900", 1);
+        var (access, http) = CreateAccess(db, 900, Roles.Director, "dir900", 1);
         var controller = new ProjectsController(db, access, new AuditService(db, http));
 
         var result = await controller.Create(new ProjectsController.SaveProjectDto
@@ -975,7 +975,7 @@ public class WorkProjectAuthorizationTests
             new ProjectDepartment { ProjectId = 401, DepartmentId = 11 });
         await db.SaveChangesAsync();
 
-        var (access, http) = CreateAccess(db, 900, Roles.HR, "hr900", 1);
+        var (access, http) = CreateAccess(db, 900, Roles.Director, "dir900", 1);
         var controller = new TasksController(db, access, new AuditService(db, http));
         var validResult = await controller.Create(new TasksController.SaveTaskDto
         {
@@ -1013,6 +1013,183 @@ public class WorkProjectAuthorizationTests
             .BuildServiceProvider();
 
         Assert.NotNull(ActivatorUtilities.CreateInstance<ProjectsController>(services));
+    }
+
+    private sealed class IsolatedHttpContextAccessor(HttpContext context) : IHttpContextAccessor
+    {
+        public HttpContext? HttpContext { get; set; } = context;
+    }
+
+    private static (AccessService Access, IHttpContextAccessor Http) CreateIsolatedAccess(
+        AppDbContext db,
+        int userId,
+        string role,
+        string employeeCode,
+        int? companyId = null)
+    {
+        db.Users.Add(new User
+        {
+            Id = userId,
+            Username = $"user{userId}",
+            FullName = $"User {userId}",
+            Role = role,
+            EmployeeCode = employeeCode
+        });
+        if (companyId.HasValue)
+            db.UserCompanies.Add(new UserCompany { UserId = userId, CompanyId = companyId.Value });
+        db.SaveChanges();
+
+        var principal = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, userId.ToString()),
+            new Claim(ClaimTypes.Name, $"user{userId}"),
+            new Claim(ClaimTypes.Role, role)
+        }, "TestAuth"));
+        var http = new IsolatedHttpContextAccessor(new DefaultHttpContext { User = principal });
+        return (new AccessService(db, http), http);
+    }
+
+    [Fact]
+    public async Task ProjectLifecycle_ObjectivesBenefitsOutcomesAndDirectorEvaluation_WorksAndEnforcesPermissions()
+    {
+        using var db = CreateInMemoryDb();
+        await SeedDepartmentsAndEmployees(db);
+
+        var (ownerAccess, ownerHttp) = CreateIsolatedAccess(db, 901, Roles.Employee, "EMP-101", 1);
+        var (directorAccess, directorHttp) = CreateIsolatedAccess(db, 902, Roles.Director, "DIR-902", 1);
+
+        var ownerProjects = new ProjectsController(db, ownerAccess, new AuditService(db, ownerHttp));
+        var directorProjects = new ProjectsController(db, directorAccess, new AuditService(db, directorHttp));
+
+        // 1. Tạo dự án với Mục tiêu & Lợi ích kỳ vọng
+        var createResult = Assert.IsType<OkObjectResult>(await ownerProjects.Create(new ProjectsController.SaveProjectDto
+        {
+            CompanyId = 1,
+            DepartmentId = 10,
+            DepartmentIds = new List<int> { 10 },
+            Code = "PRJ-EVAL-01",
+            Name = "Nâng cao chất lượng học vụ T12",
+            Objectives = "Hoàn thành 100% chuẩn hóa giáo án mới và đào tạo 100% giáo viên.",
+            ExpectedBenefits = "Giảm 30% thời gian chuẩn bị bài giảng và tăng tỷ lệ hài lòng phụ huynh lên 95%.",
+            Description = "Phạm vi toàn khối giảng dạy",
+            StartDate = DateTime.Today.AddDays(-10),
+            DueDate = DateTime.Today.AddDays(10),
+            Status = "ACTIVE",
+            Priority = "HIGH"
+        }, CancellationToken.None));
+        Assert.NotNull(createResult.Value);
+
+        var createdProject = await db.Projects.SingleAsync();
+        Assert.Equal("Hoàn thành 100% chuẩn hóa giáo án mới và đào tạo 100% giáo viên.", createdProject.Objectives);
+        Assert.Equal("Giảm 30% thời gian chuẩn bị bài giảng và tăng tỷ lệ hài lòng phụ huynh lên 95%.", createdProject.ExpectedBenefits);
+
+        // Thêm 1 task DONE đúng hạn và 1 task quá hạn để kiểm tra chỉ số tự động
+        db.Tasks.AddRange(
+            new TaskItem
+            {
+                CompanyId = 1,
+                DepartmentId = 10,
+                ProjectId = createdProject.Id,
+                Title = "Chuẩn hóa giáo án",
+                AssigneeId = 101,
+                AssignedByUserId = 901,
+                DueDate = DateTime.Today.AddDays(2),
+                CompletedAt = DateTime.Today,
+                ProgressPercent = 100,
+                Status = "DONE"
+            },
+            new TaskItem
+            {
+                CompanyId = 1,
+                DepartmentId = 10,
+                ProjectId = createdProject.Id,
+                Title = "Tập huấn giáo viên",
+                AssigneeId = 101,
+                AssignedByUserId = 901,
+                DueDate = DateTime.Today.AddDays(-1),
+                ProgressPercent = 50,
+                Status = "IN_PROGRESS"
+            }
+        );
+        await db.SaveChangesAsync();
+
+        // 2. Chủ dự án cập nhật kết quả đạt được trước nghiệm thu
+        Assert.IsType<OkObjectResult>(await ownerProjects.UpdateOutcomes(
+            createdProject.Id,
+            new ProjectsController.UpdateProjectOutcomesDto
+            {
+                ActualOutcomes = "Đã chuẩn hóa 100% bộ giáo án và tổ chức xong 2/2 buổi tập huấn."
+            },
+            CancellationToken.None));
+
+        // Nhân viên thường không có quyền chốt đánh giá hoàn thành dự án
+        var forbidEx = await Assert.ThrowsAsync<AppException>(() => ownerProjects.CompleteAndReview(
+            createdProject.Id,
+            new ProjectsController.CompleteProjectReviewDto
+            {
+                ActualOutcomes = "Tự đánh giá",
+                CompletionScore = 95,
+                CompletionRating = "EXCEEDED"
+            },
+            CancellationToken.None));
+        Assert.Equal(403, forbidEx.Status);
+
+        // 3. Validate đầu vào sai bị từ chối
+        Assert.IsType<BadRequestObjectResult>(await directorProjects.CompleteAndReview(
+            createdProject.Id,
+            new ProjectsController.CompleteProjectReviewDto
+            {
+                ActualOutcomes = "Kết quả hợp lệ",
+                CompletionScore = 150,
+                CompletionRating = "ACHIEVED"
+            },
+            CancellationToken.None));
+
+        Assert.IsType<BadRequestObjectResult>(await directorProjects.CompleteAndReview(
+            createdProject.Id,
+            new ProjectsController.CompleteProjectReviewDto
+            {
+                ActualOutcomes = "Kết quả hợp lệ",
+                CompletionScore = 90,
+                CompletionRating = "UNKNOWN"
+            },
+            CancellationToken.None));
+
+        // 4. Giám đốc đánh giá mức độ hoàn thành & đóng dự án
+        Assert.IsType<OkObjectResult>(await directorProjects.CompleteAndReview(
+            createdProject.Id,
+            new ProjectsController.CompleteProjectReviewDto
+            {
+                ActualOutcomes = "Hoàn tất chuẩn hóa 100% giáo án, tỷ lệ hài lòng phụ huynh đạt 96%.",
+                CompletionScore = 96,
+                CompletionRating = "EXCEEDED",
+                EvaluationNotes = "Vượt mục tiêu đề ra và tiết kiệm ngân sách.",
+                MarkCompleted = true
+            },
+            CancellationToken.None));
+
+        var finalized = await db.Projects.SingleAsync();
+        Assert.Equal("COMPLETED", finalized.Status);
+        Assert.Equal(96, finalized.CompletionScore);
+        Assert.Equal("EXCEEDED", finalized.CompletionRating);
+        Assert.Equal(902, finalized.EvaluatedByUserId);
+        Assert.NotNull(finalized.EvaluatedAtUtc);
+        Assert.NotNull(finalized.CompletedAtUtc);
+
+        // Dự án đã COMPLETED không cho tự sửa kết quả từ Chủ dự án nữa
+        Assert.IsType<ConflictObjectResult>(await ownerProjects.UpdateOutcomes(
+            createdProject.Id,
+            new ProjectsController.UpdateProjectOutcomesDto { ActualOutcomes = "Sửa sau khi đóng" },
+            CancellationToken.None));
+
+        // 5. GetById trả về đầy đủ dữ liệu đánh giá và chỉ số tự động
+        var detailRes = Assert.IsType<OkObjectResult>(await directorProjects.GetById(createdProject.Id, CancellationToken.None));
+        var detailType = detailRes.Value!.GetType();
+        Assert.Equal("User 902", detailType.GetProperty("evaluatedByName")?.GetValue(detailRes.Value));
+        Assert.Equal(2, detailType.GetProperty("totalTasks")?.GetValue(detailRes.Value));
+        Assert.Equal(1, detailType.GetProperty("completedTasks")?.GetValue(detailRes.Value));
+        Assert.Equal(1, detailType.GetProperty("onTimeTasksCount")?.GetValue(detailRes.Value));
+        Assert.Equal(1, detailType.GetProperty("overdueTasksCount")?.GetValue(detailRes.Value));
     }
 
     private static async Task SeedDepartmentsAndEmployees(AppDbContext db)

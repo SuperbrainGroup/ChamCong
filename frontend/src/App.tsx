@@ -28,12 +28,16 @@ const PlatformSettingsManager = lazy(() => import('./views/admin/PlatformSetting
 const ContractsAndInsuranceManager = lazy(() => import('./views/admin/ContractsAndInsuranceManager').then(m => ({ default: m.ContractsAndInsuranceManager })));
 const OffboardingTrackerView = lazy(() => import('./views/admin/OffboardingTrackerView').then(m => ({ default: m.OffboardingTrackerView })));
 const AssetsManager = lazy(() => import('./views/admin/AssetsManager').then(m => ({ default: m.AssetsManager })));
-const DirectorAssetsDashboard = lazy(() => import('./views/admin/DirectorAssetsDashboard').then(m => ({ default: m.DirectorAssetsDashboard })));
 const DirectorAssistantPage = lazy(() => import('./views/admin/DirectorAssistantPage').then(m => ({ default: m.DirectorAssistantPage })));
-const DirectorWorkAlignment = lazy(() => import('./views/admin/DirectorWorkAlignment').then(m => ({ default: m.DirectorWorkAlignment })));
 const WorkProjectsManager = lazy(() => import('./views/admin/WorkProjectsManager').then(m => ({ default: m.WorkProjectsManager })));
+const TrainingManager = lazy(() => import('./views/admin/TrainingManager').then(m => ({ default: m.TrainingManager })));
+const FormManagementView = lazy(() => import('./views/admin/FormManagementView').then(m => ({ default: m.FormManagementView })));
+const RecurringServicesView = lazy(() => import('./views/admin/RecurringServicesView').then(m => ({ default: m.RecurringServicesView })));
 const EmployeePortalView = lazy(() => import('./views/ess/EmployeePortalView').then(m => ({ default: m.EmployeePortalView })));
 const EssMyAssetsView = lazy(() => import('./views/ess/EssMyAssetsView').then(m => ({ default: m.EssMyAssetsView })));
+const EssOffboardingView = lazy(() => import('./views/ess/EssOffboardingView').then(m => ({ default: m.EssOffboardingView })));
+const EssTrainingView = lazy(() => import('./views/ess/EssTrainingView').then(m => ({ default: m.EssTrainingView })));
+const EssFormsView = lazy(() => import('./views/ess/EssFormsView').then(m => ({ default: m.EssFormsView })));
 const PcCheckinView = lazy(() => import('./views/ess/PcCheckinView').then(m => ({ default: m.PcCheckinView })));
 
 const ViewLoadingFallback: React.FC = () => (
@@ -72,6 +76,9 @@ const allowedHrViews = [
   'admin-offboarding',
   'admin-assets',
   'admin-work-projects',
+  'admin-training',
+  'admin-forms',
+  'admin-recurring-services',
   'admin-calendar',
   'admin-leave',
   'admin-codes',
@@ -81,7 +88,38 @@ const allowedHrViews = [
   'ess-schedules',
   'ess-history',
   'ess-requests',
-  'ess-devices'
+  'ess-devices',
+  'ess-offboarding',
+  'ess-training',
+  'ess-forms',
+  'ess-recurring-services'
+];
+
+const allowedDirectorViews = [
+  'admin-dashboard',
+  'admin-director-assistant',
+  'admin-leave',
+  'admin-users',
+  'admin-employees',
+  'admin-positions',
+  'admin-position-requirements',
+  'admin-work-projects',
+  'admin-training',
+  'admin-forms',
+  'admin-recurring-services',
+  'admin-recruitment',
+  'admin-contracts-insurance',
+  'admin-offboarding',
+  'ess-portal',
+  'ess-tasks',
+  'ess-schedules',
+  'ess-history',
+  'ess-requests',
+  'ess-devices',
+  'ess-offboarding',
+  'ess-training',
+  'ess-forms',
+  'ess-recurring-services'
 ];
 
 const allowedEmployeeViews = [
@@ -91,13 +129,19 @@ const allowedEmployeeViews = [
   'ess-history',
   'ess-requests',
   'ess-devices',
-  'ess-assets'
+  'ess-assets',
+  'ess-offboarding',
+  'ess-training',
+  'ess-forms',
+  'ess-recurring-services'
 ];
 
 const resolveValidView = (
   candidateView: string | null | undefined,
   role?: string,
-  employeeType?: string
+  employeeType?: string,
+  isDepartmentManager?: boolean,
+  isManagementDepartment?: boolean
 ): string => {
   const defaultView = role === 'Employee' ? 'ess-portal' : role === 'Director' || role === 'Admin' ? 'admin-dashboard' : 'operator';
   if (!candidateView) return defaultView;
@@ -107,26 +151,30 @@ const resolveValidView = (
   const removedViews = new Set([
     'admin-director-dashboard',
     'admin-dept-hub',
+    'admin-kpi-director',
+    'admin-kpi-templates',
     'admin-kpi-evaluations',
-    'admin-kpi-templates'
+    'ess-kpi'
   ]);
   if (removedViews.has(clean)) return defaultView;
 
-  const isScheduleEligible = employeeType === 'PARTTIME' || employeeType === 'REMOTE';
+  const isScheduleEligible = employeeType === 'PARTTIME' || employeeType === 'PARTTIME_HOURLY' || employeeType === 'REMOTE';
   if (clean === 'ess-schedules' && !isScheduleEligible) {
     return defaultView;
   }
-  if (['ADMIN', 'HR'].includes(role?.toUpperCase() || '') && clean === 'ess-tasks') {
+  if ((role?.toUpperCase() || '') === 'ADMIN' && clean === 'ess-tasks') {
     return defaultView;
   }
 
   if (role === 'Employee') {
-    return allowedEmployeeViews.includes(clean) || clean === 'admin-work-projects'
+    return allowedEmployeeViews.includes(clean) ||
+      clean === 'admin-work-projects' ||
+      (clean === 'admin-training' && Boolean(isDepartmentManager || isManagementDepartment))
       ? clean
       : 'ess-portal';
   }
   if (role === 'Director') {
-    return ((allowedHrViews.includes(clean) && clean !== 'admin-assets') || clean === 'admin-dashboard' || clean === 'admin-director-assistant' || clean === 'admin-position-requirements' || clean === 'admin-work-alignment' || clean === 'admin-asset-summary') ? clean : 'admin-dashboard';
+    return allowedDirectorViews.includes(clean) ? clean : 'admin-dashboard';
   }
   if (role === 'HR') {
     return allowedHrViews.includes(clean) ? clean : 'operator';
@@ -143,21 +191,25 @@ const MainLayout: React.FC = () => {
     const savedUser = localStorage.getItem('user');
     let role = 'HR';
     let empType: string | undefined;
+    let isDeptMgr = false;
+    let isMgmtDept = false;
     if (savedUser) {
       try {
         const parsed = JSON.parse(savedUser);
         role = parsed.role;
         empType = parsed.employeeType;
+        isDeptMgr = Boolean(parsed.isDepartmentManager);
+        isMgmtDept = Boolean(parsed.isManagementDepartment);
       } catch { }
     }
-    return resolveValidView(hash || savedView, role, empType);
+    return resolveValidView(hash || savedView, role, empType, isDeptMgr, isMgmtDept);
   });
   const [showManualChangePwd, setShowManualChangePwd] = useState<boolean>(false);
   const [isMobileScreen, setIsMobileScreen] = useState<boolean>(() => window.innerWidth <= 768);
   const [forceMobileView, setForceMobileView] = useState<boolean>(false);
 
   const navigateToView = (v: string) => {
-    const valid = resolveValidView(v, user?.role, user?.employeeType);
+    const valid = resolveValidView(v, user?.role, user?.employeeType, user?.isDepartmentManager, user?.isManagementDepartment);
     setCurrentView(valid);
     localStorage.setItem('chamcong_current_view', valid);
     if (window.location.hash !== `#/${valid}`) {
@@ -168,7 +220,7 @@ const MainLayout: React.FC = () => {
   // Chặn truy cập ess-schedules nếu người dùng không phải PARTTIME hoặc REMOTE (kể cả HR full time)
   React.useEffect(() => {
     if (user) {
-      const isScheduleEligible = user.employeeType === 'PARTTIME' || user.employeeType === 'REMOTE';
+      const isScheduleEligible = user.employeeType === 'PARTTIME' || user.employeeType === 'PARTTIME_HOURLY' || user.employeeType === 'REMOTE';
       if (currentView === 'ess-schedules' && !isScheduleEligible) {
         navigateToView(user.role === 'Admin' ? 'admin-dashboard' : user.role === 'Employee' ? 'ess-portal' : 'operator');
       }
@@ -185,7 +237,7 @@ const MainLayout: React.FC = () => {
 
   React.useEffect(() => {
     if (user) {
-      const valid = resolveValidView(currentView, user.role, user.employeeType);
+      const valid = resolveValidView(currentView, user.role, user.employeeType, user.isDepartmentManager, user.isManagementDepartment);
       if (valid !== currentView) {
         setCurrentView(valid);
       }
@@ -194,13 +246,13 @@ const MainLayout: React.FC = () => {
         window.location.hash = `#/${valid}`;
       }
     }
-  }, [user?.role, user?.employeeType]);
+  }, [user?.role, user?.employeeType, user?.isDepartmentManager, user?.isManagementDepartment]);
 
   React.useEffect(() => {
     const handleHashChange = () => {
       const newHash = window.location.hash.replace(/^#\/?/, '');
       if (newHash) {
-        const valid = resolveValidView(newHash, user?.role, user?.employeeType);
+        const valid = resolveValidView(newHash, user?.role, user?.employeeType, user?.isDepartmentManager, user?.isManagementDepartment);
         if (valid !== currentView) {
           setCurrentView(valid);
           localStorage.setItem('chamcong_current_view', valid);
@@ -212,7 +264,7 @@ const MainLayout: React.FC = () => {
     };
     window.addEventListener('hashchange', handleHashChange);
     return () => window.removeEventListener('hashchange', handleHashChange);
-  }, [user?.role, user?.employeeType, user?.isDepartmentManager, currentView]);
+  }, [user?.role, user?.employeeType, user?.isDepartmentManager, user?.isManagementDepartment, currentView]);
 
   if (loading) {
     return (
@@ -268,8 +320,29 @@ const MainLayout: React.FC = () => {
       return <EssMyAssetsView />;
     }
 
+    if (currentView === 'ess-offboarding') {
+      return <EssOffboardingView onBack={() => navigateToView('ess-portal')} />;
+    }
+
+    if (currentView === 'ess-training') {
+      return <EssTrainingView />;
+    }
+
+    if (currentView === 'ess-forms') {
+      return <EssFormsView />;
+    }
+
+    if (currentView === 'ess-recurring-services' || currentView === 'admin-recurring-services') {
+      return <RecurringServicesView onNavigate={(v) => navigateToView(v)} onBack={handleBack} />;
+    }
+
     // Xử lý các màn hình tự chấm công của nhân viên (hoặc xem thử)
-    if (currentView.startsWith('ess-') || (user.role === 'Employee' && currentView !== 'admin-work-projects')) {
+    if (
+      currentView.startsWith('ess-') ||
+      (user.role === 'Employee' &&
+        currentView !== 'admin-work-projects' &&
+        !(currentView === 'admin-training' && (user.isDepartmentManager || user.isManagementDepartment)))
+    ) {
       if (!isMobileMode) {
         const tabMap: Record<string, 'checkin' | 'schedule' | 'tasks' | 'history' | 'requests' | 'device'> = {
           'ess-portal': 'checkin',
@@ -311,8 +384,6 @@ const MainLayout: React.FC = () => {
         return <AdminDashboard onNavigate={(v) => navigateToView(v)} />;
       case 'admin-director-assistant':
         return <DirectorAssistantPage onClose={handleBack} />;
-      case 'admin-work-alignment':
-        return <DirectorWorkAlignment onBack={handleBack} />;
       case 'admin-employee-timesheet':
         return <HrEmployeeTimesheetView onBack={handleBack} />;
       case 'admin-hr-attendance':
@@ -337,10 +408,12 @@ const MainLayout: React.FC = () => {
         return <OffboardingTrackerView onBack={handleBack} />;
       case 'admin-assets':
         return <AssetsManager onBack={handleBack} />;
-      case 'admin-asset-summary':
-        return <DirectorAssetsDashboard />;
       case 'admin-work-projects':
         return <WorkProjectsManager onBack={handleBack} />;
+      case 'admin-training':
+        return <TrainingManager onBack={handleBack} />;
+      case 'admin-forms':
+        return <FormManagementView onBack={handleBack} />;
       case 'admin-codes':
         return <CodesManager onBack={handleBack} />;
       case 'admin-parameters':

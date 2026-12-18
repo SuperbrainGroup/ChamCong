@@ -34,6 +34,9 @@ public class LaborContractsController : ControllerBase
         public DateTime SignDate { get; set; }
         public DateTime EffectiveDate { get; set; }
         public DateTime? ExpiryDate { get; set; }
+        /// <summary>Lương đóng BHXH của hợp đồng lao động (mới).</summary>
+        public decimal? InsuranceSalary { get; set; }
+        /// <summary>Tương thích ngược — ánh xạ sang lương đóng bảo hiểm; không lưu lương cơ bản/phụ cấp chi tiết trên HĐLĐ.</summary>
         public decimal BaseSalary { get; set; }
         public decimal AllowanceTotal { get; set; }
         public string? AllowancesJson { get; set; }
@@ -80,9 +83,10 @@ public class LaborContractsController : ControllerBase
                 x.Contract.SignDate,
                 x.Contract.EffectiveDate,
                 x.Contract.ExpiryDate,
-                x.Contract.BaseSalary,
-                x.Contract.AllowanceTotal,
-                x.Contract.AllowancesJson,
+                InsuranceSalary = x.Contract.BaseSalary,
+                BaseSalary = x.Contract.BaseSalary,
+                AllowanceTotal = 0m,
+                AllowancesJson = (string?)null,
                 x.Contract.ScanFileUrl,
                 x.Contract.Status,
                 x.Contract.CreatedAt
@@ -133,7 +137,8 @@ public class LaborContractsController : ControllerBase
                 x.Contract.EffectiveDate,
                 x.Contract.ExpiryDate,
                 DaysRemaining = (x.Contract.ExpiryDate!.Value.Date - today).Days,
-                x.Contract.BaseSalary,
+                InsuranceSalary = x.Contract.BaseSalary,
+                BaseSalary = x.Contract.BaseSalary,
                 x.Contract.Status
             })
             .ToListAsync(ct);
@@ -153,7 +158,25 @@ public class LaborContractsController : ControllerBase
 
         return Ok(new
         {
-            contract,
+            contract = new
+            {
+                contract.Id,
+                contract.EmployeeId,
+                contract.ParentContractId,
+                contract.ContractNumber,
+                contract.ContractType,
+                contract.SignDate,
+                contract.EffectiveDate,
+                contract.ExpiryDate,
+                InsuranceSalary = contract.BaseSalary,
+                BaseSalary = contract.BaseSalary,
+                AllowanceTotal = 0m,
+                AllowancesJson = (string?)null,
+                contract.ScanFileUrl,
+                contract.Status,
+                contract.CreatedByUserId,
+                contract.CreatedAt
+            },
             employee = emp != null ? new { emp.Id, emp.EmployeeCode, emp.FullName, emp.CompanyId } : null
         });
     }
@@ -172,6 +195,12 @@ public class LaborContractsController : ControllerBase
             return BadRequest(new { message = $"Số hợp đồng '{contractNo}' đã tồn tại trong hệ thống." });
         }
 
+        var insuranceSalary = dto.InsuranceSalary ?? dto.BaseSalary;
+        if (insuranceSalary < 0)
+        {
+            return BadRequest(new { message = "Lương đóng bảo hiểm không được nhỏ hơn 0." });
+        }
+
         var contract = new LaborContract
         {
             EmployeeId = dto.EmployeeId,
@@ -181,9 +210,10 @@ public class LaborContractsController : ControllerBase
             SignDate = dto.SignDate.Date,
             EffectiveDate = dto.EffectiveDate.Date,
             ExpiryDate = dto.ExpiryDate?.Date,
-            BaseSalary = dto.BaseSalary,
-            AllowanceTotal = dto.AllowanceTotal,
-            AllowancesJson = dto.AllowancesJson,
+            // Hợp đồng lao động chỉ quản lý lương đóng BHXH; không lưu lương cơ bản + phụ cấp chi tiết
+            BaseSalary = insuranceSalary,
+            AllowanceTotal = 0m,
+            AllowancesJson = null,
             Status = string.IsNullOrWhiteSpace(dto.Status) ? "ACTIVE" : dto.Status.Trim().ToUpperInvariant(),
             CreatedByUserId = _access.User.UserId(),
             CreatedAt = DateTime.UtcNow
@@ -219,15 +249,21 @@ public class LaborContractsController : ControllerBase
             return BadRequest(new { message = $"Số hợp đồng '{contractNo}' đã tồn tại ở hợp đồng khác." });
         }
 
+        var insuranceSalary = dto.InsuranceSalary ?? dto.BaseSalary;
+        if (insuranceSalary < 0)
+        {
+            return BadRequest(new { message = "Lương đóng bảo hiểm không được nhỏ hơn 0." });
+        }
+
         var oldStatus = contract.Status;
         contract.ContractNumber = contractNo;
         contract.ContractType = dto.ContractType.Trim().ToUpperInvariant();
         contract.SignDate = dto.SignDate.Date;
         contract.EffectiveDate = dto.EffectiveDate.Date;
         contract.ExpiryDate = dto.ExpiryDate?.Date;
-        contract.BaseSalary = dto.BaseSalary;
-        contract.AllowanceTotal = dto.AllowanceTotal;
-        contract.AllowancesJson = dto.AllowancesJson;
+        contract.BaseSalary = insuranceSalary;
+        contract.AllowanceTotal = 0m;
+        contract.AllowancesJson = null;
         contract.Status = dto.Status.Trim().ToUpperInvariant();
 
         await _db.SaveChangesAsync(ct);
@@ -318,7 +354,7 @@ public class LaborContractsController : ControllerBase
             EffectiveDate = contract.EffectiveDate,
             ToCompanyId = emp.CompanyId,
             ToPositionTitle = emp.PositionTitle,
-            NewSalary = contract.BaseSalary,
+            NewSalary = null,
             DecisionNumber = contract.ContractNumber,
             Description = $"Ký kết/kích hoạt hợp đồng {contract.ContractType} số {contract.ContractNumber}",
             CreatedByUserId = _access.User.UserId(),

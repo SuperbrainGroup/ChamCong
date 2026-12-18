@@ -592,4 +592,219 @@ public class EmployeeTypeAndScheduleTests
         Assert.Equal(11m, fundItem.AnnualOpening);
         Assert.Equal(11m, fundItem.AvailableBalance);
     }
+
+    [Fact]
+    public async Task WorkSchedulesController_AllowsParttimeHourlyRegistration()
+    {
+        using var db = CreateInMemoryDb();
+        var comp = new Company { Id = 1, Code = "HQ_TEST", Name = "Hội Sở", CreatedAt = DateTime.UtcNow };
+        db.Companies.Add(comp);
+        var empHourly = new Employee
+        {
+            Id = 301,
+            CompanyId = 1,
+            EmployeeCode = "PTH01",
+            FullName = "Phạm Minh Giờ",
+            EmployeeType = "PARTTIME_HOURLY",
+            StartDate = new DateTime(2026, 1, 1),
+            CreatedAt = DateTime.UtcNow
+        };
+        var user = new User
+        {
+            Id = 302,
+            Username = "pth01_user",
+            FullName = "Phạm Minh Giờ",
+            PasswordHash = "dummy",
+            Role = Roles.Employee,
+            EmployeeCode = empHourly.EmployeeCode,
+            CreatedAt = DateTime.UtcNow
+        };
+        db.Employees.Add(empHourly);
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+
+        var httpContext = new DefaultHttpContext();
+        httpContext.User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, "302"),
+            new Claim(ClaimTypes.Name, "pth01_user"),
+            new Claim("CompanyId", comp.Id.ToString()),
+            new Claim("EmployeeCode", empHourly.EmployeeCode),
+            new Claim(ClaimTypes.Role, Roles.Employee)
+        }, "mock"));
+
+        var httpAccessor = new HttpContextAccessor { HttpContext = httpContext };
+        var controller = new WorkSchedulesController(db, new AccessService(db, httpAccessor), new AuditService(db, httpAccessor))
+        {
+            ControllerContext = new ControllerContext { HttpContext = httpContext }
+        };
+
+        var targetDate = DateTime.Today.AddDays(1);
+        var result = await controller.RegisterSchedules(new WorkSchedulesController.RegisterScheduleRequest
+        {
+            Dates = new List<DateTime> { targetDate },
+            ShiftCode = "CUSTOM",
+            StartTime = "13:00",
+            EndTime = "17:00",
+            Note = "Ca chiều part-time theo giờ"
+        }, CancellationToken.None);
+
+        Assert.IsType<OkObjectResult>(result);
+        var saved = await db.WorkSchedules.SingleAsync();
+        Assert.Equal("PTH01", saved.EmployeeCode);
+        Assert.Equal("13:00", saved.StartTime);
+        Assert.Equal("17:00", saved.EndTime);
+        Assert.Equal("REGISTERED", saved.Status);
+    }
+
+    [Fact]
+    public async Task CalculationService_ParttimeHourly_ComputesHoursForValidScheduleAndReasonablePunches()
+    {
+        using var db = CreateInMemoryDb();
+        var comp = new Company { Id = 1, Code = "HQ_TEST", Name = "Hội Sở", CreatedAt = DateTime.UtcNow };
+        db.Companies.Add(comp);
+
+        var group = new EmployeeGroup { Id = 10, CompanyId = 1, Code = "PARTTIME_HOURLY", Name = "Part-time (Theo giờ)", IsDefault = false };
+        db.EmployeeGroups.Add(group);
+
+        foreach (var def in Codes.Defaults())
+        {
+            db.AttendanceCodes.Add(new AttendanceCode
+            {
+                CompanyId = 1,
+                Code = def.Code,
+                Name = def.Name,
+                WorkValue = def.WorkValue,
+                HolidayValue = def.HolidayValue,
+                AnnualLeaveValue = def.AnnualLeaveValue,
+                PaidLeaveValue = def.PaidLeaveValue,
+                FundType = (byte)def.FundType,
+                FundDeduct = def.FundDeduct,
+                IsHalfLeave = def.IsHalfLeave,
+                SortOrder = def.SortOrder,
+                IsSystem = def.IsSystem
+            });
+        }
+
+        foreach (var kvp in ParamCatalog.GroupDefaults("PARTTIME_HOURLY"))
+        {
+            db.ParameterValues.Add(new ParameterValue
+            {
+                CompanyId = 1,
+                GroupId = 10,
+                Code = kvp.Key,
+                Value = kvp.Value,
+                EffectiveFrom = new DateTime(2020, 1, 1)
+            });
+        }
+
+        var emp = new Employee
+        {
+            Id = 401,
+            CompanyId = 1,
+            GroupId = 10,
+            EmployeeCode = "PTH02",
+            FullName = "Nguyễn Theo Giờ",
+            EmployeeType = "PARTTIME_HOURLY",
+            StartDate = new DateTime(2026, 1, 1),
+            CreatedAt = DateTime.UtcNow
+        };
+        db.Employees.Add(emp);
+
+        var period = new Period
+        {
+            Id = 50,
+            CompanyId = 1,
+            Year = 2026,
+            Month = 4,
+            FromDate = new DateTime(2026, 4, 6),
+            ToDate = new DateTime(2026, 4, 12),
+            Status = PeriodStatus.Draft
+        };
+        db.Periods.Add(period);
+
+        // Đăng ký lịch làm việc ngày 06, 07, 08, 09, 12
+        db.WorkSchedules.AddRange(
+            new WorkSchedule { CompanyId = 1, EmployeeId = emp.Id, EmployeeCode = emp.EmployeeCode, WorkDate = new DateTime(2026, 4, 6), ShiftCode = "CUSTOM", StartTime = "13:00", EndTime = "17:00", Status = "REGISTERED" },
+            new WorkSchedule { CompanyId = 1, EmployeeId = emp.Id, EmployeeCode = emp.EmployeeCode, WorkDate = new DateTime(2026, 4, 7), ShiftCode = "CUSTOM", StartTime = "08:00", EndTime = "12:00", Status = "REGISTERED" },
+            new WorkSchedule { CompanyId = 1, EmployeeId = emp.Id, EmployeeCode = emp.EmployeeCode, WorkDate = new DateTime(2026, 4, 8), ShiftCode = "CUSTOM", StartTime = "13:00", EndTime = "17:00", Status = "REGISTERED" },
+            new WorkSchedule { CompanyId = 1, EmployeeId = emp.Id, EmployeeCode = emp.EmployeeCode, WorkDate = new DateTime(2026, 4, 9), ShiftCode = "CUSTOM", StartTime = "13:00", EndTime = "17:00", Status = "REGISTERED" },
+            new WorkSchedule { CompanyId = 1, EmployeeId = emp.Id, EmployeeCode = emp.EmployeeCode, WorkDate = new DateTime(2026, 4, 12), ShiftCode = "CUSTOM", StartTime = "13:00", EndTime = "17:00", Status = "REGISTERED" }
+        );
+
+        // Dữ liệu chấm công thô
+        db.RawPunches.AddRange(
+            // 06/04: 12:50 - 17:05 -> clamp [13:00, 17:00] = 240 phút = 4h
+            new RawPunch { PeriodId = 50, EmployeeId = emp.Id, WorkDate = new DateTime(2026, 4, 6), InMin = 770, OutMin = 1025, InTime = "12:50", OutTime = "17:05" },
+            // 07/04: 08:30 - 12:00 -> 210 phút = 3.5h
+            new RawPunch { PeriodId = 50, EmployeeId = emp.Id, WorkDate = new DateTime(2026, 4, 7), InMin = 510, OutMin = 720, InTime = "08:30", OutTime = "12:00" },
+            // 08/04: Thiếu lượt ra -> ?
+            new RawPunch { PeriodId = 50, EmployeeId = emp.Id, WorkDate = new DateTime(2026, 4, 8), InMin = 780, OutMin = null, InTime = "13:00", OutTime = null },
+            // 10/04: Không đăng ký lịch nhưng có quẹt -> không tính công, cảnh báo
+            new RawPunch { PeriodId = 50, EmployeeId = emp.Id, WorkDate = new DateTime(2026, 4, 10), InMin = 480, OutMin = 720, InTime = "08:00", OutTime = "12:00" },
+            // 12/04: Đăng ký 13:00-17:00 nhưng quẹt 08:00-11:00 (sai khung giờ) -> KP, 0 công
+            new RawPunch { PeriodId = 50, EmployeeId = emp.Id, WorkDate = new DateTime(2026, 4, 12), InMin = 480, OutMin = 660, InTime = "08:00", OutTime = "11:00" }
+        );
+        await db.SaveChangesAsync();
+
+        var httpContext = new DefaultHttpContext();
+        httpContext.User = new ClaimsPrincipal(new ClaimsIdentity(new[]
+        {
+            new Claim(ClaimTypes.NameIdentifier, "1"),
+            new Claim(ClaimTypes.Name, "admin"),
+            new Claim(ClaimTypes.Role, Roles.Admin)
+        }, "mock"));
+        var httpAccessor = new HttpContextAccessor { HttpContext = httpContext };
+        var calcService = new CalculationService(db, new AccessService(db, httpAccessor), new AuditService(db, httpAccessor));
+
+        await calcService.CalculatePeriodAsync(50);
+
+        var results = await db.DayResults.Where(r => r.PeriodId == 50 && r.EmployeeId == emp.Id).OrderBy(r => r.Date).ToListAsync();
+        Assert.Equal(7, results.Count);
+
+        var d6 = results.Single(r => r.Date.Date == new DateTime(2026, 4, 6));
+        Assert.Equal("4h", d6.Code);
+        Assert.Equal((short)240, d6.WorkedMinutes);
+        Assert.Equal(0.50m, d6.PaidValue);
+        Assert.Equal((short)0, d6.LateMinutes);
+
+        var d7 = results.Single(r => r.Date.Date == new DateTime(2026, 4, 7));
+        Assert.Equal("3.5h", d7.Code);
+        Assert.Equal((short)210, d7.WorkedMinutes);
+        Assert.Equal(0.44m, d7.PaidValue);
+        Assert.Equal((short)30, d7.LateMinutes);
+
+        var d8 = results.Single(r => r.Date.Date == new DateTime(2026, 4, 8));
+        Assert.Equal(Codes.Missing, d8.Code);
+        Assert.Equal(0m, d8.PaidValue);
+
+        var d9 = results.Single(r => r.Date.Date == new DateTime(2026, 4, 9));
+        Assert.Equal(Codes.Vacant, d9.Code);
+        Assert.Equal(0m, d9.PaidValue);
+
+        var d10 = results.Single(r => r.Date.Date == new DateTime(2026, 4, 10));
+        Assert.Null(d10.Code);
+        Assert.Equal(0m, d10.PaidValue);
+        Assert.Contains("chưa đăng ký lịch làm việc", d10.Warnings ?? "");
+
+        var d11 = results.Single(r => r.Date.Date == new DateTime(2026, 4, 11));
+        Assert.Null(d11.Code);
+        Assert.Equal(0m, d11.PaidValue);
+        Assert.Null(d11.Warnings);
+
+        var d12 = results.Single(r => r.Date.Date == new DateTime(2026, 4, 12));
+        Assert.Equal(Codes.Vacant, d12.Code);
+        Assert.Equal(0m, d12.PaidValue);
+
+        var codeDefs = (await db.AttendanceCodes.Where(c => c.CompanyId == 1).ToListAsync())
+            .ToDictionary(c => c.Code, c => new CodeDef { Code = c.Code, WorkValue = c.WorkValue, HolidayValue = c.HolidayValue, AnnualLeaveValue = c.AnnualLeaveValue, PaidLeaveValue = c.PaidLeaveValue });
+        var summary = SummaryCalculator.Summarize(
+            results.Select(r => ((string?)r.Code, r.PaidValue, (int)(r.WorkedMinutes ?? 0), r.LateMinutes + r.EarlyMinutes, (int)r.OtMinutes)),
+            codeDefs,
+            0m);
+        Assert.Equal(450, summary.TotalWorkedMinutes);
+        Assert.Equal(7.5m, summary.TotalWorkedHours);
+        Assert.Equal(0.94m, summary.WorkDays);
+        Assert.Equal(0.94m, summary.PaidDays);
+    }
 }

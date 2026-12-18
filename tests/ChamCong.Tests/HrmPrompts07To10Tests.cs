@@ -337,7 +337,7 @@ public class HrmPrompts07To10Tests
         db.Employees.Add(new Employee { Id = 100, CompanyId = 1, DepartmentId = 10, EmployeeCode = "SB001", FullName = "Nguyễn Văn A" });
         await db.SaveChangesAsync();
 
-        var (access, http) = CreateAccessService(db, userId: 1, role: Roles.HR, companyId: 1);
+        var (access, http) = CreateAccessService(db, userId: 1, role: Roles.Director, companyId: 1);
         var audit = CreateAuditService(db, http);
 
         var projectsCtrl = new ProjectsController(db, access, audit);
@@ -492,7 +492,7 @@ public class HrmPrompts07To10Tests
         db.TaskChecklists.Add(new TaskChecklistItem { TaskId = 301, StepOrder = 2, ItemTitle = "Kiểm tra học cụ" });
         await db.SaveChangesAsync();
 
-        var (access, http) = CreateAccessService(db, userId: 1, role: Roles.HR, companyId: 1);
+        var (access, http) = CreateAccessService(db, userId: 1, role: Roles.Director, companyId: 1);
         var audit = CreateAuditService(db, http);
 
         var tasksCtrl = new TasksController(db, access, audit);

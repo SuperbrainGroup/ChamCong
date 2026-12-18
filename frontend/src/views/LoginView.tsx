@@ -72,7 +72,8 @@ export const LoginView: React.FC = () => {
   return (
     <div style={{
       minHeight: '100vh',
-      backgroundColor: '#f1f5f9',
+      backgroundColor: 'var(--color-surface-raised)',
+      backgroundImage: 'radial-gradient(circle at top right, rgba(0, 86, 179, 0.08), transparent 360px)',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
@@ -81,10 +82,10 @@ export const LoginView: React.FC = () => {
       <div style={{
         maxWidth: '420px',
         width: '100%',
-        backgroundColor: '#ffffff',
-        borderRadius: '16px',
+        backgroundColor: 'var(--color-surface-card)',
+        borderRadius: 'var(--radius-sm)',
         boxShadow: 'var(--shadow-lg)',
-        border: '1px solid var(--neutral-200)',
+        border: '1px solid var(--color-border-subtle)',
         overflow: 'hidden'
       }}>
         {/* Header */}

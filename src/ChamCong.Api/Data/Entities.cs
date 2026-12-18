@@ -16,6 +16,8 @@ public class Company
     public int Id { get; set; }
     public string Code { get; set; } = "";
     public string Name { get; set; } = "";
+    public string? Address { get; set; }
+    public string? Hotline { get; set; }
     public byte[]? Logo { get; set; }
     public string? LogoContentType { get; set; }
     public bool IsActive { get; set; } = true;
@@ -54,6 +56,7 @@ public class Department
     public int CompanyId { get; set; }
     public string Name { get; set; } = "";
     public int SortOrder { get; set; }
+    public bool IsManagementDepartment { get; set; }
 }
 
 public class JobPosition
@@ -89,7 +92,7 @@ public class Employee
     public DateTime StartDate { get; set; }
     public DateTime? EndDate { get; set; }
     public bool ExemptPunch { get; set; }
-    public string EmployeeType { get; set; } = "STANDARD"; // STANDARD | REMOTE | PARTTIME
+    public string EmployeeType { get; set; } = "STANDARD"; // STANDARD | REMOTE | PARTTIME | PARTTIME_HOURLY
     public string AttendanceSource { get; set; } = "APP"; // APP | FILE
     public string? DefaultNote { get; set; }
     public int SortOrder { get; set; }
@@ -591,7 +594,9 @@ public class WorkSchedule
     public int? EmployeeId { get; set; }
     public string EmployeeCode { get; set; } = "";
     public DateTime WorkDate { get; set; }
-    public string ShiftCode { get; set; } = "FULL"; // FULL | MORNING | AFTERNOON
+    public string ShiftCode { get; set; } = "FULL"; // FULL | MORNING | AFTERNOON | EVENING | CUSTOM
+    public string? StartTime { get; set; }
+    public string? EndTime { get; set; }
     public string? Note { get; set; }
     public string Status { get; set; } = "REGISTERED"; // REGISTERED | CANCELLED
     public DateTime RegisteredAtUtc { get; set; } = DateTime.UtcNow;

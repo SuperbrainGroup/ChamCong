@@ -37,16 +37,7 @@ public class DailyWorkLogsController : ControllerBase
     [HttpGet("today")]
     public async Task<IActionResult> GetToday(CancellationToken ct)
     {
-        var empCode = _access.User.GetEmployeeCode();
-        if (string.IsNullOrWhiteSpace(empCode))
-        {
-            var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == _access.User.UserId(), ct);
-            empCode = user?.EmployeeCode;
-        }
-
-        if (string.IsNullOrWhiteSpace(empCode)) return BadRequest(new { message = "Chưa liên kết mã nhân viên." });
-
-        var emp = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.EmployeeCode == empCode, ct);
+        var emp = await _access.GetCurrentEmployeeAsync(ct);
         if (emp == null) return NotFound(new { message = "Không tìm thấy hồ sơ nhân viên." });
 
         var today = DateTime.Today;
@@ -66,16 +57,7 @@ public class DailyWorkLogsController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Save([FromBody] SaveDailyWorkDto dto, CancellationToken ct)
     {
-        var empCode = _access.User.GetEmployeeCode();
-        if (string.IsNullOrWhiteSpace(empCode))
-        {
-            var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == _access.User.UserId(), ct);
-            empCode = user?.EmployeeCode;
-        }
-
-        if (string.IsNullOrWhiteSpace(empCode)) return BadRequest(new { message = "Chưa liên kết mã nhân viên." });
-
-        var emp = await _db.Employees.FirstOrDefaultAsync(e => e.EmployeeCode == empCode, ct);
+        var emp = await _access.GetCurrentEmployeeAsync(ct);
         if (emp == null) return NotFound(new { message = "Không tìm thấy hồ sơ nhân viên." });
 
         var date = (dto.WorkDate ?? DateTime.Today).Date;

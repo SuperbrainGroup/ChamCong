@@ -12,7 +12,8 @@ import type {
   HrDashboardSummary,
   AppNotification,
   EmployeeDevice,
-  WorkSchedule
+  WorkSchedule,
+  CompanyShiftConfig
 } from '../types';
 
 const envApiUrl = (import.meta.env.VITE_API_URL || '').trim().replace(/\/$/, '');
@@ -27,6 +28,19 @@ api.interceptors.request.use(
     const token = localStorage.getItem('token');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
+    }
+
+    // Gửi ngữ cảnh hội sở đang chọn (nếu có) để phân biệt khi nhân sự có quyền đa hội sở
+    const savedCompanyRaw = localStorage.getItem('selectedCompany');
+    if (savedCompanyRaw && config.headers && !config.headers['X-Company-Id']) {
+      try {
+        const parsedCompany = JSON.parse(savedCompanyRaw);
+        if (parsedCompany?.id) {
+          config.headers['X-Company-Id'] = String(parsedCompany.id);
+        }
+      } catch {
+        // Bỏ qua nếu dữ liệu localStorage không hợp lệ
+      }
     }
 
     // Inject Device Secret từ kho lưu trữ thiết bị
@@ -67,10 +81,26 @@ api.interceptors.request.use(
 );
 
 let isRefreshing = false;
+let isReloadingForAuth = false;
 let failedQueue: Array<{
   resolve: (value?: any) => void;
   reject: (reason?: any) => void;
 }> = [];
+
+const clearSessionAndReloadOnce = () => {
+  const hadSession = Boolean(
+    localStorage.getItem('token') ||
+    localStorage.getItem('refreshToken') ||
+    localStorage.getItem('user')
+  );
+  localStorage.removeItem('token');
+  localStorage.removeItem('refreshToken');
+  localStorage.removeItem('user');
+  if (hadSession && !isReloadingForAuth) {
+    isReloadingForAuth = true;
+    window.location.reload();
+  }
+};
 
 const processQueue = (error: any, token: string | null = null) => {
   failedQueue.forEach((prom) => {
@@ -130,19 +160,13 @@ api.interceptors.response.use(
           return api(originalRequest);
         } catch (refreshErr) {
           processQueue(refreshErr, null);
-          localStorage.removeItem('token');
-          localStorage.removeItem('refreshToken');
-          localStorage.removeItem('user');
-          window.location.reload();
+          clearSessionAndReloadOnce();
           return Promise.reject(refreshErr);
         } finally {
           isRefreshing = false;
         }
       } else {
-        localStorage.removeItem('token');
-        localStorage.removeItem('refreshToken');
-        localStorage.removeItem('user');
-        window.location.reload();
+        clearSessionAndReloadOnce();
       }
     }
 
@@ -481,6 +505,7 @@ export interface PlatformSettings {
   faviconUrl: string;
   copyrightText: string;
   brandColor: string;
+  sidebarColor?: string;
 }
 
 export const platformApi = {
@@ -550,6 +575,7 @@ export const schedulesApi = {
     if (to) params.set('to', to);
     const res = await api.get<{
       employee: any;
+      companyShift?: CompanyShiftConfig;
       schedules: WorkSchedule[];
       companyCalendar?: {
         id: number;
@@ -562,10 +588,20 @@ export const schedulesApi = {
     }>(`/schedules/my?${params}`);
     return res.data;
   },
-  register: async (datesOrPayload: string[] | { dates: string[]; shiftCode?: string; note?: string }, shiftCode = 'FULL', note?: string) => {
+  register: async (
+    datesOrPayload: string[] | { dates: string[]; shiftCode?: string; startTime?: string; endTime?: string; note?: string },
+    shiftCode = 'FULL',
+    note?: string
+  ) => {
     const payload = Array.isArray(datesOrPayload)
       ? { dates: datesOrPayload, shiftCode, note }
-      : { dates: datesOrPayload.dates, shiftCode: datesOrPayload.shiftCode || 'FULL', note: datesOrPayload.note };
+      : {
+          dates: datesOrPayload.dates,
+          shiftCode: datesOrPayload.shiftCode || 'FULL',
+          startTime: datesOrPayload.startTime,
+          endTime: datesOrPayload.endTime,
+          note: datesOrPayload.note
+        };
     const res = await api.post<{ message: string }>('/schedules/register', payload);
     return res.data;
   },
@@ -573,16 +609,267 @@ export const schedulesApi = {
     const res = await api.delete<{ message: string }>(`/schedules/${id}`);
     return res.data;
   },
-  getCompanySchedules: async (companyId: number, from?: string, to?: string, employeeCode?: string) => {
+  getEligibleEmployees: async (companyId: number) => {
+    const res = await api.get<import('../types').EligibleScheduleEmployee[]>(`/schedules/company/${companyId}/eligible-employees`);
+    return res.data;
+  },
+  getCompanySchedules: async (
+    companyId: number,
+    from?: string,
+    to?: string,
+    employeeCode?: string,
+    employeeType?: string
+  ) => {
     const params = new URLSearchParams();
     if (from) params.set('from', from);
     if (to) params.set('to', to);
     if (employeeCode) params.set('employeeCode', employeeCode);
+    if (employeeType && employeeType !== 'ALL') params.set('employeeType', employeeType);
     const res = await api.get<WorkSchedule[]>(`/schedules/company/${companyId}?${params}`);
     return res.data;
   },
-  hrBatchRegister: async (companyId: number, employeeCode: string, dates: string[], shiftCode = 'FULL', note?: string) => {
-    const res = await api.post<{ message: string }>(`/schedules/company/${companyId}/batch`, { employeeCode, dates, shiftCode, note });
+  hrBatchRegister: async (
+    companyId: number,
+    employeeCode: string,
+    dates: string[],
+    shiftCode = 'FULL',
+    note?: string,
+    startTime?: string,
+    endTime?: string
+  ) => {
+    const res = await api.post<{ message: string }>(`/schedules/company/${companyId}/batch`, {
+      employeeCode,
+      dates,
+      shiftCode,
+      startTime,
+      endTime,
+      note
+    });
+    return res.data;
+  }
+};
+
+export const trainingApi = {
+  uploadFile: async (file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await api.post<{ url: string; fileName: string; fileType: string; size: number }>(
+      '/training/upload',
+      formData,
+      { headers: { 'Content-Type': 'multipart/form-data' } }
+    );
+    return res.data;
+  },
+  getDocuments: async (companyId?: number) => {
+    const res = await api.get<import('../types').TrainingDocument[]>(
+      `/training/documents${companyId ? `?companyId=${companyId}` : ''}`
+    );
+    return res.data;
+  },
+  createDocument: async (payload: any) => {
+    const res = await api.post<{ id: number; message: string }>('/training/documents', payload);
+    return res.data;
+  },
+  updateDocument: async (id: number, payload: any) => {
+    const res = await api.put<{ id: number; message: string }>(`/training/documents/${id}`, payload);
+    return res.data;
+  },
+  deleteDocument: async (id: number) => {
+    const res = await api.delete<{ message: string }>(`/training/documents/${id}`);
+    return res.data;
+  },
+  getQuestions: async (companyId?: number, documentId?: number) => {
+    const params = new URLSearchParams();
+    if (companyId) params.set('companyId', String(companyId));
+    if (documentId) params.set('documentId', String(documentId));
+    const q = params.toString();
+    const res = await api.get<import('../types').TrainingQuestion[]>(`/training/questions${q ? `?${q}` : ''}`);
+    return res.data;
+  },
+  createQuestion: async (payload: any) => {
+    const res = await api.post<{ id: number; message: string }>('/training/questions', payload);
+    return res.data;
+  },
+  updateQuestion: async (id: number, payload: any) => {
+    const res = await api.put<{ id: number; message: string }>(`/training/questions/${id}`, payload);
+    return res.data;
+  },
+  deleteQuestion: async (id: number) => {
+    const res = await api.delete<{ message: string }>(`/training/questions/${id}`);
+    return res.data;
+  },
+  getReports: async (companyId?: number, departmentId?: number, positionId?: number) => {
+    const params = new URLSearchParams();
+    if (companyId) params.set('companyId', String(companyId));
+    if (departmentId) params.set('departmentId', String(departmentId));
+    if (positionId) params.set('positionId', String(positionId));
+    const q = params.toString();
+    const res = await api.get<{
+      companyId: number;
+      lockedDepartmentId?: number | null;
+      employees: import('../types').TrainingReportRow[];
+    }>(`/training/reports${q ? `?${q}` : ''}`);
+    return res.data;
+  }
+};
+
+export const essTrainingApi = {
+  getDocuments: async () => {
+    const res = await api.get<import('../types').EssTrainingDocument[]>('/ess/training/documents');
+    return res.data;
+  },
+  markViewed: async (documentId: number) => {
+    const res = await api.post<{ documentId: number; isViewed: boolean }>(`/ess/training/documents/${documentId}/view`, {});
+    return res.data;
+  },
+  getQuiz: async () => {
+    const res = await api.get<{
+      totalQuestions: number;
+      questions: import('../types').EssQuizQuestion[];
+      lastResult: import('../types').EssQuizLastResult | null;
+    }>('/ess/training/quiz');
+    return res.data;
+  },
+  submitQuiz: async (answers: { questionId: number; selectedOptionKey: string }[]) => {
+    const res = await api.post<import('../types').EssQuizSubmitResponse>('/ess/training/quiz/submit', { answers });
+    return res.data;
+  }
+};
+
+export const recurringServicesApi = {
+  getAll: async (params?: {
+    companyId?: number;
+    category?: string;
+    entryType?: string;
+    billingCycle?: string;
+    status?: string;
+    search?: string;
+    month?: number;
+    year?: number;
+  }) => {
+    const res = await api.get<{
+      canViewAll: boolean;
+      summary: {
+        totalCount: number;
+        activeCount: number;
+        overdueCount: number;
+        dueSoonCount: number;
+        monthExpenseTotal: number;
+        monthIncomeTotal: number;
+      };
+      items: import('../types').RecurringServiceItem[];
+    }>('/recurring-services', { params });
+    return res.data;
+  },
+  getCalendar: async (params: { companyId?: number; month: number; year: number }) => {
+    const res = await api.get<{
+      month: number;
+      year: number;
+      totalMonthExpense: number;
+      totalMonthIncome: number;
+      eventCount: number;
+      events: import('../types').RecurringServiceCalendarEvent[];
+      overdueCarryOver: Array<{
+        serviceId: number;
+        dueDate: string;
+        serviceCode: string;
+        name: string;
+        entryType: string;
+        category: string;
+        providerName?: string | null;
+        amount: number;
+        daysOverdue: number;
+        ownerName?: string | null;
+      }>;
+    }>('/recurring-services/calendar', { params });
+    return res.data;
+  },
+  getAssignableEmployees: async (companyId?: number) => {
+    const res = await api.get<{
+      companyId: number;
+      currentEmployeeId?: number | null;
+      canViewAll: boolean;
+      departmentManagerIds: number[];
+      employees: Array<{
+        id: number;
+        employeeCode: string;
+        fullName: string;
+        departmentId?: number | null;
+        departmentName?: string | null;
+        positionTitle?: string | null;
+        isDepartmentManager: boolean;
+      }>;
+    }>('/recurring-services/assignable-employees', { params: companyId ? { companyId } : undefined });
+    return res.data;
+  },
+  getById: async (id: number) => {
+    const res = await api.get<{
+      service: import('../types').RecurringServiceItem;
+      paymentLogs: import('../types').RecurringServicePaymentLog[];
+    }>(`/recurring-services/${id}`);
+    return res.data;
+  },
+  create: async (payload: any) => {
+    const res = await api.post<{ id: number; serviceCode: string; message: string }>('/recurring-services', payload);
+    return res.data;
+  },
+  update: async (id: number, payload: any) => {
+    const res = await api.put<{ message: string }>(`/recurring-services/${id}`, payload);
+    return res.data;
+  },
+  remove: async (id: number) => {
+    const res = await api.delete<{ message: string }>(`/recurring-services/${id}`);
+    return res.data;
+  },
+  markPaid: async (id: number, payload: { paidDate?: string; amount?: number; formSubmissionId?: number; note?: string; advanceCycle?: boolean }) => {
+    const res = await api.post<{ message: string; nextDueDate: string; status: string }>(`/recurring-services/${id}/mark-paid`, payload);
+    return res.data;
+  },
+  linkForm: async (id: number, payload: { formSubmissionId: number; amount?: number; note?: string }) => {
+    const res = await api.post<{ message: string }>(`/recurring-services/${id}/link-form`, payload);
+    return res.data;
+  }
+};
+
+export const directorAssistantApi = {
+  getContext: async (companyId?: number) => {
+    const res = await api.get<any>('/assistant/context', {
+      params: companyId ? { companyId } : undefined
+    });
+    return res.data;
+  },
+  testAiKey: async (apiKey: string) => {
+    const res = await api.post<{
+      success: boolean;
+      provider?: string;
+      providerLabel?: string;
+      model?: string;
+      latencyMs?: number;
+      message: string;
+      testedModels?: string[];
+    }>('/assistant/ai/test-key', {}, {
+      headers: { 'X-AI-Api-Key': apiKey }
+    });
+    return res.data;
+  },
+  chatWithAi: async (
+    apiKey: string,
+    payload: {
+      companyId?: number;
+      message: string;
+      provider?: string;
+      model?: string;
+      history?: Array<{ role: string; content: string }>;
+    }
+  ) => {
+    const res = await api.post<{
+      reply: string;
+      provider?: string;
+      providerLabel?: string;
+      model?: string;
+    }>('/assistant/ai/chat', payload, {
+      headers: { 'X-AI-Api-Key': apiKey }
+    });
     return res.data;
   }
 };

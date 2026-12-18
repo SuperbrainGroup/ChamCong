@@ -400,4 +400,88 @@ public class HrmPrompts03To06Tests
         Assert.NotNull(okSummary.Value);
     }
 
+    [Fact]
+    public async Task LaborContracts_OnlyManageInsuranceSalary_ClearsDetailedAllowances_AndHidesDetailedSalaryFromHR()
+    {
+        using var db = CreateInMemoryDb();
+        db.Companies.Add(new Company { Id = 1, Code = "HQ", Name = "Hội sở Superbrain" });
+        db.Employees.Add(new Employee
+        {
+            Id = 70,
+            CompanyId = 1,
+            EmployeeCode = "SB070",
+            FullName = "Nguyễn Văn Bảo Hiểm",
+            EmploymentStatus = "PROBATION"
+        });
+        db.CareerHistories.Add(new CareerHistory
+        {
+            Id = 701,
+            EmployeeId = 70,
+            EventType = "SALARY_CHANGE",
+            EffectiveDate = DateTime.Today.AddMonths(-1),
+            OldSalary = 12000000m,
+            NewSalary = 15000000m,
+            Description = "Điều chỉnh lương định kỳ"
+        });
+        await db.SaveChangesAsync();
+
+        var (hrAccess, hrHttp) = CreateAccessService(db, userId: 710, role: Roles.HR);
+        var contractsController = new LaborContractsController(db, hrAccess, CreateAuditService(db, hrHttp), new TestWebHostEnvironment());
+
+        // Tạo HĐLĐ chỉ lưu Lương đóng BHXH (dù payload có gửi kèm AllowanceTotal)
+        var createRes = await contractsController.Create(new LaborContractsController.SaveContractDto
+        {
+            EmployeeId = 70,
+            ContractNumber = "HDLD-BH-001",
+            ContractType = "FIXED_1Y",
+            SignDate = DateTime.Today,
+            EffectiveDate = DateTime.Today,
+            InsuranceSalary = 5500000m,
+            BaseSalary = 15000000m,
+            AllowanceTotal = 2500000m,
+            AllowancesJson = "{\"lunch\":1000000}",
+            Status = "ACTIVE"
+        }, CancellationToken.None);
+
+        var createdResult = Assert.IsType<CreatedAtActionResult>(createRes);
+        var savedContract = Assert.IsType<LaborContract>(createdResult.Value);
+        Assert.Equal(5500000m, savedContract.BaseSalary);
+        Assert.Equal(0m, savedContract.AllowanceTotal);
+        Assert.Null(savedContract.AllowancesJson);
+
+        var ins = await db.SocialInsurances.FirstAsync(s => s.EmployeeId == 70);
+        Assert.Equal(5500000m, ins.CurrentInsuredSalary);
+
+        // CareerHistory tạo từ HĐLĐ không gán NewSalary chi tiết
+        var autoCareer = await db.CareerHistories.FirstAsync(c => c.EmployeeId == 70 && c.DecisionNumber == "HDLD-BH-001");
+        Assert.Null(autoCareer.NewSalary);
+
+        // HR không được xem OldSalary/NewSalary trong CareerHistories & bị chặn ghi lương chi tiết
+        var hrCareerController = new CareerHistoriesController(db, hrAccess, CreateAuditService(db, hrHttp));
+        var hrGetRes = Assert.IsType<OkObjectResult>(await hrCareerController.GetByEmployee(70, CancellationToken.None));
+        var hrCareerList = Assert.IsAssignableFrom<IEnumerable<object>>(hrGetRes.Value);
+        var salaryRow = hrCareerList.First(item => (int)item.GetType().GetProperty("Id")!.GetValue(item)! == 701);
+        Assert.Null(salaryRow.GetType().GetProperty("OldSalary")!.GetValue(salaryRow));
+        Assert.Null(salaryRow.GetType().GetProperty("NewSalary")!.GetValue(salaryRow));
+
+        await Assert.ThrowsAsync<AppException>(() => hrCareerController.Create(new CareerHistoriesController.SaveCareerHistoryDto
+        {
+            EmployeeId = 70,
+            EventType = "SALARY_CHANGE",
+            EffectiveDate = DateTime.Today,
+            OldSalary = 15000000m,
+            NewSalary = 18000000m,
+            Description = "HR thử sửa lương chi tiết"
+        }, CancellationToken.None));
+
+        // Director có quyền xem lương chi tiết trong CareerHistories
+        var (dirAccess, dirHttp) = CreateAccessService(db, userId: 711, role: Roles.Director);
+        var dirCareerController = new CareerHistoriesController(db, dirAccess, CreateAuditService(db, dirHttp));
+        var dirGetRes = Assert.IsType<OkObjectResult>(await dirCareerController.GetByEmployee(70, CancellationToken.None));
+        var dirCareerList = Assert.IsAssignableFrom<IEnumerable<object>>(dirGetRes.Value);
+        var dirSalaryRow = dirCareerList.First(item => (int)item.GetType().GetProperty("Id")!.GetValue(item)! == 701);
+        Assert.Equal(12000000m, (decimal?)dirSalaryRow.GetType().GetProperty("OldSalary")!.GetValue(dirSalaryRow));
+        Assert.Equal(15000000m, (decimal?)dirSalaryRow.GetType().GetProperty("NewSalary")!.GetValue(dirSalaryRow));
+    }
+
 }

@@ -1,11 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   LayoutDashboard,
   Clock,
   FileSpreadsheet,
   ShieldCheck,
   ClipboardCheck,
-  ClipboardList,
   Users,
   UserCheck,
   UserPlus,
@@ -22,12 +21,18 @@ import {
   History,
   Laptop,
   FolderKanban,
-  Bot,
   CheckSquare,
   Package,
+  FileCheck2,
+  GraduationCap,
+  Printer,
+  CreditCard,
   LucideIcon
 } from 'lucide-react';
+import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import { usePlatform } from '../../context/PlatformContext';
+import { getSidebarTheme } from '../../utils/sidebarTheme';
 
 export interface NavItem {
   id: string;
@@ -49,25 +54,36 @@ interface NavMainProps {
 
 export const NavMain: React.FC<NavMainProps> = ({ currentView, onNavigate, isCollapsed }) => {
   const { user } = useAuth();
+  const { settings } = usePlatform();
+  const theme = getSidebarTheme(settings.sidebarColor, settings.brandColor);
   const normalizedRole = user?.role?.toUpperCase() || '';
   const isAdmin = normalizedRole === 'ADMIN';
-  const isDirectorOrAdmin = normalizedRole === 'DIRECTOR' || isAdmin;
+  const isDirector = normalizedRole === 'DIRECTOR';
+  const isDirectorOrAdmin = isDirector || isAdmin;
+  const isAttendanceOperator = ['ADMIN', 'HR', 'OPERATOR'].includes(normalizedRole);
   const canAccessWorkManagement = ['ADMIN', 'DIRECTOR', 'HR', 'OPERATOR', 'EMPLOYEE'].includes(normalizedRole);
-  const isEligibleForSchedule = user?.employeeType === 'PARTTIME' || user?.employeeType === 'REMOTE';
+  const isEligibleForSchedule = user?.employeeType === 'PARTTIME' || user?.employeeType === 'PARTTIME_HOURLY' || user?.employeeType === 'REMOTE';
   const [hoveredItem, setHoveredItem] = useState<{ id: string; label: string; group: string; top: number } | null>(null);
+  const [hasHandoverAccess, setHasHandoverAccess] = useState(false);
+
+  useEffect(() => {
+    if (!user) return;
+    api.get<{ hasAccess?: boolean }>('/hrm/offboarding/my-handovers')
+      .then(res => setHasHandoverAccess(Boolean(res.data?.hasAccess)))
+      .catch(() => { });
+  }, [user?.id]);
 
   const groups: NavGroup[] = [
     {
-      label: 'VẬN HÀNH & CHẤM CÔNG',
+      label: isDirector ? 'ĐIỀU HÀNH & TỔNG QUAN' : 'VẬN HÀNH & CHẤM CÔNG',
       items: [
         { id: 'admin-dashboard', label: 'Trang Tổng Quan', icon: LayoutDashboard },
-        ...(isDirectorOrAdmin ? [{ id: 'admin-director-assistant', label: 'Trợ lý Cá Nhân', icon: Bot }] : []),
-        ...(isDirectorOrAdmin ? [{ id: 'admin-asset-summary', label: 'Báo cáo tài sản', icon: Package }] : []),
-        ...(isDirectorOrAdmin ? [{ id: 'admin-work-alignment', label: 'Giám sát Đáp ứng Công việc', icon: ClipboardList }] : []),
-        { id: 'operator', label: 'Vận Hành Chấm Công', icon: Clock },
-        { id: 'admin-employee-timesheet', label: 'Bảng Công Nhân Viên', icon: FileSpreadsheet },
-        { id: 'admin-hr-attendance', label: 'Duyệt Chấm Công', icon: ShieldCheck },
-        { id: 'admin-regularization', label: 'Duyệt Giải Trình', icon: ClipboardCheck },
+        ...(isAttendanceOperator ? [
+          { id: 'operator', label: 'Vận Hành Chấm Công', icon: Clock },
+          { id: 'admin-employee-timesheet', label: 'Bảng Công Nhân Viên', icon: FileSpreadsheet },
+          { id: 'admin-hr-attendance', label: 'Duyệt Chấm Công', icon: ShieldCheck },
+          { id: 'admin-regularization', label: 'Duyệt Giải Trình', icon: ClipboardCheck },
+        ] : []),
       ]
     },
     {
@@ -76,12 +92,15 @@ export const NavMain: React.FC<NavMainProps> = ({ currentView, onNavigate, isCol
         { id: 'admin-employees', label: 'Danh Mục Nhân Sự', icon: UserCheck },
         ...(isDirectorOrAdmin ? [{ id: 'admin-position-requirements', label: 'Khung Yêu Cầu Công Việc', icon: ClipboardCheck }] : []),
         ...(canAccessWorkManagement ? [{ id: 'admin-work-projects', label: 'Dự Án & Công Việc', icon: FolderKanban }] : []),
+        ...(canAccessWorkManagement ? [{ id: 'admin-training', label: 'Đào Tạo & Quiz', icon: GraduationCap }] : []),
+        ...(['ADMIN', 'DIRECTOR', 'HR'].includes(normalizedRole) ? [{ id: 'admin-forms', label: 'Kho Biểu Mẫu & Trình Ký', icon: Printer }] : []),
+        { id: 'admin-recurring-services', label: 'Dịch Vụ & Chi Phí Cố Định', icon: CreditCard },
         { id: 'admin-recruitment', label: 'Tuyển Dụng & CV', icon: UserPlus },
         { id: 'admin-contracts-insurance', label: 'Hợp Đồng & BHXH', icon: Shield },
         { id: 'admin-offboarding', label: 'Bàn Giao Nghỉ Việc', icon: UserMinus },
-        ...(['ADMIN', 'HR'].includes(normalizedRole) ? [{ id: 'admin-assets', label: 'Quản lý tài sản', icon: Package }] : []),
+        ...(isAttendanceOperator ? [{ id: 'admin-assets', label: 'Quản lý tài sản', icon: Package }] : []),
         { id: 'admin-leave', label: 'Quản Lý Nghỉ Phép', icon: Wallet },
-        { id: 'admin-calendar', label: 'Lịch Làm Việc & Nghỉ Lễ', icon: Calendar },
+        ...(isAttendanceOperator ? [{ id: 'admin-calendar', label: 'Lịch Làm Việc & Nghỉ Lễ', icon: Calendar }] : []),
         { id: 'admin-users', label: 'Tài Khoản & Quyền', icon: Users },
       ]
     },
@@ -89,8 +108,10 @@ export const NavMain: React.FC<NavMainProps> = ({ currentView, onNavigate, isCol
       label: 'HỆ THỐNG & CẤU HÌNH',
       items: [
         ...(isAdmin ? [{ id: 'admin-companies', label: 'Hội Sở / Đơn Vị', icon: Building2, adminOnly: true }] : []),
-        { id: 'admin-codes', label: 'Mã Ký Hiệu Chấm Công', icon: FileText },
-        { id: 'admin-parameters', label: 'Cấu Hình Tham Số', icon: Sliders },
+        ...(isAttendanceOperator ? [
+          { id: 'admin-codes', label: 'Mã Ký Hiệu Chấm Công', icon: FileText },
+          { id: 'admin-parameters', label: 'Cấu Hình Tham Số', icon: Sliders },
+        ] : []),
         ...(isAdmin ? [{ id: 'admin-audit', label: 'Nhật Ký Thao Tác', icon: Shield, adminOnly: true }] : []),
         ...(isAdmin ? [{ id: 'admin-platform', label: 'Cài đặt chung', icon: Palette, adminOnly: true }] : []),
       ]
@@ -99,9 +120,12 @@ export const NavMain: React.FC<NavMainProps> = ({ currentView, onNavigate, isCol
       label: 'Cá Nhân',
       items: [
         { id: 'ess-portal', label: 'Điểm Danh & Chấm Công', icon: Monitor },
-        ...(!['ADMIN', 'HR'].includes(normalizedRole)
+        { id: 'ess-forms', label: 'Biểu Mẫu & In Trình Ký', icon: Printer },
+        { id: 'ess-training', label: 'Đào Tạo & Trắc Nghiệm', icon: GraduationCap },
+        ...(normalizedRole !== 'ADMIN'
           ? [{ id: 'ess-tasks', label: 'Việc Hôm Nay (To-do)', icon: CheckSquare }]
           : []),
+        ...(hasHandoverAccess ? [{ id: 'ess-offboarding', label: 'Bàn Giao & Tiếp Nhận', icon: FileCheck2 }] : []),
         ...(isEligibleForSchedule ? [{ id: 'ess-schedules', label: 'Đăng Ký Chỗ Làm & Lịch', icon: CalendarDays }] : []),
         { id: 'ess-history', label: 'Lịch Sử & Bảng Công', icon: History },
         { id: 'ess-requests', label: 'Đơn Nghỉ Phép & Giải Trình', icon: Wallet },
@@ -124,7 +148,7 @@ export const NavMain: React.FC<NavMainProps> = ({ currentView, onNavigate, isCol
               <div
                 style={{
                   height: '1px',
-                  backgroundColor: 'var(--neutral-200)',
+                  backgroundColor: theme.dividerColor,
                   margin: '4px 10px',
                   opacity: groupIdx === 0 ? 0 : 0.7
                 }}
@@ -135,7 +159,7 @@ export const NavMain: React.FC<NavMainProps> = ({ currentView, onNavigate, isCol
                   padding: '4px 12px',
                   fontSize: '11px',
                   fontWeight: 800,
-                  color: 'var(--neutral-400)',
+                  color: theme.groupLabelColor,
                   textTransform: 'uppercase',
                   letterSpacing: '0.06em',
                   lineHeight: 1.2
@@ -157,6 +181,9 @@ export const NavMain: React.FC<NavMainProps> = ({ currentView, onNavigate, isCol
                     type="button"
                     onClick={() => onNavigate(item.id)}
                     onMouseEnter={(e) => {
+                      if (!isActive) {
+                        e.currentTarget.style.backgroundColor = theme.itemHoverBg;
+                      }
                       if (isCollapsed) {
                         const rect = e.currentTarget.getBoundingClientRect();
                         setHoveredItem({
@@ -167,7 +194,10 @@ export const NavMain: React.FC<NavMainProps> = ({ currentView, onNavigate, isCol
                         });
                       }
                     }}
-                    onMouseLeave={() => {
+                    onMouseLeave={(e) => {
+                      if (!isActive) {
+                        e.currentTarget.style.backgroundColor = 'transparent';
+                      }
                       if (isCollapsed) setHoveredItem(null);
                     }}
                     style={{
@@ -182,8 +212,8 @@ export const NavMain: React.FC<NavMainProps> = ({ currentView, onNavigate, isCol
                       padding: isCollapsed ? '0' : '0 12px',
                       borderRadius: '8px',
                       border: 'none',
-                      backgroundColor: isActive ? '#EFF6FF' : 'transparent',
-                      color: isActive ? '#0056B3' : 'var(--neutral-700)',
+                      backgroundColor: isActive ? theme.activeBg : 'transparent',
+                      color: isActive ? theme.activeColor : theme.itemColor,
                       fontWeight: isActive ? 700 : 500,
                       fontSize: '13px',
                       cursor: 'pointer',
@@ -192,7 +222,7 @@ export const NavMain: React.FC<NavMainProps> = ({ currentView, onNavigate, isCol
                       textDecoration: 'none'
                     }}
                     onFocus={(e) => {
-                      if (!isActive) e.currentTarget.style.backgroundColor = 'var(--neutral-100)';
+                      if (!isActive) e.currentTarget.style.backgroundColor = theme.itemHoverBg;
                     }}
                     onBlur={(e) => {
                       if (!isActive) e.currentTarget.style.backgroundColor = 'transparent';
@@ -207,7 +237,7 @@ export const NavMain: React.FC<NavMainProps> = ({ currentView, onNavigate, isCol
                           top: '6px',
                           bottom: '6px',
                           width: '3.5px',
-                          backgroundColor: '#0056B3',
+                          backgroundColor: theme.activeBarColor,
                           borderRadius: '0 4px 4px 0'
                         }}
                       />
@@ -215,7 +245,7 @@ export const NavMain: React.FC<NavMainProps> = ({ currentView, onNavigate, isCol
 
                     <Icon
                       size={18}
-                      color={isActive ? '#0056B3' : 'var(--neutral-500)'}
+                      color={isActive ? theme.activeColor : theme.itemIconColor}
                       style={{
                         flexShrink: 0,
                         transition: 'color 0.15s ease'

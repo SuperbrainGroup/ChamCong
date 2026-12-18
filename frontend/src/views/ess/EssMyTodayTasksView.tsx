@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { api } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader } from '../../components/PageHeader';
+import { DashboardTabSkeleton } from '../../components/ui/DesignPrimitives';
 import {
   CheckSquare,
   Square,
@@ -637,12 +638,13 @@ export const EssMyTodayTasksView: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="admin-page-shell min-h-[400px] flex flex-col items-center justify-center p-8 text-center animate-in fade-in">
-        <div className="w-12 h-12 rounded-2xl bg-blue-50 border border-blue-200 text-[#0056B3] flex items-center justify-center mb-3">
-          <RefreshCw className="w-6 h-6 animate-spin" />
-        </div>
-        <h3 className="text-sm font-black text-slate-800">Đang tải danh sách việc hôm nay...</h3>
-        <p className="text-xs text-slate-400 mt-1">Hệ thống đang đồng bộ công việc và quy trình SOP của bạn.</p>
+      <div className="admin-page-shell min-w-0 space-y-5">
+        <PageHeader
+          icon={CheckSquare}
+          title="Việc cần làm"
+          subtitle="Hệ thống đang đồng bộ công việc và quy trình SOP của bạn."
+        />
+        <DashboardTabSkeleton cards={4} label="Đang tải danh sách việc hôm nay..." />
       </div>
     );
   }

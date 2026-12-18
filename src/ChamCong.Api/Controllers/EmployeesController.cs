@@ -1,6 +1,7 @@
 using ClosedXML.Excel;
 using ChamCong.Api.Data;
 using ChamCong.Api.Infrastructure;
+using ChamCong.Api.Services;
 using ChamCong.Engine;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -16,7 +17,7 @@ public class EmployeesController : ControllerBase
 {
     private static readonly HashSet<string> SupportedEmployeeTypes = new(StringComparer.Ordinal)
     {
-        "STANDARD", "REMOTE", "PARTTIME"
+        "STANDARD", "REMOTE", "PARTTIME", "PARTTIME_HOURLY"
     };
 
     private readonly AppDbContext _db;
@@ -68,7 +69,18 @@ public class EmployeesController : ControllerBase
         int? BackupEmployeeId = null,
         string? BackupEmployeeName = null,
         string EmploymentStatus = "PROBATION",
-        int? PositionId = null);
+        int? PositionId = null,
+        SenioritySummary? Seniority = null);
+
+    private static DateTime? ParseAsOfDate(string? asOfDate)
+    {
+        if (string.IsNullOrWhiteSpace(asOfDate)) return null;
+        var clean = asOfDate.Trim();
+        var formats = new[] { "yyyy-MM-dd", "dd/MM/yyyy", "d/M/yyyy" };
+        if (DateTime.TryParseExact(clean, formats, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var dt))
+            return dt.Date;
+        return null;
+    }
 
     public class SaveEmployeeDto
     {
@@ -79,7 +91,7 @@ public class EmployeesController : ControllerBase
         public DateTime StartDate { get; set; }
         public DateTime? EndDate { get; set; }
         public bool ExemptPunch { get; set; }
-        public string EmployeeType { get; set; } = "STANDARD"; // STANDARD | REMOTE | PARTTIME
+        public string EmployeeType { get; set; } = "STANDARD"; // STANDARD | REMOTE | PARTTIME | PARTTIME_HOURLY
         public string? DefaultNote { get; set; }
         public int SortOrder { get; set; }
         public bool CreateUserAccount { get; set; } = true;
@@ -97,10 +109,11 @@ public class EmployeesController : ControllerBase
     [HttpGet]
     [HttpGet("/api/employees")]
     [HttpGet("/api/v1/employees")]
-    public async Task<IActionResult> GetAll([FromRoute] int? companyId, [FromQuery(Name = "companyId")] int? queryCompanyId, [FromQuery] string? keyword, CancellationToken ct)
+    public async Task<IActionResult> GetAll([FromRoute] int? companyId, [FromQuery(Name = "companyId")] int? queryCompanyId, [FromQuery] string? keyword, [FromQuery] string? asOfDate = null, CancellationToken ct = default)
     {
         _access.EnsureStaffOrAbove();
         var compId = companyId ?? queryCompanyId;
+        var parsedAsOf = ParseAsOfDate(asOfDate);
         var allowedCompanies = await _access.AllowedCompanyIdsAsync(ct);
 
         var q = _db.Employees.AsNoTracking();
@@ -160,17 +173,19 @@ public class EmployeesController : ControllerBase
             e.BackupEmployeeId,
             e.BackupEmployeeId.HasValue && empNameMap.TryGetValue(e.BackupEmployeeId.Value, out var bn) ? bn : null,
             e.EmploymentStatus,
-            e.PositionId
+            e.PositionId,
+            SeniorityCalculator.Calculate(e.StartDate, e.EndDate, parsedAsOf)
         )).ToList();
 
         return Ok(list);
     }
 
     [HttpGet("{id}")]
-    public async Task<IActionResult> GetById(int companyId, int id, CancellationToken ct)
+    public async Task<IActionResult> GetById(int companyId, int id, [FromQuery] string? asOfDate = null, CancellationToken ct = default)
     {
         _access.EnsureStaffOrAbove();
         await _access.EnsureCompanyAsync(companyId, ct);
+        var parsedAsOf = ParseAsOfDate(asOfDate);
         var e = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.CompanyId == companyId, ct);
         if (e == null) return NotFound();
 
@@ -201,7 +216,8 @@ public class EmployeesController : ControllerBase
             e.BackupEmployeeId,
             backup?.FullName,
             e.EmploymentStatus ?? "PROBATION",
-            e.PositionId
+            e.PositionId,
+            SeniorityCalculator.Calculate(e.StartDate, e.EndDate, parsedAsOf)
         ));
     }
 
@@ -227,7 +243,7 @@ public class EmployeesController : ControllerBase
 
         if (!TryNormalizeEmployeeType(dto.EmployeeType, out var requestedEmployeeType))
         {
-            return BadRequest(new { message = "Hình thức nhân sự chỉ chấp nhận STANDARD, REMOTE hoặc PARTTIME." });
+            return BadRequest(new { message = "Hình thức nhân sự chỉ chấp nhận STANDARD, REMOTE, PARTTIME hoặc PARTTIME_HOURLY." });
         }
 
         if (!dto.DepartmentId.HasValue ||
@@ -460,7 +476,7 @@ public class EmployeesController : ControllerBase
 
         if (!TryNormalizeEmployeeType(dto.EmployeeType, out var requestedEmployeeType))
         {
-            return BadRequest(new { message = "Hình thức nhân sự chỉ chấp nhận STANDARD, REMOTE hoặc PARTTIME." });
+            return BadRequest(new { message = "Hình thức nhân sự chỉ chấp nhận STANDARD, REMOTE, PARTTIME hoặc PARTTIME_HOURLY." });
         }
 
         if (!dto.DepartmentId.HasValue ||
@@ -730,6 +746,95 @@ public class EmployeesController : ControllerBase
         return File(bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Mau_Danh_Sach_Nhan_Vien_Superbrain.xlsx");
     }
 
+    [HttpGet("export-seniority")]
+    public async Task<IActionResult> ExportSeniority(
+        int companyId,
+        [FromQuery] string? asOfDate = null,
+        [FromQuery] bool includeTerminated = false,
+        CancellationToken ct = default)
+    {
+        _access.EnsureStaffOrAbove();
+        await _access.EnsureCompanyAsync(companyId, ct);
+        var refAsOf = ParseAsOfDate(asOfDate) ?? AttendancePunchService.ToVietnamTime(DateTime.UtcNow).Date;
+
+        var emps = await _db.Employees.AsNoTracking()
+            .Where(e => e.CompanyId == companyId)
+            .OrderBy(e => e.SortOrder)
+            .ThenBy(e => e.EmployeeCode)
+            .ToListAsync(ct);
+
+        if (!includeTerminated)
+        {
+            emps = emps.Where(e => !e.EndDate.HasValue || e.EndDate.Value.Date > refAsOf).ToList();
+        }
+
+        var depts = await _db.Departments.AsNoTracking()
+            .Where(d => d.CompanyId == companyId)
+            .ToDictionaryAsync(d => d.Id, d => d.Name, ct);
+
+        using var workbook = new XLWorkbook();
+        var ws = workbook.Worksheets.Add("ThamNienNhanVien");
+
+        var headers = new[]
+        {
+            "STT",
+            "Mã NV",
+            "Họ và Tên",
+            "Bộ Phận",
+            "Chức Danh",
+            "Trạng Thái",
+            "Ngày Bắt Đầu",
+            "Ngày Nghỉ Việc",
+            "Tính Đến Ngày",
+            "Thâm Niên Chi Tiết",
+            "Số Năm",
+            "Tổng Số Tháng",
+            "Nhóm Thâm Niên",
+            "Phép Thâm Niên (+Ngày)"
+        };
+
+        for (int i = 0; i < headers.Length; i++)
+        {
+            var cell = ws.Cell(1, i + 1);
+            cell.Value = headers[i];
+            cell.Style.Font.Bold = true;
+            cell.Style.Font.FontColor = XLColor.White;
+            cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#0056B3");
+            cell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            cell.Style.Alignment.Vertical = XLAlignmentVerticalValues.Center;
+        }
+        ws.Row(1).Height = 28;
+
+        for (int i = 0; i < emps.Count; i++)
+        {
+            var emp = emps[i];
+            var sen = SeniorityCalculator.Calculate(emp.StartDate, emp.EndDate, refAsOf);
+            int r = i + 2;
+            ws.Cell(r, 1).SetValue(i + 1);
+            ws.Cell(r, 2).SetValue(emp.EmployeeCode);
+            ws.Cell(r, 3).SetValue(emp.FullName);
+            ws.Cell(r, 4).SetValue(emp.DepartmentId.HasValue && depts.TryGetValue(emp.DepartmentId.Value, out var dn) ? dn : "-");
+            ws.Cell(r, 5).SetValue(emp.PositionTitle ?? "-");
+            ws.Cell(r, 6).SetValue(emp.EmploymentStatus ?? "PROBATION");
+            ws.Cell(r, 7).SetValue(emp.StartDate.ToString("dd/MM/yyyy"));
+            ws.Cell(r, 8).SetValue(emp.EndDate.HasValue ? emp.EndDate.Value.ToString("dd/MM/yyyy") : "-");
+            ws.Cell(r, 9).SetValue(sen.ReferenceDate.ToString("dd/MM/yyyy"));
+            ws.Cell(r, 10).SetValue(sen.FullDisplayText);
+            ws.Cell(r, 11).SetValue(sen.Years);
+            ws.Cell(r, 12).SetValue(sen.TotalMonths);
+            ws.Cell(r, 13).SetValue(sen.TierLabel);
+            ws.Cell(r, 14).SetValue(sen.BonusAnnualLeaveDays);
+        }
+
+        ws.Columns(1, headers.Length).AdjustToContents(10, 42);
+        using var memory = new MemoryStream();
+        workbook.SaveAs(memory);
+        return File(
+            memory.ToArray(),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            $"Bao_Cao_Tham_Nien_{refAsOf:yyyyMMdd}.xlsx");
+    }
+
     [HttpPost("import-excel")]
     public async Task<IActionResult> ImportExcel(int companyId, IFormFile file, CancellationToken ct)
     {
@@ -797,7 +902,9 @@ public class EmployeesController : ControllerBase
                 var matched = groups.FirstOrDefault(g =>
                     string.Equals(g.Code, groupCodeOrName, StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(g.Name, groupCodeOrName, StringComparison.OrdinalIgnoreCase) ||
-                    (groupCodeOrName.Contains("part", StringComparison.OrdinalIgnoreCase) && g.Code.Contains("PART")) ||
+                    ((groupCodeOrName.Contains("hourly", StringComparison.OrdinalIgnoreCase) || groupCodeOrName.Contains("theo giờ", StringComparison.OrdinalIgnoreCase)) &&
+                     g.Code.Equals("PARTTIME_HOURLY", StringComparison.OrdinalIgnoreCase)) ||
+                    (groupCodeOrName.Contains("part", StringComparison.OrdinalIgnoreCase) && g.Code.Equals("PARTTIME", StringComparison.OrdinalIgnoreCase)) ||
                     (groupCodeOrName.Contains("remote", StringComparison.OrdinalIgnoreCase) && g.Code.Contains("REMOTE"))
                 );
                 if (matched != null)

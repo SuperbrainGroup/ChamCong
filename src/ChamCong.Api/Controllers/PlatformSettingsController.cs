@@ -27,6 +27,7 @@ public class PlatformSettingsController : ControllerBase
         public string FaviconUrl { get; set; } = "";
         public string CopyrightText { get; set; } = "© 2026 Bản quyền thuộc về Nền tảng Chấm công Doanh nghiệp.";
         public string BrandColor { get; set; } = "#3B82F6";
+        public string SidebarColor { get; set; } = "#FFFFFF";
     }
 
     [HttpGet("settings")]
@@ -43,7 +44,8 @@ public class PlatformSettingsController : ControllerBase
             LogoUrl = map.GetValueOrDefault("LOGO_URL", ""),
             FaviconUrl = map.GetValueOrDefault("FAVICON_URL", ""),
             CopyrightText = map.GetValueOrDefault("COPYRIGHT_TEXT", "© 2026 Bản quyền thuộc về Nền tảng Chấm công Doanh nghiệp."),
-            BrandColor = map.GetValueOrDefault("BRAND_COLOR", "#3B82F6")
+            BrandColor = map.GetValueOrDefault("BRAND_COLOR", "#3B82F6"),
+            SidebarColor = map.GetValueOrDefault("SIDEBAR_COLOR", "#FFFFFF")
         };
 
         return Ok(dto);
@@ -84,6 +86,7 @@ public class PlatformSettingsController : ControllerBase
         Upsert("FAVICON_URL", dto.FaviconUrl, "Đường dẫn biểu tượng website");
         Upsert("COPYRIGHT_TEXT", dto.CopyrightText, "Thông tin bản quyền chân trang");
         Upsert("BRAND_COLOR", dto.BrandColor, "Mã màu nhận diện thương hiệu");
+        Upsert("SIDEBAR_COLOR", string.IsNullOrWhiteSpace(dto.SidebarColor) ? "#FFFFFF" : dto.SidebarColor.Trim(), "Mã màu nền thanh điều hướng Sidebar");
 
         await _db.SaveChangesAsync(ct);
         _audit.Log("Platform", 0, "UpdateSettings", "Cập nhật thông tin nhận diện nền tảng Platform Identity");

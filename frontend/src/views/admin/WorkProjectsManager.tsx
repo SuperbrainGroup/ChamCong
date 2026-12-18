@@ -4,6 +4,9 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { Project, ProjectDeliverable, TaskItem, TaskChecklistItem, Employee, Department, PositionRequirementItem } from '../../types';
 import { PageHeader } from '../../components/PageHeader';
+import { DateInput } from '../../components/DateInput';
+import { DataTable, DataTableColumn } from '../../components/DataTable';
+import { TableActionButtons } from '../../components/TableActionButtons';
 import {
   FolderKanban,
   Kanban,
@@ -22,7 +25,33 @@ import {
   X,
   CheckCircle2,
   FileCheck2,
+  Target,
+  Award,
+  TrendingUp,
+  Play,
+  Eye,
 } from 'lucide-react';
+
+const PROJECT_STATUS_META: Record<Project['status'], { label: string; badgeClass: string }> = {
+  PLANNING: { label: 'Lập kế hoạch', badgeClass: 'bg-violet-50 text-violet-800 border-violet-200' },
+  ACTIVE: { label: 'Đang triển khai', badgeClass: 'bg-blue-50 text-[#0056B3] border-blue-200' },
+  ON_HOLD: { label: 'Tạm dừng', badgeClass: 'bg-amber-50 text-amber-800 border-amber-200' },
+  COMPLETED: { label: 'Hoàn thành', badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  CANCELLED: { label: 'Đã hủy', badgeClass: 'bg-red-50 text-red-700 border-red-200' },
+};
+
+const getProjectStatusMeta = (status?: string) =>
+  PROJECT_STATUS_META[(status?.toUpperCase() || 'PLANNING') as Project['status']] || {
+    label: status || 'Lập kế hoạch',
+    badgeClass: 'bg-slate-100 text-slate-700 border-slate-200',
+  };
+
+const COMPLETION_RATING_META: Record<string, { label: string; badgeClass: string }> = {
+  EXCEEDED: { label: 'Vượt mục tiêu', badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
+  ACHIEVED: { label: 'Đạt mục tiêu', badgeClass: 'bg-blue-100 text-[#0056B3] border-blue-200' },
+  PARTIAL: { label: 'Đạt một phần', badgeClass: 'bg-amber-100 text-amber-800 border-amber-200' },
+  NOT_ACHIEVED: { label: 'Chưa đạt', badgeClass: 'bg-red-100 text-red-800 border-red-200' },
+};
 
 const TASK_STATUS_OPTIONS: {
   id: TaskItem['status'];
@@ -33,52 +62,52 @@ const TASK_STATUS_OPTIONS: {
   columnBg: string;
   listBadgeColor: string;
 }[] = [
-  {
-    id: 'BACKLOG',
-    label: 'Backlog',
-    columnTitle: 'Backlog',
-    badgeColor: 'bg-violet-100 text-violet-800 border-violet-200',
-    headerBorder: 'border-t-4 border-t-violet-500',
-    columnBg: 'bg-violet-50/40 border-violet-100',
-    listBadgeColor: 'bg-violet-50 text-violet-800 border-violet-200'
-  },
-  {
-    id: 'TODO',
-    label: 'To-do',
-    columnTitle: 'Cần làm',
-    badgeColor: 'bg-slate-100 text-slate-700 border-slate-300',
-    headerBorder: 'border-t-4 border-t-slate-400',
-    columnBg: 'bg-slate-50/70 border-slate-200',
-    listBadgeColor: 'bg-slate-100 text-slate-700 border-slate-200'
-  },
-  {
-    id: 'IN_PROGRESS',
-    label: 'Đang làm',
-    columnTitle: 'Đang thực hiện',
-    badgeColor: 'bg-blue-100 text-[#0056B3] border-blue-200',
-    headerBorder: 'border-t-4 border-t-[#0056B3]',
-    columnBg: 'bg-blue-50/40 border-blue-100',
-    listBadgeColor: 'bg-blue-50 text-[#0056B3] border-blue-200'
-  },
-  {
-    id: 'BLOCKED',
-    label: 'Blocker',
-    columnTitle: 'Vướng mắc (Blocker)',
-    badgeColor: 'bg-red-100 text-red-700 border-red-200',
-    headerBorder: 'border-t-4 border-t-red-500',
-    columnBg: 'bg-red-50/40 border-red-200/80',
-    listBadgeColor: 'bg-red-50 text-red-800 border-red-200'
-  },
-  {
-    id: 'DONE',
-    label: 'Hoàn thành',
-    columnTitle: 'Hoàn thành',
-    badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-    headerBorder: 'border-t-4 border-t-emerald-500',
-    columnBg: 'bg-emerald-50/30 border-emerald-200/70',
-    listBadgeColor: 'bg-emerald-50 text-emerald-800 border-emerald-200'
-  }
-];
+    {
+      id: 'BACKLOG',
+      label: 'Backlog',
+      columnTitle: 'Backlog',
+      badgeColor: 'bg-violet-100 text-violet-800 border-violet-200',
+      headerBorder: 'border-t-4 border-t-violet-500',
+      columnBg: 'bg-violet-50/40 border-violet-100',
+      listBadgeColor: 'bg-violet-50 text-violet-800 border-violet-200'
+    },
+    {
+      id: 'TODO',
+      label: 'To-do',
+      columnTitle: 'Cần làm',
+      badgeColor: 'bg-slate-100 text-slate-700 border-slate-300',
+      headerBorder: 'border-t-4 border-t-slate-400',
+      columnBg: 'bg-slate-50/70 border-slate-200',
+      listBadgeColor: 'bg-slate-100 text-slate-700 border-slate-200'
+    },
+    {
+      id: 'IN_PROGRESS',
+      label: 'Đang làm',
+      columnTitle: 'Đang thực hiện',
+      badgeColor: 'bg-blue-100 text-[#0056B3] border-blue-200',
+      headerBorder: 'border-t-4 border-t-[#0056B3]',
+      columnBg: 'bg-blue-50/40 border-blue-100',
+      listBadgeColor: 'bg-blue-50 text-[#0056B3] border-blue-200'
+    },
+    {
+      id: 'BLOCKED',
+      label: 'Blocker',
+      columnTitle: 'Vướng mắc (Blocker)',
+      badgeColor: 'bg-red-100 text-red-700 border-red-200',
+      headerBorder: 'border-t-4 border-t-red-500',
+      columnBg: 'bg-red-50/40 border-red-200/80',
+      listBadgeColor: 'bg-red-50 text-red-800 border-red-200'
+    },
+    {
+      id: 'DONE',
+      label: 'Hoàn thành',
+      columnTitle: 'Hoàn thành',
+      badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
+      headerBorder: 'border-t-4 border-t-emerald-500',
+      columnBg: 'bg-emerald-50/30 border-emerald-200/70',
+      listBadgeColor: 'bg-emerald-50 text-emerald-800 border-emerald-200'
+    }
+  ];
 
 interface WorkProjectsManagerProps {
   onBack?: () => void;
@@ -89,24 +118,35 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
   const toast = useToast();
   const toastError = toast.error;
   const normalizedRole = user?.role?.toUpperCase() || '';
-  const isStaff = ['ADMIN', 'DIRECTOR', 'HR', 'OPERATOR'].includes(normalizedRole);
-  const isEmployee = normalizedRole === 'EMPLOYEE';
-  const isDepartmentManager = user?.isDepartmentManager === true;
-  const canManageProjects = isStaff;
-  const canManageTasks = isStaff || isDepartmentManager;
-  const canCreateProjects = isStaff || (isEmployee && !!user?.departmentId);
+  const isDirectorOrAdmin = ['ADMIN', 'DIRECTOR'].includes(normalizedRole);
+  const workScopeLevel = user?.workScopeLevel
+    ?? (isDirectorOrAdmin
+      ? 'GLOBAL'
+      : user?.isManagementDepartment
+        ? 'MANAGEMENT_DEPARTMENT'
+        : user?.isDepartmentManager
+          ? 'POSITION_MANAGER'
+          : 'SELF');
+  const isGlobalScope = workScopeLevel === 'GLOBAL';
+  const isManagementDeptScope = workScopeLevel === 'MANAGEMENT_DEPARTMENT';
+  const isPositionManagerScope = workScopeLevel === 'POSITION_MANAGER';
+  const isSelfScope = workScopeLevel === 'SELF'; // Gồm Employee thường và HR không quản lý
+  const isFullCompanyWorkScope = isGlobalScope || isManagementDeptScope;
+  const canManageProjects = isFullCompanyWorkScope;
+  const canManageTasks = isFullCompanyWorkScope || isPositionManagerScope;
+  const canCreateProjects = isFullCompanyWorkScope || !!user?.departmentId;
   const currentEmployeeCode = user?.employeeCode?.toUpperCase() || '';
   const isClosedProject = (project?: Project | null) =>
     project?.status === 'COMPLETED' || project?.status === 'CANCELLED';
   const isProjectOwner = (project?: Project | null) =>
-    isEmployee && !!currentEmployeeCode && project?.ownerCode?.toUpperCase() === currentEmployeeCode;
+    !isFullCompanyWorkScope && !!currentEmployeeCode && project?.ownerCode?.toUpperCase() === currentEmployeeCode;
   const canManageProject = (project?: Project | null) =>
-    !isClosedProject(project) && (isStaff || isProjectOwner(project));
+    !isClosedProject(project) && (isFullCompanyWorkScope || isProjectOwner(project));
   const canEditTask = (task?: TaskItem | null) => {
     if (!task) return false;
     if (task.projectId && projects.find(project => project.id === task.projectId)?.status !== 'ACTIVE') return false;
     if (canManageTasks || isProjectOwner(projects.find(project => project.id === task.projectId))) return true;
-    return isEmployee && !!currentEmployeeCode &&
+    return isSelfScope && !!currentEmployeeCode &&
       [task.assigneeCode, task.backupCode].some(code => code?.toUpperCase() === currentEmployeeCode);
   };
   const hasTaskAttachment = (task?: TaskItem | null) =>
@@ -114,7 +154,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
       ? !!task.attachmentName
       : task?.attachmentType === 'LINK' && !!task.attachmentUrl;
   const canCreateTaskOnProject = (projectId: number) => {
-    if (projectId === 0) return canManageTasks || isEmployee;
+    if (projectId === 0) return canManageTasks || (isSelfScope && !!currentEmployeeCode);
     const project = projects.find(item => item.id === projectId);
     return project?.status === 'ACTIVE' && (canManageTasks || isProjectOwner(project));
   };
@@ -179,6 +219,9 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
     code: '',
     name: '',
     description: '',
+    objectives: '',
+    expectedBenefits: '',
+    actualOutcomes: '',
     companyId: selectedCompany?.id || user?.companyId || user?.assignedCompanyIds[0] || 1,
     departmentId: 0,
     departmentIds: [] as number[],
@@ -191,9 +234,30 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
   const [savingProject, setSavingProject] = useState(false);
   const [projectDetail, setProjectDetail] = useState<{
     project: Project;
+    owner?: { id: number; employeeCode: string; fullName: string } | null;
+    company?: { id: number; code: string; name: string } | null;
+    evaluatedByName?: string | null;
     tasks: TaskItem[];
+    totalTasks?: number;
+    completedTasks?: number;
+    blockedTasks?: number;
+    onTimeTasksCount?: number;
+    overdueTasksCount?: number;
+    doneRatePercent?: number;
+    scheduleStatus?: string;
   } | null>(null);
   const [loadingProjectDetail, setLoadingProjectDetail] = useState(false);
+  const [showReviewEditor, setShowReviewEditor] = useState(false);
+  const [savingReview, setSavingReview] = useState(false);
+  const [outcomesDraft, setOutcomesDraft] = useState('');
+  const [savingOutcomes, setSavingOutcomes] = useState(false);
+  const [reviewForm, setReviewForm] = useState({
+    actualOutcomes: '',
+    completionScore: 100,
+    completionRating: 'ACHIEVED',
+    evaluationNotes: '',
+    markCompleted: true,
+  });
   const [taskDeliverables, setTaskDeliverables] = useState<ProjectDeliverable[]>([]);
   const [taskRequirements, setTaskRequirements] = useState<PositionRequirementItem[]>([]);
 
@@ -201,23 +265,23 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const companyId = isEmployee
+      const companyId = !isGlobalScope
         ? user?.companyId || user?.assignedCompanyIds[0]
         : selectedCompany?.id || user?.companyId || user?.assignedCompanyIds[0];
-      const companyQuery = !isDepartmentManager && companyId ? `?companyId=${companyId}` : '';
+      const companyQuery = isGlobalScope && companyId ? `?companyId=${companyId}` : '';
       const [resTasks, resProjects, resEmployees, resDepts] = await Promise.all([
         api.get<TaskItem[]>(`/hrm/tasks${companyQuery}`),
         api.get<Project[]>(`/hrm/projects${companyQuery}`),
-        isDepartmentManager
-          ? api.get<Employee[]>('/hrm/tasks/department-assignees')
+        isGlobalScope
+          ? api.get<Employee[]>(companyId ? `/companies/${companyId}/employees` : '/employees')
           : canManageTasks
-            ? api.get<Employee[]>(companyId ? `/companies/${companyId}/employees` : '/employees')
+            ? api.get<Employee[]>('/hrm/tasks/department-assignees')
             : Promise.resolve({ data: [] as Employee[] }),
-        isEmployee && canCreateProjects
-          ? api.get<Department[]>('/hrm/projects/available-departments')
-          : !canManageProjects
-            ? Promise.resolve({ data: [] as Department[] })
-            : api.get<Department[]>(companyId ? `/companies/${companyId}/departments` : '/departments')
+        isGlobalScope
+          ? api.get<Department[]>(companyId ? `/companies/${companyId}/departments` : '/departments')
+          : canCreateProjects
+            ? api.get<Department[]>('/hrm/projects/available-departments')
+            : Promise.resolve({ data: [] as Department[] })
       ]);
 
       setTasks(Array.isArray(resTasks.data) ? resTasks.data : []);
@@ -233,7 +297,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
     } finally {
       setLoading(false);
     }
-  }, [selectedCompany?.id, user?.companyId, user?.assignedCompanyIds, isEmployee, isDepartmentManager, canManageTasks, canManageProjects, canCreateProjects, toastError]);
+  }, [selectedCompany?.id, user?.companyId, user?.assignedCompanyIds, isGlobalScope, canManageTasks, canCreateProjects, toastError]);
 
   useEffect(() => {
     fetchData();
@@ -253,7 +317,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
       let projectEligibleEmployees = selectedProject
         ? employees.filter(employee => projectDepartmentIds.includes(employee.departmentId || 0))
         : employees;
-      if (isEmployee && selectedProject) {
+      if (isSelfScope && selectedProject) {
         try {
           const response = await api.get<Employee[]>(`/hrm/tasks/department-assignees?projectId=${selectedProject.id}`);
           projectEligibleEmployees = response.data;
@@ -261,7 +325,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
           if (active) toastError(error.response?.data?.message || 'Không thể tải nhân sự tham gia dự án.');
           projectEligibleEmployees = [];
         }
-      } else if (isEmployee) {
+      } else if (isSelfScope) {
         projectEligibleEmployees = [];
       }
       if (active) setTaskAssignees(projectEligibleEmployees);
@@ -287,7 +351,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
         } catch (error: any) {
           if (active) toastError(error.response?.data?.message || 'Không thể tải hạng mục bàn giao của dự án.');
         }
-      } else if (!(isEmployee && !selectedProject)) {
+      } else if (!(isSelfScope && !selectedProject)) {
         setTaskForm(current => ({
           ...current,
           assigneeId: projectEligibleEmployees.some(employee => employee.id === current.assigneeId)
@@ -313,7 +377,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
 
     void loadTaskOptions();
     return () => { active = false; };
-  }, [showTaskModal, taskForm.assigneeId, taskForm.deliverableId, taskForm.projectId, projects, employees, isEmployee, toastError]);
+  }, [showTaskModal, taskForm.assigneeId, taskForm.deliverableId, taskForm.projectId, projects, employees, isSelfScope, toastError]);
 
   // Open Task Detail Modal
   const openTaskDetail = async (task: TaskItem) => {
@@ -524,7 +588,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
   // Open Create Task with optional default status
   const openCreateTaskModal = (defaultStatus: string = 'TODO') => {
     const ownedProjects = projects.filter(project => project.status === 'ACTIVE' && isProjectOwner(project));
-    if (!canManageTasks && !isEmployee && ownedProjects.length === 0) return;
+    if (!canManageTasks && !(isSelfScope && !!currentEmployeeCode) && ownedProjects.length === 0) return;
     setEditingTask(null);
     const defaultAssignee = safeEmployees[0];
     const defaultProject = ownedProjects[0];
@@ -535,7 +599,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
       projectId: defaultProject?.id || 0,
       deliverableId: 0,
       requirementItemId: 0,
-      companyId: isEmployee
+      companyId: !isGlobalScope
         ? user?.companyId || user?.assignedCompanyIds[0] || 1
         : selectedCompany?.id || user?.companyId || user?.assignedCompanyIds[0] || 1,
       departmentId: defaultAssignee?.departmentId || defaultProject?.departmentId || user?.departmentId || safeDepartments[0]?.id || 0,
@@ -578,7 +642,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
   const handleSaveTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (editingTask ? !canEditTask(editingTask) : !canCreateTaskOnProject(taskForm.projectId)) return;
-    const personalEmployeeTask = isEmployee && taskForm.projectId === 0 && !editingTask;
+    const personalEmployeeTask = isSelfScope && taskForm.projectId === 0 && !editingTask;
     if (!taskForm.title.trim() || (!taskForm.assigneeId && !personalEmployeeTask)) {
       toast.error('Vui lòng nhập tiêu đề và chọn người nhận việc.');
       return;
@@ -617,7 +681,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
   const handleSaveProject = async (e: React.FormEvent) => {
     e.preventDefault();
     if (editingProject ? !canManageProject(editingProject) : !canCreateProjects) return;
-    if (!projectForm.code.trim() || !projectForm.name.trim() || (!isEmployee && !projectForm.ownerEmployeeId)) {
+    if (!projectForm.code.trim() || !projectForm.name.trim() || (canManageProjects && !projectForm.ownerEmployeeId)) {
       toast.error('Vui lòng nhập đầy đủ mã, tên dự án và người phụ trách.');
       return;
     }
@@ -646,20 +710,64 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
     }
   };
 
+  const handleQuickUpdateProjectStatus = async (
+    project: Project,
+    nextStatus: 'PLANNING' | 'ACTIVE' | 'ON_HOLD'
+  ) => {
+    if (!canManageProject(project) || project.status === nextStatus) return;
+    const departmentIds = project.departmentIds?.length
+      ? project.departmentIds
+      : project.departmentId
+        ? [project.departmentId]
+        : [];
+    try {
+      await api.put(`/hrm/projects/${project.id}`, {
+        code: project.code,
+        name: project.name,
+        description: project.description || '',
+        objectives: project.objectives || project.description || '',
+        expectedBenefits: project.expectedBenefits || '',
+        actualOutcomes: project.actualOutcomes || '',
+        companyId: project.companyId || selectedCompany?.id || 1,
+        departmentId: project.departmentId || null,
+        departmentIds,
+        ownerEmployeeId: project.ownerEmployeeId,
+        startDate: project.startDate,
+        dueDate: project.dueDate,
+        priority: project.priority || 'MEDIUM',
+        status: nextStatus,
+      });
+      toast.success(
+        nextStatus === 'ACTIVE'
+          ? `Đã chuyển dự án "${project.name}" sang trạng thái Đang triển khai.`
+          : `Đã cập nhật trạng thái dự án "${project.name}" thành "${getProjectStatusMeta(nextStatus).label}".`
+      );
+      await fetchData();
+      if (projectDetail?.project.id === project.id) {
+        await openProjectDetail(project.id);
+      }
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Không thể cập nhật trạng thái dự án.');
+    }
+  };
+
   const openCreateProjectModal = () => {
     if (!canCreateProjects) return;
     setEditingProject(null);
-    const defaultDepartmentId = isEmployee ? user?.departmentId || 0 : safeDepartments[0]?.id || 0;
+    const defaultDepartmentId = !canManageProjects ? user?.departmentId || 0 : safeDepartments[0]?.id || 0;
     setProjectForm({
       code: `PRJ-${Date.now().toString().slice(-4)}`,
       name: '',
       description: '',
-      companyId: isEmployee
+      objectives: '',
+      expectedBenefits: '',
+      actualOutcomes: '',
+      companyId: !isGlobalScope
         ? user?.companyId || user?.assignedCompanyIds[0] || 1
         : selectedCompany?.id || user?.companyId || user?.assignedCompanyIds[0] || 1,
       departmentId: defaultDepartmentId,
       departmentIds: defaultDepartmentId ? [defaultDepartmentId] : [],
-      ownerEmployeeId: isEmployee
+      ownerEmployeeId: !canManageProjects
         ? 0
         : safeEmployees.find(employee => employee.departmentId === defaultDepartmentId)?.id || 0,
       startDate: new Date().toISOString().split('T')[0],
@@ -673,16 +781,75 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
   const openProjectDetail = async (projectId: number) => {
     setLoadingProjectDetail(true);
     setProjectDetail(null);
+    setShowReviewEditor(false);
     try {
       const response = await api.get<{
         project: Project;
+        owner?: { id: number; employeeCode: string; fullName: string } | null;
+        company?: { id: number; code: string; name: string } | null;
+        evaluatedByName?: string | null;
         tasks: TaskItem[];
+        totalTasks?: number;
+        completedTasks?: number;
+        blockedTasks?: number;
+        onTimeTasksCount?: number;
+        overdueTasksCount?: number;
+        doneRatePercent?: number;
+        scheduleStatus?: string;
       }>(`/hrm/projects/${projectId}`);
-      setProjectDetail(response.data);
+      const detail = response.data;
+      setProjectDetail(detail);
+      const proj = detail.project;
+      setOutcomesDraft(proj.actualOutcomes || '');
+      const suggestedScore = proj.completionScore ?? Math.round(detail.doneRatePercent ?? proj.progressPercent ?? 100);
+      setReviewForm({
+        actualOutcomes: proj.actualOutcomes || '',
+        completionScore: suggestedScore,
+        completionRating: proj.completionRating || (suggestedScore >= 95 ? 'EXCEEDED' : suggestedScore >= 75 ? 'ACHIEVED' : suggestedScore >= 40 ? 'PARTIAL' : 'NOT_ACHIEVED'),
+        evaluationNotes: proj.evaluationNotes || '',
+        markCompleted: proj.status !== 'COMPLETED',
+      });
     } catch (error: any) {
-      toast.error(error.response?.data?.message || 'Không thể tải file đính kèm của dự án.');
+      toast.error(error.response?.data?.message || 'Không thể tải chi tiết dự án.');
     } finally {
       setLoadingProjectDetail(false);
+    }
+  };
+
+  const handleSaveProjectOutcomes = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!projectDetail) return;
+    setSavingOutcomes(true);
+    try {
+      await api.put(`/hrm/projects/${projectDetail.project.id}/outcomes`, {
+        actualOutcomes: outcomesDraft,
+      });
+      toast.success('Đã lưu báo cáo kết quả đạt được.');
+      await Promise.all([openProjectDetail(projectDetail.project.id), fetchData()]);
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || 'Không thể lưu báo cáo kết quả.');
+    } finally {
+      setSavingOutcomes(false);
+    }
+  };
+
+  const handleCompleteAndReviewProject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!projectDetail) return;
+    if (!reviewForm.actualOutcomes.trim()) {
+      toast.error('Vui lòng nhập kết quả thực tế đạt được của dự án.');
+      return;
+    }
+    setSavingReview(true);
+    try {
+      await api.post(`/hrm/projects/${projectDetail.project.id}/complete-review`, reviewForm);
+      toast.success('Đã lưu đánh giá mức độ hoàn thành dự án.');
+      setShowReviewEditor(false);
+      await Promise.all([openProjectDetail(projectDetail.project.id), fetchData()]);
+    } catch (error: any) {
+      toast.error(error.response?.data?.message || 'Không thể lưu đánh giá dự án.');
+    } finally {
+      setSavingReview(false);
     }
   };
 
@@ -703,20 +870,20 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
     task.projectId === readOnlyKanbanProjectId
   );
   const safeEmployees = Array.isArray(employees) ? employees : [];
-  const safeTaskAssignees = isEmployee ? taskAssignees : safeEmployees;
+  const safeTaskAssignees = isSelfScope ? taskAssignees : safeEmployees;
   const safeDepartments = Array.isArray(departments) ? departments : [];
   const ownedProjects = inProgressProjects.filter(project => isProjectOwner(project));
   const projectAttachments = projectDetail?.tasks.filter(task =>
     task.attachmentType === 'FILE' || (task.attachmentType === 'LINK' && !!task.attachmentUrl)
   ) || [];
-  const canCreateTasks = canManageTasks || isEmployee || ownedProjects.length > 0;
+  const canCreateTasks = canManageTasks || (isSelfScope && !!currentEmployeeCode) || ownedProjects.length > 0;
   const canCreateTasksInCurrentView = canCreateTasks && readOnlyKanbanProjectId === undefined;
-  const taskProjectOptions = isEmployee
+  const taskProjectOptions = isSelfScope
     ? editingTask
       ? inProgressProjects.filter(project => project.id === taskForm.projectId)
       : ownedProjects
     : inProgressProjects;
-  const lockTaskProjectFields = isEmployee && !!editingTask;
+  const lockTaskProjectFields = isSelfScope && !!editingTask;
   const selectedTaskProject = inProgressProjects.find(project => project.id === taskForm.projectId);
   const selectedTaskDeliverable = taskDeliverables.find(item => item.id === taskForm.deliverableId);
   const taskProjectDepartmentIds = selectedTaskProject?.departmentIds?.length
@@ -819,14 +986,14 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
               </button>
             </div>
             {canCreateProjects && (
-            <button
-              type="button"
-              onClick={openCreateProjectModal}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 text-xs font-bold rounded-xl shadow-xs hover:bg-slate-50 transition focus:outline-none focus:ring-2 focus:ring-[#0056B3]"
-            >
-              <FolderPlus className="w-4 h-4 text-[#0056B3]" />
-              <span>Dự án mới</span>
-            </button>
+              <button
+                type="button"
+                onClick={openCreateProjectModal}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-slate-200 hover:border-slate-300 text-slate-700 text-xs font-bold rounded-xl shadow-xs hover:bg-slate-50 transition focus:outline-none focus:ring-2 focus:ring-[#0056B3]"
+              >
+                <FolderPlus className="w-4 h-4 text-[#0056B3]" />
+                <span>Dự án mới</span>
+              </button>
             )}
             {canCreateTasksInCurrentView && <button
               type="button"
@@ -878,11 +1045,10 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
         </div>
 
         {/* Blocker Alert */}
-        <div className={`card p-4 hover:shadow-md transition-all shadow-xs flex items-center justify-between ${
-          blockedTasksCount > 0
-            ? 'border-red-300 bg-red-50/40'
-            : ''
-        }`}>
+        <div className={`card p-4 hover:shadow-md transition-all shadow-xs flex items-center justify-between ${blockedTasksCount > 0
+          ? 'border-red-300 bg-red-50/40'
+          : ''
+          }`}>
           <div>
             <span className={`text-[11px] font-bold uppercase tracking-wider block ${blockedTasksCount > 0 ? 'text-red-700' : 'text-slate-500'}`}>Vướng mắc (Blocker)</span>
             <div className={`text-2xl font-black mt-1 ${blockedTasksCount > 0 ? 'text-red-700' : 'text-slate-900'}`}>
@@ -890,19 +1056,17 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
               <span className="text-sm font-semibold text-slate-500 ml-1.5">cần tháo gỡ ngay</span>
             </div>
           </div>
-          <div className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 shadow-2xs ${
-            blockedTasksCount > 0 ? 'bg-red-50 border-red-200' : 'bg-slate-50 border-slate-200'
-          }`}>
+          <div className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 shadow-2xs ${blockedTasksCount > 0 ? 'bg-red-50 border-red-200' : 'bg-slate-50 border-slate-200'
+            }`}>
             <AlertTriangle className={`w-5 h-5 ${blockedTasksCount > 0 ? 'text-red-600' : 'text-slate-400'}`} />
           </div>
         </div>
 
         {/* Overdue */}
-        <div className={`card p-4 hover:shadow-md transition-all shadow-xs flex items-center justify-between ${
-          overdueTasksCount > 0
-            ? 'border-amber-300 bg-amber-50/40'
-            : ''
-        }`}>
+        <div className={`card p-4 hover:shadow-md transition-all shadow-xs flex items-center justify-between ${overdueTasksCount > 0
+          ? 'border-amber-300 bg-amber-50/40'
+          : ''
+          }`}>
           <div>
             <span className={`text-[11px] font-bold uppercase tracking-wider block ${overdueTasksCount > 0 ? 'text-amber-800' : 'text-slate-500'}`}>Quá hạn (Overdue)</span>
             <div className={`text-2xl font-black mt-1 ${overdueTasksCount > 0 ? 'text-amber-800' : 'text-slate-900'}`}>
@@ -910,9 +1074,8 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
               <span className="text-sm font-semibold text-slate-500 ml-1.5">chậm tiến độ</span>
             </div>
           </div>
-          <div className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 shadow-2xs ${
-            overdueTasksCount > 0 ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-slate-200'
-          }`}>
+          <div className={`w-11 h-11 rounded-xl border flex items-center justify-center shrink-0 shadow-2xs ${overdueTasksCount > 0 ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-slate-200'
+            }`}>
             <Calendar className={`w-5 h-5 ${overdueTasksCount > 0 ? 'text-amber-700' : 'text-slate-400'}`} />
           </div>
         </div>
@@ -1016,9 +1179,8 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                 key={col.id}
                 onDragOver={(event) => handleColumnDragOver(event, col.id)}
                 onDrop={(event) => handleColumnDrop(event, col.id)}
-                className={`${col.columnBg} ${col.headerBorder} rounded-2xl p-3.5 flex flex-col min-w-[310px] w-[320px] max-w-[340px] shrink-0 max-h-[820px] shadow-xs border transition-shadow ${
-                  dragOverColumnId === col.id ? 'ring-2 ring-[#0056B3] ring-offset-2' : ''
-                }`}
+                className={`${col.columnBg} ${col.headerBorder} rounded-2xl p-3.5 flex flex-col min-w-[310px] w-[320px] max-w-[340px] shrink-0 max-h-[820px] shadow-xs border transition-shadow ${dragOverColumnId === col.id ? 'ring-2 ring-[#0056B3] ring-offset-2' : ''
+                  }`}
               >
                 {/* Column Header */}
                 <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-200/80">
@@ -1061,24 +1223,21 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                         onDragStart={(event) => handleTaskDragStart(event, task.id)}
                         onDragEnd={handleTaskDragEnd}
                         title={canEditTask(task) ? 'Kéo thẻ sang cột khác để đổi trạng thái' : 'Nhấn để xem chi tiết'}
-                        className={`bg-white rounded-xl p-3.5 border shadow-xs hover:shadow-md transition-all duration-200 ${
-                          canEditTask(task) ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
-                        } group hover:border-[#0056B3]/40 hover:-translate-y-0.5 ${
-                          task.status === 'BLOCKED'
+                        className={`bg-white rounded-xl p-3.5 border shadow-xs hover:shadow-md transition-all duration-200 ${canEditTask(task) ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                          } group hover:border-[#0056B3]/40 hover:-translate-y-0.5 ${task.status === 'BLOCKED'
                             ? 'border-l-4 border-l-red-500 border-red-200 bg-red-50/20'
                             : task.isOverdue
                               ? 'border-l-4 border-l-amber-500 border-slate-200'
                               : 'border-slate-200/90'
-                        }`}
+                          }`}
                       >
                         {/* Tags: Priority & Project */}
                         <div className="flex items-center justify-between gap-1 mb-2">
-                          <span className={`px-2 py-0.5 rounded-md text-[10px] font-black tracking-wider uppercase ${
-                            task.priority === 'URGENT' ? 'bg-red-600 text-white shadow-2xs' :
+                          <span className={`px-2 py-0.5 rounded-md text-[10px] font-black tracking-wider uppercase ${task.priority === 'URGENT' ? 'bg-red-600 text-white shadow-2xs' :
                             task.priority === 'HIGH' ? 'bg-rose-50 text-rose-700 border border-rose-200' :
-                            task.priority === 'MEDIUM' ? 'bg-amber-50 text-amber-800 border border-amber-200' :
-                            'bg-slate-100 text-slate-600'
-                          }`}>
+                              task.priority === 'MEDIUM' ? 'bg-amber-50 text-amber-800 border border-amber-200' :
+                                'bg-slate-100 text-slate-600'
+                            }`}>
                             {task.priority === 'URGENT' ? '🔥 KHẨN CẤP' : task.priority}
                           </span>
                           {task.projectName && (
@@ -1108,21 +1267,19 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                               <CheckSquare className="w-3 h-3 text-slate-400" />
                               Checklist: {task.completedChecklists || 0}/{task.totalChecklists || 0}
                             </span>
-                            <span className={`font-black ${
-                              task.progressPercent === 100 ? 'text-emerald-700' : 'text-slate-800'
-                            }`}>
+                            <span className={`font-black ${task.progressPercent === 100 ? 'text-emerald-700' : 'text-slate-800'
+                              }`}>
                               {task.progressPercent}%
                             </span>
                           </div>
                           <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
                             <div
-                              className={`h-full rounded-full transition-all duration-300 ${
-                                task.progressPercent === 100
-                                  ? 'bg-emerald-500'
-                                  : task.status === 'BLOCKED'
-                                    ? 'bg-red-500'
-                                    : 'bg-[#0056B3]'
-                              }`}
+                              className={`h-full rounded-full transition-all duration-300 ${task.progressPercent === 100
+                                ? 'bg-emerald-500'
+                                : task.status === 'BLOCKED'
+                                  ? 'bg-red-500'
+                                  : 'bg-[#0056B3]'
+                                }`}
                               style={{ width: `${task.progressPercent}%` }}
                             />
                           </div>
@@ -1136,9 +1293,8 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                             </div>
                             <span className="font-semibold text-slate-700 truncate">{task.assigneeName}</span>
                           </div>
-                          <span className={`font-bold flex items-center gap-1 ${
-                            task.isOverdue ? 'text-red-600' : 'text-slate-500'
-                          }`}>
+                          <span className={`font-bold flex items-center gap-1 ${task.isOverdue ? 'text-red-600' : 'text-slate-500'
+                            }`}>
                             <Calendar className="w-3 h-3" />
                             {task.dueDate ? new Date(task.dueDate).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' }) : '-'}
                           </span>
@@ -1157,111 +1313,121 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
       {/* 2. LIST VIEW */}
       {/* ========================================================================= */}
       {viewMode === 'list' && (
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200">
-              <tr>
-                <th className="py-3 px-4">Công việc</th>
-                <th className="py-3 px-3">Dự án</th>
-                <th className="py-3 px-3">Người làm & Dự phòng</th>
-                <th className="py-3 px-3 text-center">Tiến độ</th>
-                <th className="py-3 px-3">Hạn chót</th>
-                <th className="py-3 px-3">Trạng thái</th>
-                <th className="py-3 px-4 text-right">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filteredTasks.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="text-center py-12 text-slate-400">
-                    <div className="flex flex-col items-center justify-center gap-2">
-                      <FolderKanban className="w-10 h-10 text-slate-300" />
-                      <p className="font-bold text-slate-600">Không có công việc nào phù hợp với bộ lọc.</p>
-                      <button
-                        onClick={clearFilters}
-                        className="mt-1 px-3.5 py-1.5 bg-[#0056B3] text-white rounded-lg font-bold text-xs hover:bg-[#004494] transition"
-                      >
-                        Xóa bộ lọc
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ) : (
-                filteredTasks.map(t => (
-                  <tr key={t.id} className="hover:bg-slate-50/80 transition">
-                    <td className="py-3.5 px-4">
-                      <div
-                        className="font-extrabold text-slate-900 cursor-pointer hover:text-[#0056B3] transition-colors"
-                        onClick={() => openTaskDetail(t)}
-                      >
-                        {t.title}
-                      </div>
-                      <div className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-2">
-                        <span className="font-semibold text-slate-600">{t.taskType}</span>
-                        <span>•</span>
-                        <span>Checklist: {t.completedChecklists || 0}/{t.totalChecklists || 0}</span>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-3">
-                      {t.projectName ? (
-                        <span className="font-bold text-[#0056B3] bg-blue-50 border border-blue-100 px-2 py-0.5 rounded text-[11px]">
-                          {t.projectName}
-                        </span>
-                      ) : (
-                        <span className="text-slate-400 italic">Việc độc lập</span>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-3">
-                      <div className="font-bold text-slate-800">{t.assigneeName}</div>
-                      {t.backupName && (
-                        <div className="text-[11px] text-amber-700 font-medium">Backup: {t.backupName}</div>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-3 text-center">
-                      <span className="font-black text-slate-900">{t.progressPercent}%</span>
-                      <div className="w-20 h-1.5 bg-slate-100 rounded-full mx-auto mt-1 overflow-hidden">
-                        <div
-                          className={`h-full rounded-full ${
-                            t.progressPercent === 100 ? 'bg-emerald-500' : 'bg-[#0056B3]'
-                          }`}
-                          style={{ width: `${t.progressPercent}%` }}
-                        />
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-3">
-                      <span className={`font-semibold ${t.isOverdue ? 'text-red-600 font-bold' : 'text-slate-700'}`}>
-                        {t.dueDate ? new Date(t.dueDate).toLocaleDateString('vi-VN') : '-'}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-3">
-                      <span className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
-                        TASK_STATUS_OPTIONS.find(status => status.id === t.status)?.listBadgeColor
-                      }`}>
-                        {TASK_STATUS_OPTIONS.find(status => status.id === t.status)?.label || t.status}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          onClick={() => openTaskDetail(t)}
-                          className="px-2.5 py-1 text-xs font-bold text-[#0056B3] hover:bg-blue-50 rounded-lg transition"
-                        >
-                          Chi tiết
-                        </button>
-                        {canEditTask(t) && <button
-                          onClick={() => openEditTaskModal(t)}
-                          className="px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition"
-                        >
-                          Sửa
-                        </button>}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable<TaskItem>
+          data={filteredTasks}
+          emptyMessage="Không có công việc nào phù hợp với bộ lọc."
+          emptySubMessage="Hãy điều chỉnh bộ lọc hoặc bấm Xóa bộ lọc để xem toàn bộ công việc."
+          rowKey={(t) => t.id}
+          itemLabel="công việc"
+          columns={[
+            {
+              key: 'title',
+              header: 'Công việc',
+              render: (t) => (
+                <div>
+                  <div
+                    className="font-extrabold text-slate-900 cursor-pointer hover:text-[#0056B3] transition-colors"
+                    onClick={() => openTaskDetail(t)}
+                  >
+                    {t.title}
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-2">
+                    <span className="font-semibold text-slate-600">{t.taskType}</span>
+                    <span>•</span>
+                    <span>
+                      Checklist: {t.completedChecklists || 0}/{t.totalChecklists || 0}
+                    </span>
+                  </div>
+                </div>
+              ),
+            },
+            {
+              key: 'project',
+              header: 'Dự án',
+              render: (t) =>
+                t.projectName ? (
+                  <span className="font-bold text-[#0056B3] bg-blue-50 border border-blue-100 px-2 py-0.5 rounded text-[11px]">
+                    {t.projectName}
+                  </span>
+                ) : (
+                  <span className="text-slate-400 italic">Việc độc lập</span>
+                ),
+            },
+            {
+              key: 'assignee',
+              header: 'Người làm & Dự phòng',
+              render: (t) => (
+                <div>
+                  <div className="font-bold text-slate-800">{t.assigneeName}</div>
+                  {t.backupName && <div className="text-[11px] text-amber-700 font-medium">Backup: {t.backupName}</div>}
+                </div>
+              ),
+            },
+            {
+              key: 'progress',
+              header: 'Tiến độ',
+              align: 'center',
+              nowrap: true,
+              render: (t) => (
+                <div>
+                  <span className="font-black text-slate-900">{t.progressPercent}%</span>
+                  <div className="w-20 h-1.5 bg-slate-100 rounded-full mx-auto mt-1 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full ${t.progressPercent === 100 ? 'bg-emerald-500' : 'bg-[#0056B3]'}`}
+                      style={{ width: `${t.progressPercent}%` }}
+                    />
+                  </div>
+                </div>
+              ),
+            },
+            {
+              key: 'dueDate',
+              header: 'Hạn chót',
+              nowrap: true,
+              render: (t) => (
+                <span className={`font-semibold ${t.isOverdue ? 'text-red-600 font-bold' : 'text-slate-700'}`}>
+                  {t.dueDate ? new Date(t.dueDate).toLocaleDateString('vi-VN') : '-'}
+                </span>
+              ),
+            },
+            {
+              key: 'status',
+              header: 'Trạng thái',
+              nowrap: true,
+              render: (t) => (
+                <span
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                    TASK_STATUS_OPTIONS.find((status) => status.id === t.status)?.listBadgeColor
+                  }`}
+                >
+                  {TASK_STATUS_OPTIONS.find((status) => status.id === t.status)?.label || t.status}
+                </span>
+              ),
+            },
+            {
+              key: 'actions',
+              header: 'Thao tác',
+              width: 100,
+              align: 'right',
+              nowrap: true,
+              render: (t) => (
+                <TableActionButtons
+                  onEdit={canEditTask(t) ? () => openEditTaskModal(t) : undefined}
+                  editTitle="Chỉnh sửa công việc"
+                  extraActions={[
+                    {
+                      key: 'detail',
+                      label: 'Xem chi tiết & Checklist',
+                      icon: <Eye size={14} />,
+                      variant: 'primary',
+                      onClick: () => openTaskDetail(t),
+                    },
+                  ]}
+                />
+              ),
+            },
+          ] as DataTableColumn<TaskItem>[]}
+        />
       )}
 
       {/* ========================================================================= */}
@@ -1292,28 +1458,56 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                 className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs hover:shadow-md transition space-y-3.5 flex flex-col justify-between"
               >
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="px-2.5 py-0.5 rounded-lg text-xs font-black bg-blue-50 text-[#0056B3] border border-blue-200">
                       {p.code}
                     </span>
-                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${
-                      p.status === 'COMPLETED' ? 'bg-emerald-50 text-emerald-800 border-emerald-200' :
-                      p.status === 'ACTIVE' ? 'bg-blue-50 text-[#0056B3] border-blue-200' :
-                      p.status === 'ON_HOLD' ? 'bg-amber-50 text-amber-800 border-amber-200' :
-                      'bg-slate-100 text-slate-700 border-slate-200'
-                    }`}>
-                      {p.status}
+                    <span
+                      title={`Mã trạng thái: ${p.status}`}
+                      className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${getProjectStatusMeta(p.status).badgeClass}`}
+                    >
+                      {getProjectStatusMeta(p.status).label}
                     </span>
                   </div>
 
                   <div>
                     <h3 className="text-sm font-extrabold text-slate-900 line-clamp-1">{p.name}</h3>
-                    {p.description ? (
-                      <p className="text-xs text-slate-500 mt-1 line-clamp-2">{p.description}</p>
-                    ) : (
-                      <p className="text-xs text-slate-400 italic mt-1">Chưa có mô tả mục tiêu dự án.</p>
-                    )}
+                    <div className="mt-2 space-y-1.5 text-xs">
+                      <div className="rounded-lg bg-slate-50 border border-slate-100 p-2">
+                        <span className="text-[10px] font-bold uppercase text-slate-400 block">Mục tiêu dự án</span>
+                        {(p.objectives || p.description) ? (
+                          <p className="text-slate-700 line-clamp-2 mt-0.5">{p.objectives || p.description}</p>
+                        ) : (
+                          <p className="text-slate-400 italic mt-0.5">Chưa nhập mục tiêu dự án.</p>
+                        )}
+                      </div>
+                      {p.expectedBenefits && (
+                        <div className="rounded-lg bg-blue-50/50 border border-blue-100 p-2">
+                          <span className="text-[10px] font-bold uppercase text-blue-600 block">Lợi ích triển khai</span>
+                          <p className="text-slate-700 line-clamp-2 mt-0.5">{p.expectedBenefits}</p>
+                        </div>
+                      )}
+                      {p.actualOutcomes && (
+                        <div className="rounded-lg bg-emerald-50/60 border border-emerald-100 p-2">
+                          <span className="text-[10px] font-bold uppercase text-emerald-700 block">Kết quả đạt được</span>
+                          <p className="text-slate-800 line-clamp-2 mt-0.5">{p.actualOutcomes}</p>
+                        </div>
+                      )}
+                    </div>
                   </div>
+
+                  {p.completionRating && (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-1.5 text-xs">
+                      <span className="font-semibold text-slate-600 flex items-center gap-1">
+                        <Award className="w-3.5 h-3.5 text-[#0056B3]" />
+                        Đánh giá:
+                      </span>
+                      <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${COMPLETION_RATING_META[p.completionRating]?.badgeClass || 'bg-slate-100 text-slate-700 border-slate-200'}`}>
+                        {COMPLETION_RATING_META[p.completionRating]?.label || p.completionRating}
+                        {p.completionScore !== undefined && p.completionScore !== null ? ` · ${p.completionScore}%` : ''}
+                      </span>
+                    </div>
+                  )}
 
                   {/* Progress Bar */}
                   <div>
@@ -1370,37 +1564,52 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                       <span>{p.status === 'ACTIVE' ? 'Xem việc Kanban' : 'Xem Kanban (chỉ xem)'}</span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </button>
-                    <button
-                      onClick={() => void openProjectDetail(p.id)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-[#0056B3] bg-blue-50 hover:bg-blue-100 rounded-lg transition"
-                    >
-                      <FileCheck2 className="w-3.5 h-3.5" />
-                      {p.status === 'COMPLETED' ? 'Xem bàn giao' : 'Bàn giao'}
-                    </button>
-                  {canManageProject(p) && <button
-                      onClick={() => {
-                        setEditingProject(p);
-                        setProjectForm({
-                          code: p.code,
-                          name: p.name,
-                          description: p.description || '',
-                          companyId: p.companyId || selectedCompany?.id || 1,
-                          departmentId: p.departmentId || 0,
-                          departmentIds: p.departmentIds?.length
-                            ? p.departmentIds
-                            : p.departmentId ? [p.departmentId] : [],
-                          ownerEmployeeId: p.ownerEmployeeId || 0,
-                          startDate: p.startDate ? new Date(p.startDate).toISOString().split('T')[0] : '',
-                          dueDate: p.dueDate ? new Date(p.dueDate).toISOString().split('T')[0] : '',
-                          priority: p.priority || 'MEDIUM',
-                          status: p.status || 'PLANNING'
-                        });
-                        setShowProjectModal(true);
-                      }}
-                      className="px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg transition"
-                    >
-                      Sửa dự án
-                  </button>}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {canManageProject(p) && (p.status === 'PLANNING' || p.status === 'ON_HOLD') && (
+                        <button
+                          type="button"
+                          onClick={() => void handleQuickUpdateProjectStatus(p, 'ACTIVE')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-white bg-[#0056B3] hover:bg-[#004494] rounded-lg transition shadow-2xs"
+                        >
+                          <Play className="w-3 h-3" />
+                          <span>{p.status === 'ON_HOLD' ? 'Tiếp tục triển khai' : 'Triển khai'}</span>
+                        </button>
+                      )}
+                      <button
+                        onClick={() => void openProjectDetail(p.id)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-[#0056B3] border-1 border-blue-200 bg-blue-50 hover:bg-blue-100 rounded-lg transition"
+                      >
+                        <FileCheck2 className="w-3.5 h-3.5" />
+                        {p.status === 'COMPLETED' ? 'Tổng kết & Đánh giá' : isDirectorOrAdmin ? 'Chi tiết & Đánh giá' : 'Chi tiết & Kết quả'}
+                      </button>
+                      {canManageProject(p) && <button
+                        onClick={() => {
+                          setEditingProject(p);
+                          setProjectForm({
+                            code: p.code,
+                            name: p.name,
+                            description: p.description || '',
+                            objectives: p.objectives || p.description || '',
+                            expectedBenefits: p.expectedBenefits || '',
+                            actualOutcomes: p.actualOutcomes || '',
+                            companyId: p.companyId || selectedCompany?.id || 1,
+                            departmentId: p.departmentId || 0,
+                            departmentIds: p.departmentIds?.length
+                              ? p.departmentIds
+                              : p.departmentId ? [p.departmentId] : [],
+                            ownerEmployeeId: p.ownerEmployeeId || 0,
+                            startDate: p.startDate ? new Date(p.startDate).toISOString().split('T')[0] : '',
+                            dueDate: p.dueDate ? new Date(p.dueDate).toISOString().split('T')[0] : '',
+                            priority: p.priority || 'MEDIUM',
+                            status: p.status || 'PLANNING'
+                          });
+                          setShowProjectModal(true);
+                        }}
+                        className="px-2.5 py-1 text-xs font-semibold text-slate-600 border-1 border-slate-200 hover:bg-slate-100 rounded-lg transition"
+                      >
+                        Sửa dự án
+                      </button>}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -1418,11 +1627,10 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
             {/* Header */}
             <div className="p-4 border-b border-slate-200 flex items-center justify-between bg-gradient-to-r from-blue-50/50 to-white">
               <div className="flex items-center gap-2">
-                <span className={`px-2.5 py-0.5 rounded-md text-xs font-black uppercase ${
-                  selectedTask.priority === 'URGENT' ? 'bg-red-600 text-white' :
+                <span className={`px-2.5 py-0.5 rounded-md text-xs font-black uppercase ${selectedTask.priority === 'URGENT' ? 'bg-red-600 text-white' :
                   selectedTask.priority === 'HIGH' ? 'bg-rose-100 text-rose-800' :
-                  selectedTask.priority === 'MEDIUM' ? 'bg-amber-100 text-amber-800' : 'bg-slate-200 text-slate-800'
-                }`}>
+                    selectedTask.priority === 'MEDIUM' ? 'bg-amber-100 text-amber-800' : 'bg-slate-200 text-slate-800'
+                  }`}>
                   {selectedTask.priority}
                 </span>
                 <span className="text-xs font-extrabold text-[#0056B3] bg-blue-50 border border-blue-100 px-2.5 py-0.5 rounded-md">
@@ -1574,13 +1782,11 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                       <div
                         key={c.id}
                         onClick={canEditTask(selectedTask) ? () => handleToggleChecklist(c.id) : undefined}
-                        className={`flex items-center gap-3 p-2.5 rounded-xl border transition-all ${
-                          canEditTask(selectedTask) ? 'cursor-pointer' : 'cursor-default'
-                        } ${
-                          c.isCompleted
+                        className={`flex items-center gap-3 p-2.5 rounded-xl border transition-all ${canEditTask(selectedTask) ? 'cursor-pointer' : 'cursor-default'
+                          } ${c.isCompleted
                             ? 'bg-emerald-50/60 border-emerald-200 text-emerald-900'
                             : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-800'
-                        }`}
+                          }`}
                       >
                         {c.isCompleted ? (
                           <CheckSquare className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -1736,7 +1942,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                         projectId,
                         deliverableId: 0,
                         requirementItemId: 0,
-                        ...(isEmployee && projectId === 0
+                        ...(isSelfScope && projectId === 0
                           ? { assigneeId: 0, backupAssigneeId: 0, departmentId: user?.departmentId || 0 }
                           : {})
                       }));
@@ -1744,7 +1950,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                     disabled={lockTaskProjectFields}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0056B3] focus:border-[#0056B3] focus:bg-white transition"
                   >
-                    <option value={0}>{isEmployee ? 'Công việc cá nhân (không thuộc dự án)' : '-- Không thuộc dự án --'}</option>
+                    <option value={0}>{isSelfScope ? 'Công việc cá nhân (không thuộc dự án)' : '-- Không thuộc dự án --'}</option>
                     {taskProjectOptions.map(p => (
                       <option key={p.id} value={p.id}>{p.name} ({p.code})</option>
                     ))}
@@ -1791,10 +1997,10 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                 </div>
               )}
 
-              <div className={`grid ${isEmployee && taskForm.projectId === 0 ? 'grid-cols-1' : 'grid-cols-2'} gap-3`}>
+              <div className={`grid ${isSelfScope && taskForm.projectId === 0 ? 'grid-cols-1' : 'grid-cols-2'} gap-3`}>
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Người làm chính *</label>
-                  {isEmployee && taskForm.projectId === 0 ? (
+                  {isSelfScope && taskForm.projectId === 0 ? (
                     <div className="w-full px-3 py-2 bg-slate-100 border border-slate-200 rounded-xl font-bold text-slate-700">
                       {user?.fullName || 'Bạn'} (tự giao cho bản thân)
                     </div>
@@ -1821,7 +2027,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                   )}
                 </div>
 
-                {!(isEmployee && taskForm.projectId === 0) && (
+                {!(isSelfScope && taskForm.projectId === 0) && (
                   <div>
                     <label className="font-bold text-slate-700 block mb-1">Người dự phòng (Backup)</label>
                     <select
@@ -1857,11 +2063,10 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
 
               <div>
                 <label className="font-bold text-slate-700 block mb-1">Hạn chót hoàn thành (Due Date) *</label>
-                <input
-                  type="date"
+                <DateInput
                   required
-                  value={taskForm.dueDate}
-                  onChange={(e) => setTaskForm({ ...taskForm, dueDate: e.target.value })}
+                  value={taskForm.dueDate || ''}
+                  onChange={(val) => setTaskForm({ ...taskForm, dueDate: val })}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0056B3] focus:border-[#0056B3] focus:bg-white font-semibold transition"
                 />
               </div>
@@ -1920,7 +2125,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
       {/* ========================================================================= */}
       {showProjectModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-2xl w-full max-w-lg p-6 shadow-2xl space-y-4 border border-slate-200">
+          <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-6 shadow-2xl space-y-4 border border-slate-200">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="text-base font-black text-slate-900">
                 {editingProject ? 'Cập nhật Dự án' : 'Khởi tạo Dự án Mới'}
@@ -1934,7 +2139,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
             </div>
 
             <form onSubmit={handleSaveProject} className="space-y-3.5 text-xs">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Mã dự án *</label>
                   <input
@@ -1945,6 +2150,19 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                     onChange={(e) => setProjectForm({ ...projectForm, code: e.target.value.toUpperCase() })}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0056B3] focus:border-[#0056B3] focus:bg-white font-bold uppercase transition"
                   />
+                </div>
+
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Trạng thái dự án</label>
+                  <select
+                    value={projectForm.status}
+                    onChange={(e) => setProjectForm({ ...projectForm, status: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0056B3] focus:border-[#0056B3] focus:bg-white font-bold transition"
+                  >
+                    <option value="PLANNING">Lập kế hoạch (PLANNING)</option>
+                    <option value="ACTIVE">Đang triển khai (ACTIVE)</option>
+                    <option value="ON_HOLD">Tạm dừng (ON_HOLD)</option>
+                  </select>
                 </div>
 
                 <div>
@@ -1982,12 +2200,12 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                       <input
                         type="checkbox"
                         checked={projectForm.departmentIds.includes(department.id)}
-                        disabled={isEmployee && department.id === projectForm.departmentId}
+                        disabled={!canManageProjects && department.id === projectForm.departmentId}
                         onChange={(event) => setProjectForm(current => {
                           const nextDepartmentIds = event.target.checked
                             ? Array.from(new Set([...current.departmentIds, department.id]))
                             : current.departmentIds.filter(id => id !== department.id);
-                          if (isEmployee) return { ...current, departmentIds: nextDepartmentIds };
+                          if (!canManageProjects) return { ...current, departmentIds: nextDepartmentIds };
                           const currentOwner = safeEmployees.find(employee => employee.id === current.ownerEmployeeId);
                           const nextOwner = currentOwner && nextDepartmentIds.includes(currentOwner.departmentId || 0)
                             ? currentOwner
@@ -2009,78 +2227,113 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                   )}
                 </div>
                 <p className="mt-1 text-[11px] text-slate-500">
-                  {isEmployee
+                  {!canManageProjects
                     ? 'Bộ phận của bạn luôn tham gia dự án; có thể chọn thêm các bộ phận khác.'
                     : 'Chọn ít nhất một bộ phận; bộ phận của người chủ trì phải nằm trong danh sách.'}
                 </p>
               </div>
 
-              {isEmployee ? (
+              {!canManageProjects ? (
                 <div className="rounded-xl border border-blue-100 bg-blue-50 px-3 py-2.5 text-xs text-blue-900">
                   <p><strong>Chủ dự án:</strong> {user?.fullName}</p>
                 </div>
               ) : (
                 <>
-              <div>
-                <label className="font-bold text-slate-700 block mb-1">Người chủ trì dự án (Owner) *</label>
-                <select
-                  required
-                  value={projectForm.ownerEmployeeId}
-                  onChange={(e) => {
-                    const ownerEmployeeId = Number(e.target.value);
-                    const owner = safeEmployees.find(employee => employee.id === ownerEmployeeId);
-                    setProjectForm(current => ({
-                      ...current,
-                      ownerEmployeeId,
-                      departmentId: owner?.departmentId || current.departmentId
-                    }));
-                  }}
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0056B3] focus:border-[#0056B3] focus:bg-white font-bold transition"
-                >
-                  <option value={0}>-- Chọn người phụ trách --</option>
-                  {safeEmployees
-                    .filter(employee => projectForm.departmentIds.includes(employee.departmentId || 0))
-                    .map(e => (
-                    <option key={e.id} value={e.id}>{e.fullName} ({e.employeeCode})</option>
-                    ))}
-                </select>
-              </div>
+                  <div>
+                    <label className="font-bold text-slate-700 block mb-1">Người chủ trì dự án (Owner) *</label>
+                    <select
+                      required
+                      value={projectForm.ownerEmployeeId}
+                      onChange={(e) => {
+                        const ownerEmployeeId = Number(e.target.value);
+                        const owner = safeEmployees.find(employee => employee.id === ownerEmployeeId);
+                        setProjectForm(current => ({
+                          ...current,
+                          ownerEmployeeId,
+                          departmentId: owner?.departmentId || current.departmentId
+                        }));
+                      }}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0056B3] focus:border-[#0056B3] focus:bg-white font-bold transition"
+                    >
+                      <option value={0}>-- Chọn người phụ trách --</option>
+                      {safeEmployees
+                        .filter(employee => projectForm.departmentIds.includes(employee.departmentId || 0))
+                        .map(e => (
+                          <option key={e.id} value={e.id}>{e.fullName} ({e.employeeCode})</option>
+                        ))}
+                    </select>
+                  </div>
                 </>
               )}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Ngày bắt đầu *</label>
-                  <input
-                    type="date"
+                  <DateInput
                     required
-                    value={projectForm.startDate}
-                    onChange={(e) => setProjectForm({ ...projectForm, startDate: e.target.value })}
+                    value={projectForm.startDate || ''}
+                    onChange={(val) => setProjectForm({ ...projectForm, startDate: val })}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0056B3] focus:border-[#0056B3] focus:bg-white transition"
                   />
                 </div>
                 <div>
                   <label className="font-bold text-slate-700 block mb-1">Ngày kết thúc *</label>
-                  <input
-                    type="date"
+                  <DateInput
                     required
-                    value={projectForm.dueDate}
-                    onChange={(e) => setProjectForm({ ...projectForm, dueDate: e.target.value })}
+                    value={projectForm.dueDate || ''}
+                    onChange={(val) => setProjectForm({ ...projectForm, dueDate: val })}
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0056B3] focus:border-[#0056B3] focus:bg-white transition"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="font-bold text-slate-700 block mb-1">Mô tả mục tiêu dự án</label>
+                <label className="font-bold text-slate-700 block mb-1">Mục tiêu dự án *</label>
                 <textarea
                   rows={2}
-                  placeholder="Mục tiêu định lượng và định tính của dự án..."
+                  required
+                  placeholder="Dự án cần đạt những mục tiêu định lượng / định tính cụ thể nào?"
+                  value={projectForm.objectives}
+                  onChange={(e) => setProjectForm({ ...projectForm, objectives: e.target.value })}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0056B3] focus:border-[#0056B3] focus:bg-white transition"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Lợi ích khi triển khai *</label>
+                <textarea
+                  rows={2}
+                  required
+                  placeholder="Giá trị mang lại cho hội sở / doanh nghiệp (doanh thu, tiết kiệm chi phí/thời gian, chất lượng...)"
+                  value={projectForm.expectedBenefits}
+                  onChange={(e) => setProjectForm({ ...projectForm, expectedBenefits: e.target.value })}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0056B3] focus:border-[#0056B3] focus:bg-white transition"
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 block mb-1">Mô tả phạm vi bổ sung</label>
+                <textarea
+                  rows={2}
+                  placeholder="Phạm vi, đầu mối phối hợp hoặc lưu ý thêm..."
                   value={projectForm.description}
                   onChange={(e) => setProjectForm({ ...projectForm, description: e.target.value })}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0056B3] focus:border-[#0056B3] focus:bg-white transition"
                 />
               </div>
+
+              {editingProject && (
+                <div>
+                  <label className="font-bold text-slate-700 block mb-1">Kết quả thực tế đạt được (tổng kết tạm thời)</label>
+                  <textarea
+                    rows={2}
+                    placeholder="Cập nhật kết quả thực tế đã đạt được cho tới hiện tại..."
+                    value={projectForm.actualOutcomes}
+                    onChange={(e) => setProjectForm({ ...projectForm, actualOutcomes: e.target.value })}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0056B3] focus:border-[#0056B3] focus:bg-white transition"
+                  />
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
                 <button
@@ -2105,15 +2358,38 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
 
       {(projectDetail || loadingProjectDetail) && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in">
-          <div className="bg-white rounded-2xl w-full max-w-3xl max-h-[88vh] flex flex-col shadow-2xl overflow-hidden border border-slate-200">
+          <div className="bg-white rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden border border-slate-200">
             <div className="p-5 border-b border-slate-200 flex items-center justify-between bg-gradient-to-r from-blue-50/60 to-white">
               <div>
-                <h2 className="text-lg font-black text-slate-900">
-                  {projectDetail?.project.name || 'Đang tải dự án...'}
-                </h2>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-lg font-black text-slate-900">
+                    {projectDetail?.project.name || 'Đang tải dự án...'}
+                  </h2>
+                  {projectDetail && (
+                    <>
+                      <span
+                        title={`Mã trạng thái: ${projectDetail.project.status}`}
+                        className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${getProjectStatusMeta(projectDetail.project.status).badgeClass}`}
+                      >
+                        {getProjectStatusMeta(projectDetail.project.status).label}
+                      </span>
+                      {canManageProject(projectDetail.project) &&
+                        (projectDetail.project.status === 'PLANNING' || projectDetail.project.status === 'ON_HOLD') && (
+                          <button
+                            type="button"
+                            onClick={() => void handleQuickUpdateProjectStatus(projectDetail.project, 'ACTIVE')}
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#0056B3] hover:bg-[#004494] text-white transition"
+                          >
+                            <Play className="w-3 h-3" />
+                            <span>{projectDetail.project.status === 'ON_HOLD' ? 'Tiếp tục triển khai' : 'Bắt đầu triển khai'}</span>
+                          </button>
+                        )}
+                    </>
+                  )}
+                </div>
                 {projectDetail && (
                   <p className="text-xs text-slate-500 mt-1">
-                    {projectDetail.project.code} · Tệp đính kèm trong các công việc của dự án
+                    {projectDetail.project.code} · Chủ trì: <strong>{projectDetail.owner?.fullName || '-'}</strong> · Thời gian: {new Date(projectDetail.project.startDate).toLocaleDateString('vi-VN')} → {new Date(projectDetail.project.dueDate).toLocaleDateString('vi-VN')}
                   </p>
                 )}
               </div>
@@ -2127,10 +2403,249 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
             </div>
 
             {loadingProjectDetail || !projectDetail ? (
-              <div className="p-10 text-center text-sm text-slate-500">Đang tải tệp đính kèm...</div>
+              <div className="p-10 text-center text-sm text-slate-500">Đang tải hồ sơ dự án...</div>
             ) : (
-              <div className="p-5 overflow-y-auto space-y-4">
-                <div className="flex items-center justify-between gap-3">
+              <div className="p-5 overflow-y-auto space-y-5">
+                {/* 1. Chỉ số đo lường tự động */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <span className="text-[11px] font-bold uppercase text-slate-500 block">Tiến độ công việc</span>
+                    <strong className="text-lg font-black text-[#0056B3]">
+                      {projectDetail.completedTasks ?? 0}/{projectDetail.totalTasks ?? 0} việc
+                    </strong>
+                    <span className="text-[11px] text-slate-500 block">
+                      Tỉ lệ hoàn thành: <b>{projectDetail.doneRatePercent ?? projectDetail.project.progressPercent}%</b>
+                    </span>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <span className="text-[11px] font-bold uppercase text-slate-500 block">Đúng hạn công việc</span>
+                    <strong className="text-lg font-black text-emerald-700">
+                      {projectDetail.onTimeTasksCount ?? 0} đúng hạn
+                    </strong>
+                    <span className="text-[11px] text-slate-500 block">
+                      Đang trễ hạn: <b className={(projectDetail.overdueTasksCount ?? 0) > 0 ? 'text-red-600' : ''}>{projectDetail.overdueTasksCount ?? 0}</b>
+                    </span>
+                  </div>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <span className="text-[11px] font-bold uppercase text-slate-500 block">Trạng thái tiến độ</span>
+                    <strong className={`text-sm font-black block mt-1 ${projectDetail.scheduleStatus === 'DELAYED' ? 'text-red-600' : 'text-emerald-700'}`}>
+                      {projectDetail.scheduleStatus === 'ON_TIME' ? 'Hoàn thành đúng hạn' :
+                        projectDetail.scheduleStatus === 'DELAYED' ? 'Quá hạn kế hoạch' : 'Đúng tiến độ'}
+                    </strong>
+                    {projectDetail.project.completedAtUtc && (
+                      <span className="text-[11px] text-slate-500 block">
+                        Đóng ngày: {new Date(projectDetail.project.completedAtUtc).toLocaleDateString('vi-VN')}
+                      </span>
+                    )}
+                  </div>
+                  <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-3">
+                    <span className="text-[11px] font-bold uppercase text-[#0056B3] block">Mức độ hoàn thành</span>
+                    {projectDetail.project.completionRating ? (
+                      <>
+                        <strong className="text-lg font-black text-[#0056B3]">
+                          {projectDetail.project.completionScore ?? 0}%
+                        </strong>
+                        <span className="text-[11px] font-bold text-slate-700 block">
+                          {COMPLETION_RATING_META[projectDetail.project.completionRating]?.label || projectDetail.project.completionRating}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-xs font-semibold text-slate-500 block mt-1">Chưa đánh giá chính thức</span>
+                    )}
+                  </div>
+                </div>
+
+                {/* 2. Mục tiêu & Lợi ích khi triển khai */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-1.5">
+                    <h3 className="text-xs font-black uppercase tracking-wide text-slate-800 flex items-center gap-1.5">
+                      <Target className="w-4 h-4 text-[#0056B3]" />
+                      Mục tiêu dự án
+                    </h3>
+                    <p className="text-sm text-slate-700 whitespace-pre-line leading-relaxed">
+                      {projectDetail.project.objectives || projectDetail.project.description || 'Chưa cập nhật mục tiêu dự án.'}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-blue-100 bg-blue-50/40 p-4 space-y-1.5">
+                    <h3 className="text-xs font-black uppercase tracking-wide text-[#0056B3] flex items-center gap-1.5">
+                      <TrendingUp className="w-4 h-4 text-[#0056B3]" />
+                      Lợi ích khi triển khai
+                    </h3>
+                    <p className="text-sm text-slate-700 whitespace-pre-line leading-relaxed">
+                      {projectDetail.project.expectedBenefits || 'Chưa cập nhật lợi ích kỳ vọng của dự án.'}
+                    </p>
+                  </div>
+                </div>
+
+                {/* 3. Kết quả đạt được & Đánh giá mức độ hoàn thành */}
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/30 p-4 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-black uppercase tracking-wide text-emerald-900 flex items-center gap-1.5">
+                      <Award className="w-4 h-4 text-emerald-700" />
+                      Kết quả đạt được & Đánh giá sau dự án
+                    </h3>
+                    {isDirectorOrAdmin && projectDetail.project.status !== 'CANCELLED' && (
+                      <button
+                        type="button"
+                        onClick={() => setShowReviewEditor(v => !v)}
+                        className="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#0056B3] text-white hover:bg-[#004494] transition"
+                      >
+                        {showReviewEditor
+                          ? 'Thu gọn form đánh giá'
+                          : projectDetail.project.completionRating
+                            ? 'Chỉnh sửa đánh giá'
+                            : 'Đánh giá & Kết thúc dự án'}
+                      </button>
+                    )}
+                  </div>
+
+                  {projectDetail.project.actualOutcomes || projectDetail.project.completionRating ? (
+                    <div className="space-y-3 bg-white rounded-xl border border-emerald-100 p-3.5 text-sm">
+                      <div>
+                        <span className="text-xs font-bold text-slate-500 block mb-1">Kết quả đạt được thực tế:</span>
+                        <p className="text-slate-800 whitespace-pre-line leading-relaxed">
+                          {projectDetail.project.actualOutcomes || 'Chưa có báo cáo kết quả.'}
+                        </p>
+                      </div>
+                      {projectDetail.project.completionRating && (
+                        <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex items-center gap-2">
+                            <span className={`px-2.5 py-1 rounded-full text-xs font-bold border ${COMPLETION_RATING_META[projectDetail.project.completionRating]?.badgeClass || 'bg-slate-100 text-slate-700 border-slate-200'}`}>
+                              {COMPLETION_RATING_META[projectDetail.project.completionRating]?.label || projectDetail.project.completionRating}
+                            </span>
+                            <span className="text-xs font-extrabold text-slate-900">
+                              Điểm hoàn thành: {projectDetail.project.completionScore ?? 0}%
+                            </span>
+                          </div>
+                          {projectDetail.evaluatedByName && (
+                            <span className="text-xs text-slate-500">
+                              Đánh giá bởi <strong>{projectDetail.evaluatedByName}</strong>
+                              {projectDetail.project.evaluatedAtUtc ? ` (${new Date(projectDetail.project.evaluatedAtUtc).toLocaleDateString('vi-VN')})` : ''}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {projectDetail.project.evaluationNotes && (
+                        <div className="pt-2 border-t border-slate-100 text-xs text-slate-600">
+                          <strong>Nhận xét đánh giá:</strong> {projectDetail.project.evaluationNotes}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500 italic">
+                      Dự án chưa có báo cáo kết quả thực tế và đánh giá mức độ hoàn thành.
+                    </p>
+                  )}
+
+                  {/* Form cập nhật kết quả dành cho Chủ dự án / HR khi dự án đang chạy */}
+                  {!isClosedProject(projectDetail.project) && !showReviewEditor && canManageProject(projectDetail.project) && (
+                    <form onSubmit={handleSaveProjectOutcomes} className="space-y-2 pt-2 border-t border-emerald-200/70">
+                      <label className="text-xs font-bold text-slate-700 block">
+                        Báo cáo Kết quả đạt được (trước khi nghiệm thu)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={outcomesDraft}
+                        onChange={(e) => setOutcomesDraft(e.target.value)}
+                        placeholder="Tổng hợp số liệu, kết quả thực tế dự án đã đạt được..."
+                        className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                      />
+                      <div className="flex justify-end">
+                        <button
+                          type="submit"
+                          disabled={savingOutcomes}
+                          className="px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold disabled:opacity-50"
+                        >
+                          {savingOutcomes ? 'Đang lưu...' : 'Lưu báo cáo kết quả'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {/* Form Kết thúc & Đánh giá dành cho Giám đốc / Admin */}
+                  {isDirectorOrAdmin && showReviewEditor && projectDetail.project.status !== 'CANCELLED' && (
+                    <form onSubmit={handleCompleteAndReviewProject} className="space-y-3 pt-3 border-t border-emerald-200 bg-white rounded-xl p-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                        <div>
+                          <label className="font-bold text-slate-700 block mb-1">Xếp loại mức độ hoàn thành *</label>
+                          <select
+                            value={reviewForm.completionRating}
+                            onChange={(e) => setReviewForm({ ...reviewForm, completionRating: e.target.value })}
+                            className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                          >
+                            <option value="EXCEEDED">Vượt mục tiêu (EXCEEDED)</option>
+                            <option value="ACHIEVED">Đạt mục tiêu (ACHIEVED)</option>
+                            <option value="PARTIAL">Đạt một phần (PARTIAL)</option>
+                            <option value="NOT_ACHIEVED">Chưa đạt (NOT_ACHIEVED)</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="font-bold text-slate-700 block mb-1">Điểm mức độ hoàn thành (0–100%) *</label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={100}
+                            required
+                            value={reviewForm.completionScore}
+                            onChange={(e) => setReviewForm({ ...reviewForm, completionScore: Number(e.target.value) })}
+                            className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold"
+                          />
+                        </div>
+                      </div>
+                      <div className="text-xs">
+                        <label className="font-bold text-slate-700 block mb-1">Kết quả đạt được khi kết thúc *</label>
+                        <textarea
+                          rows={3}
+                          required
+                          value={reviewForm.actualOutcomes}
+                          onChange={(e) => setReviewForm({ ...reviewForm, actualOutcomes: e.target.value })}
+                          placeholder="Ghi rõ kết quả thực tế đạt được sau khi triển khai dự án..."
+                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                        />
+                      </div>
+                      <div className="text-xs">
+                        <label className="font-bold text-slate-700 block mb-1">Nhận xét đánh giá chi tiết</label>
+                        <textarea
+                          rows={2}
+                          value={reviewForm.evaluationNotes}
+                          onChange={(e) => setReviewForm({ ...reviewForm, evaluationNotes: e.target.value })}
+                          placeholder="Điểm làm tốt, điểm cần rút kinh nghiệm hoặc đề xuất tiếp theo..."
+                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl"
+                        />
+                      </div>
+                      {projectDetail.project.status !== 'COMPLETED' && (
+                        <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={reviewForm.markCompleted}
+                            onChange={(e) => setReviewForm({ ...reviewForm, markCompleted: e.target.checked })}
+                            className="h-4 w-4 rounded border-slate-300 text-[#0056B3]"
+                          />
+                          Đánh dấu dự án Đã hoàn thành (COMPLETED)
+                        </label>
+                      )}
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowReviewEditor(false)}
+                          className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600"
+                        >
+                          Hủy
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={savingReview}
+                          className="px-4 py-2 rounded-xl bg-[#0056B3] hover:bg-[#004494] text-white text-xs font-bold disabled:opacity-50"
+                        >
+                          {savingReview ? 'Đang lưu...' : 'Lưu đánh giá & Nghiệm thu'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+
+                {/* 4. Tệp đính kèm từ các công việc */}
+                <div className="flex items-center justify-between gap-3 pt-1">
                   <div>
                     <h3 className="font-extrabold text-sm text-slate-900">File đính kèm theo công việc</h3>
                     <p className="text-xs text-slate-500 mt-1">Danh sách chỉ xem; file được thêm hoặc thay đổi trong task.</p>

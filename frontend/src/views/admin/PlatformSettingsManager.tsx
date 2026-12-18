@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { usePlatform } from '../../context/PlatformContext';
 import { platformApi } from '../../api/client';
+import { getSidebarTheme, normalizeHexColor } from '../../utils/sidebarTheme';
 import { 
   Building2, 
   Upload, 
@@ -24,6 +25,7 @@ export const PlatformSettingsManager: React.FC = () => {
   const [faviconUrl, setFaviconUrl] = useState(settings.faviconUrl);
   const [copyrightText, setCopyrightText] = useState(settings.copyrightText);
   const [brandColor, setBrandColor] = useState(settings.brandColor || '#3B82F6');
+  const [sidebarColor, setSidebarColor] = useState(settings.sidebarColor || '#FFFFFF');
 
   const [saving, setSaving] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
@@ -37,6 +39,7 @@ export const PlatformSettingsManager: React.FC = () => {
     setFaviconUrl(settings.faviconUrl);
     setCopyrightText(settings.copyrightText);
     setBrandColor(settings.brandColor || '#3B82F6');
+    setSidebarColor(settings.sidebarColor || '#FFFFFF');
   }, [settings]);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -51,7 +54,8 @@ export const PlatformSettingsManager: React.FC = () => {
         logoUrl: logoUrl.trim(),
         faviconUrl: faviconUrl.trim(),
         copyrightText: copyrightText.trim() || '© 2026 Bản quyền thuộc về Nền tảng Chấm công.',
-        brandColor: brandColor.trim() || '#3B82F6'
+        brandColor: brandColor.trim() || '#3B82F6',
+        sidebarColor: normalizeHexColor(sidebarColor, '#FFFFFF')
       });
       setMessage({ type: 'success', text: 'Đã lưu cấu hình nhận diện nền tảng thành công!' });
     } catch (err: any) {
@@ -103,8 +107,11 @@ export const PlatformSettingsManager: React.FC = () => {
       setFaviconUrl('');
       setCopyrightText('© 2026 Bản quyền thuộc về Nền tảng Chấm công Doanh nghiệp.');
       setBrandColor('#3B82F6');
+      setSidebarColor('#FFFFFF');
     }
   };
+
+  const previewSidebarTheme = getSidebarTheme(sidebarColor, brandColor);
 
   return (
     <div className="admin-page-shell" style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -357,6 +364,71 @@ export const PlatformSettingsManager: React.FC = () => {
             </div>
           </div>
 
+          <div style={{ marginBottom: 24 }}>
+            <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#334155', marginBottom: 6 }}>
+              Màu nền & Chữ Sidebar (Sidebar Color)
+            </label>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <input
+                type="color"
+                value={normalizeHexColor(sidebarColor, '#FFFFFF')}
+                onChange={(e) => setSidebarColor(e.target.value)}
+                style={{
+                  width: 44,
+                  height: 40,
+                  border: '1px solid #CBD5E1',
+                  borderRadius: 8,
+                  cursor: 'pointer',
+                  padding: 2
+                }}
+              />
+              <input
+                type="text"
+                value={sidebarColor}
+                onChange={(e) => setSidebarColor(e.target.value)}
+                placeholder="#FFFFFF"
+                style={{
+                  width: 120,
+                  padding: '8px 12px',
+                  borderRadius: 6,
+                  border: '1px solid #CBD5E1',
+                  fontSize: 13,
+                  fontFamily: 'monospace'
+                }}
+              />
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                {[
+                  { color: '#FFFFFF', label: 'Trắng mặc định' },
+                  { color: '#F8FAFC', label: 'Xám sáng' },
+                  { color: '#0F172A', label: 'Slate Tối' },
+                  { color: '#1E293B', label: 'Charcoal' },
+                  { color: '#003366', label: 'Xanh Navy' },
+                  { color: '#064E3B', label: 'Xanh Emerald Tối' },
+                  { color: '#312E81', label: 'Indigo Tối' }
+                ].map((preset) => (
+                  <button
+                    key={preset.color}
+                    type="button"
+                    title={preset.label}
+                    onClick={() => setSidebarColor(preset.color)}
+                    style={{
+                      width: 24,
+                      height: 24,
+                      borderRadius: '50%',
+                      backgroundColor: preset.color,
+                      border: normalizeHexColor(sidebarColor) === preset.color ? '2px solid #0056B3' : '1px solid #CBD5E1',
+                      boxShadow: normalizeHexColor(sidebarColor) === preset.color ? '0 0 0 2px #BFDBFE' : 'none',
+                      cursor: 'pointer'
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+            <span style={{ fontSize: 11.5, color: '#64748B', marginTop: 6, display: 'block' }}>
+              Thay đổi màu nền thanh Sidebar bên trái; màu chữ, icon và mục đang chọn tự động điều chỉnh tương phản.
+            </span>
+          </div>
+
           <button
             type="submit"
             disabled={saving}
@@ -466,6 +538,77 @@ export const PlatformSettingsManager: React.FC = () => {
                 )}
                 <div style={{ fontWeight: 800, fontSize: 16, color: '#1E293B' }}>{siteTitle || 'Hệ Thống Chấm Công'}</div>
                 <div style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>{siteSubtitle || 'Đăng nhập vào tài khoản'}</div>
+              </div>
+            </div>
+
+            {/* Preview Sidebar */}
+            <div style={{ marginBottom: 20 }}>
+              <div style={{ fontSize: 12, fontWeight: 600, color: '#64748B', marginBottom: 6 }}>Xem trước Thanh Sidebar (Nền & Màu chữ):</div>
+              <div style={{
+                backgroundColor: previewSidebarTheme.bg,
+                color: previewSidebarTheme.itemColor,
+                border: `1px solid ${previewSidebarTheme.borderColor}`,
+                borderRadius: 10,
+                padding: 12,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 6,
+                boxShadow: '0 2px 6px rgba(0,0,0,0.06)'
+              }}>
+                <div style={{
+                  fontSize: 10,
+                  fontWeight: 800,
+                  color: previewSidebarTheme.groupLabelColor,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.06em',
+                  padding: '2px 8px'
+                }}>
+                  VẬN HÀNH & CHẤM CÔNG
+                </div>
+                <div style={{
+                  position: 'relative',
+                  padding: '8px 10px',
+                  borderRadius: 7,
+                  backgroundColor: previewSidebarTheme.activeBg,
+                  color: previewSidebarTheme.activeColor,
+                  fontWeight: 700,
+                  fontSize: 12.5,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8
+                }}>
+                  <span style={{
+                    position: 'absolute',
+                    left: 0,
+                    top: 5,
+                    bottom: 5,
+                    width: 3,
+                    borderRadius: '0 3px 3px 0',
+                    backgroundColor: previewSidebarTheme.activeBarColor
+                  }} />
+                  <span>Trang Tổng Quan</span>
+                </div>
+                <div style={{
+                  padding: '7px 10px',
+                  borderRadius: 7,
+                  color: previewSidebarTheme.itemColor,
+                  fontWeight: 500,
+                  fontSize: 12.5
+                }}>
+                  Vận Hành Chấm Công
+                </div>
+                <div style={{
+                  marginTop: 4,
+                  paddingTop: 8,
+                  borderTop: `1px solid ${previewSidebarTheme.borderColor}`,
+                  fontSize: 11,
+                  color: previewSidebarTheme.subtitleColor,
+                  display: 'flex',
+                  justifyContent: 'space-between'
+                }}>
+                  <span style={{ fontWeight: 700, color: previewSidebarTheme.titleColor }}>{siteTitle || 'Superbrain'}</span>
+                  <span>{previewSidebarTheme.isDark ? 'Nền tối · Chữ sáng' : 'Nền sáng · Chữ tối'}</span>
+                </div>
               </div>
             </div>
 

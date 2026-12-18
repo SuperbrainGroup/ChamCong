@@ -61,21 +61,36 @@ public class AttendanceController : ControllerBase
         var nowLocal = AttendancePunchService.ToVietnamTime(DateTime.UtcNow);
         var today = nowLocal.Date;
 
-        // 1. Lấy toàn bộ log quẹt web của nhân viên trong ngày hôm nay (không lọc cứng theo CompanyId để tránh lệch dữ liệu đa hội sở)
-        var punches = await _db.WebAttendanceLogs
+        // 1. Lấy log quẹt web của nhân viên trong ngày hôm nay (lọc theo hội sở để tránh trùng mã NV giữa các hội sở)
+        var punchesQuery = _db.WebAttendanceLogs
             .AsNoTracking()
-            .Where(l => l.EmployeeCode == user.EmployeeCode && l.WorkDate == today)
+            .Where(l => l.EmployeeCode == user.EmployeeCode && l.WorkDate == today);
+        if (companyId.HasValue)
+        {
+            punchesQuery = punchesQuery.Where(l => l.CompanyId == companyId.Value || l.CompanyId == null);
+        }
+        var punches = await punchesQuery
             .OrderBy(l => l.CheckTimeUtc)
             .ToListAsync(ct);
 
         // 2. Đọc thêm dữ liệu từ DailyPunchSummary, TimeAdjustments (giải trình đã duyệt), và RawPunches
-        var dailySummary = await _db.DailyPunchSummaries
+        var dailySummaryQuery = _db.DailyPunchSummaries
             .AsNoTracking()
-            .FirstOrDefaultAsync(s => s.EmployeeCode == user.EmployeeCode && s.WorkDate == today, ct);
+            .Where(s => s.EmployeeCode == user.EmployeeCode && s.WorkDate == today);
+        if (companyId.HasValue)
+        {
+            dailySummaryQuery = dailySummaryQuery.Where(s => s.CompanyId == companyId.Value);
+        }
+        var dailySummary = await dailySummaryQuery.FirstOrDefaultAsync(ct);
 
-        var activeAdjustment = await _db.TimeAdjustments
+        var activeAdjQuery = _db.TimeAdjustments
             .AsNoTracking()
-            .FirstOrDefaultAsync(a => a.EmployeeCode == user.EmployeeCode && a.WorkDate == today && a.IsActive, ct);
+            .Where(a => a.EmployeeCode == user.EmployeeCode && a.WorkDate == today && a.IsActive);
+        if (companyId.HasValue)
+        {
+            activeAdjQuery = activeAdjQuery.Where(a => a.CompanyId == companyId.Value);
+        }
+        var activeAdjustment = await activeAdjQuery.FirstOrDefaultAsync(ct);
 
         RawPunch? rawPunch = null;
         if (emp != null)
@@ -236,6 +251,28 @@ public class AttendanceController : ControllerBase
             shiftEndMin = 1020;   // 17:00
         }
 
+        // Nếu nhân viên có đăng ký ca làm việc cụ thể hôm nay (Part-time / Remote), ưu tiên khung giờ ca đã đăng ký
+        bool isHourlyParttime = string.Equals(emp?.EmployeeType, "PARTTIME_HOURLY", StringComparison.OrdinalIgnoreCase);
+        bool hasRegisteredTodaySchedule = false;
+        if (emp != null)
+        {
+            var todaySchedule = await _db.WorkSchedules
+                .AsNoTracking()
+                .FirstOrDefaultAsync(s => s.CompanyId == emp.CompanyId &&
+                                          s.EmployeeCode == emp.EmployeeCode &&
+                                          s.WorkDate == today &&
+                                          s.Status == "REGISTERED", ct);
+            if (todaySchedule != null &&
+                TimeUtil.TryParseHm(todaySchedule.StartTime, out var schedStartMin) &&
+                TimeUtil.TryParseHm(todaySchedule.EndTime, out var schedEndMin) &&
+                schedEndMin > schedStartMin)
+            {
+                shiftStartMin = schedStartMin;
+                shiftEndMin = schedEndMin;
+                hasRegisteredTodaySchedule = true;
+            }
+        }
+
         var currentMinutes = (int)nowLocal.TimeOfDay.TotalMinutes;
         const int checkoutPrepareMinutes = 30; // 30 phút trước giờ tan ca là bắt đầu khung giờ chuẩn bị ra về
         var checkoutStartMin = Math.Max(shiftStartMin, shiftEndMin - checkoutPrepareMinutes);
@@ -244,7 +281,9 @@ public class AttendanceController : ControllerBase
         var shiftEndFormatted = TimeUtil.FormatHm(shiftEndMin);
         var checkoutStartFormatted = TimeUtil.FormatHm(checkoutStartMin);
 
-        bool isCheckinWindow = currentMinutes <= (shiftStartMin + 60);
+        bool isCheckinWindow = isHourlyParttime
+            ? (hasRegisteredTodaySchedule && currentMinutes >= (shiftStartMin - 60) && currentMinutes < shiftEndMin)
+            : currentMinutes <= (shiftStartMin + 60);
         bool isCheckoutWindow = currentMinutes >= checkoutStartMin;
         bool isWorkingWindow = currentMinutes > (shiftStartMin + 60) && currentMinutes < checkoutStartMin;
         bool isPastShiftEnd = currentMinutes >= shiftEndMin;
@@ -299,7 +338,19 @@ public class AttendanceController : ControllerBase
         else
         {
             // CHƯA CHECK-IN
-            if (isCheckoutWindow)
+            if (isHourlyParttime && !hasRegisteredTodaySchedule)
+            {
+                currentMode = "CHECK_IN";
+                shiftStatusLabel = "Chưa đăng ký lịch làm việc hôm nay";
+                statusDescription = "Nhân sự Part-time (Theo giờ) cần đăng ký lịch làm việc trước khi Check-in để tính công theo số giờ.";
+            }
+            else if (isHourlyParttime && currentMinutes < shiftStartMin - 60)
+            {
+                currentMode = "CHECK_IN";
+                shiftStatusLabel = $"Chờ đến giờ vào ca ({shiftStartFormatted} – {shiftEndFormatted})";
+                statusDescription = $"Ca đã đăng ký của bạn là {shiftStartFormatted} – {shiftEndFormatted}. Bạn có thể Check-in sớm tối đa 60 phút trước giờ vào ca.";
+            }
+            else if (isCheckoutWindow)
             {
                 // ĐÃ ĐẾN GIỜ CHUẨN BỊ RA VỀ NHƯNG CHƯA CHECK-IN VÀO CA!
                 currentMode = "NEED_EXPLANATION";
@@ -911,7 +962,7 @@ public class HrAttendanceController : ControllerBase
     [HttpPost("review")]
     public async Task<IActionResult> ReviewPunches([FromBody] ReviewPunchesDto dto, CancellationToken ct)
     {
-        if (!User.IsHR()) return StatusCode(403, new { message = "Bạn không có quyền HCNS." });
+        _access.EnsureAttendanceOpsAccess();
 
         var allowedCodes = await _access.AllowedBranchCodesAsync(ct);
         if (allowedCodes != null)
@@ -937,7 +988,7 @@ public class HrAttendanceController : ControllerBase
     [HttpDelete("batch")]
     public async Task<IActionResult> DeletePunches([FromBody] DeletePunchesDto dto, CancellationToken ct)
     {
-        if (!User.IsHR()) return StatusCode(403, new { message = "Bạn không có quyền HCNS hoặc Quản trị viên." });
+        _access.EnsureAttendanceOpsAccess();
         if (dto.Ids == null || !dto.Ids.Any()) return BadRequest(new { message = "Danh sách lượt bấm cần xóa không được rỗng." });
 
         var allowedCodes = await _access.AllowedBranchCodesAsync(ct);
@@ -974,7 +1025,7 @@ public class HrAttendanceController : ControllerBase
         [FromQuery] int? companyId,
         CancellationToken ct)
     {
-        if (!User.IsHR()) return StatusCode(403, new { message = "Bạn không có quyền HCNS hoặc Quản trị viên." });
+        _access.EnsureAttendanceOpsAccess();
 
         if (!DateTime.TryParse(fromDate, out var fromD) || !DateTime.TryParse(toDate, out var toD))
         {

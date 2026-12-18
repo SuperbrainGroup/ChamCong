@@ -111,7 +111,7 @@ public class ParametersController : ControllerBase
     [HttpPost("companies/{companyId}/parameters")]
     public async Task<IActionResult> SaveParameter(int companyId, [FromBody] SaveParameterValueDto dto, CancellationToken ct)
     {
-        _access.EnsureHR();
+        _access.EnsureAttendanceOpsAccess();
         await _access.EnsureCompanyAsync(companyId, ct);
         var def = ParamCatalog.Find(dto.Code);
         if (def == null) return BadRequest(new { message = $"Mã tham số '{dto.Code}' không hợp lệ." });
@@ -241,7 +241,7 @@ public class ParametersController : ControllerBase
     [HttpPost("companies/{companyId}/shift-hours")]
     public async Task<IActionResult> SaveShiftHours(int companyId, [FromBody] SaveShiftHoursRequestDto dto, CancellationToken ct)
     {
-        _access.EnsureHR();
+        _access.EnsureAttendanceOpsAccess();
         await _access.EnsureCompanyAsync(companyId, ct);
 
         if (!TimeUtil.TryParseHm(dto.ShiftStart, out var startMin) || !TimeUtil.TryParseHm(dto.ShiftEnd, out var endMin))

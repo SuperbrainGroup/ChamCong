@@ -3,6 +3,7 @@ import { Period, PeriodGridData, GridEmployeeRow, GridDayCell } from '../../type
 import { api } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { Calculator, RefreshCw, ArrowRight, Search, Edit3, MessageSquare, AlertCircle, CheckCircle2, RotateCcw, Eye, EyeOff } from 'lucide-react';
+import { DataTableShell, useTablePagination } from '../../components/DataTable';
 
 interface Step3CalculateGridProps {
   period: Period;
@@ -170,6 +171,7 @@ export const Step3CalculateGrid: React.FC<Step3CalculateGridProps> = ({ period, 
   }, [data, selectedDept, search, showTerminated, today, period.fromDate]);
 
   const isClosed = period.status === 'Closed';
+  const gridPagination = useTablePagination(filteredGrid, 20);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -297,8 +299,19 @@ export const Step3CalculateGrid: React.FC<Step3CalculateGridProps> = ({ period, 
               Chưa có dữ liệu bảng chấm công. Vui lòng bấm <strong>"Tính công toàn bộ"</strong> để engine chạy.
             </div>
           ) : (
-            <div style={{ overflowX: 'auto', maxHeight: '72vh' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'center' }}>
+            <DataTableShell
+              flat
+              maxHeight="72vh"
+              pagination={{
+                page: gridPagination.page,
+                pageSize: gridPagination.pageSize,
+                totalCount: gridPagination.totalCount,
+                onPageChange: gridPagination.setPage,
+                onPageSizeChange: gridPagination.setPageSize,
+                itemLabel: 'nhân viên',
+              }}
+            >
+              <table className="sb-dt-table sb-dt-compact" style={{ textAlign: 'center' }}>
                 <thead style={{ position: 'sticky', top: 0, zIndex: 10 }}>
                   {/* Row 1: Group Headers */}
                   <tr style={{ backgroundColor: 'var(--neutral-100)', borderBottom: '1px solid var(--neutral-300)' }}>
@@ -351,10 +364,10 @@ export const Step3CalculateGrid: React.FC<Step3CalculateGridProps> = ({ period, 
                 </thead>
 
                 <tbody>
-                  {filteredGrid.map((row, idx) => (
+                  {gridPagination.paginatedItems.map((row, idx) => (
                     <tr key={row.employee.id} style={{ borderBottom: '1px solid var(--neutral-200)' }}>
                       <td style={{ padding: '6px 8px', borderRight: '1px solid var(--neutral-200)', position: 'sticky', left: 0, backgroundColor: '#ffffff', zIndex: 5 }}>
-                        {idx + 1}
+                        {(gridPagination.page - 1) * gridPagination.pageSize + idx + 1}
                       </td>
                       <td style={{ padding: '6px 8px', borderRight: '1px solid var(--neutral-200)', position: 'sticky', left: '40px', backgroundColor: '#ffffff', zIndex: 5, fontWeight: 700 }}>
                         {row.employee.employeeCode}
@@ -367,7 +380,10 @@ export const Step3CalculateGrid: React.FC<Step3CalculateGridProps> = ({ period, 
                             <span className="badge" style={{ backgroundColor: '#e0f2fe', color: '#0369a1', fontSize: '9px', padding: '0 4px' }}>Remote</span>
                           )}
                           {row.employee.employeeType === 'PARTTIME' && (
-                            <span className="badge" style={{ backgroundColor: '#fef3c7', color: '#92400e', fontSize: '9px', padding: '0 4px' }}>Part-time</span>
+                            <span className="badge" style={{ backgroundColor: '#fef3c7', color: '#92400e', fontSize: '9px', padding: '0 4px' }}>Part-time (Ngày)</span>
+                          )}
+                          {row.employee.employeeType === 'PARTTIME_HOURLY' && (
+                            <span className="badge" style={{ backgroundColor: '#f3e8ff', color: '#6b21a8', fontSize: '9px', padding: '0 4px' }}>Part-time (Giờ)</span>
                           )}
                         </div>
                       </td>
@@ -407,7 +423,12 @@ export const Step3CalculateGrid: React.FC<Step3CalculateGridProps> = ({ period, 
                         {row.summary.unpaidDays.toFixed(1)}
                       </td>
                       <td style={{ padding: '6px 6px', borderRight: '1px solid var(--neutral-300)', fontWeight: 800, backgroundColor: '#e2efda', color: '#276a3c' }}>
-                        {row.summary.paidDays.toFixed(1)}
+                        <div>{row.summary.paidDays.toFixed(row.employee.employeeType === 'PARTTIME_HOURLY' ? 2 : 1)}</div>
+                        {row.employee.employeeType === 'PARTTIME_HOURLY' && (
+                          <div style={{ fontSize: '10px', fontWeight: 700, color: '#6b21a8' }}>
+                            {(row.summary.totalWorkedHours ?? 0).toFixed(2).replace(/\.?0+$/, '')}h
+                          </div>
+                        )}
                       </td>
                       <td style={{ padding: '6px 6px', borderRight: '1px solid var(--neutral-300)', textAlign: 'right', fontWeight: 600, color: row.summary.lateEarlyMinutes > 0 ? 'var(--warning-text)' : undefined }}>
                         {row.summary.lateEarlyMinutes > 0 ? `${row.summary.lateEarlyMinutes}p` : '-'}
@@ -436,7 +457,8 @@ export const Step3CalculateGrid: React.FC<Step3CalculateGridProps> = ({ period, 
                         }
 
                         const codeDef = cell.code ? data.codes[cell.code] : null;
-                        const cellBg = codeDef?.color ? `#${codeDef.color.replace('#', '')}` : (cell.code === '?' ? '#fef3c7' : (cell.code === 'V' || cell.code === 'KP' ? '#fee2e2' : undefined));
+                        const isHourlyCell = Boolean(cell.code && /h$/i.test(cell.code) && cell.paidValue > 0);
+                        const cellBg = codeDef?.color ? `#${codeDef.color.replace('#', '')}` : (isHourlyCell ? '#dcfce7' : (cell.code === '?' ? '#fef3c7' : (cell.code === 'V' || cell.code === 'KP' ? '#fee2e2' : undefined)));
 
                         return (
                           <td
@@ -502,7 +524,7 @@ export const Step3CalculateGrid: React.FC<Step3CalculateGridProps> = ({ period, 
                   ))}
                 </tbody>
               </table>
-            </div>
+            </DataTableShell>
           )}
         </div>
       </div>

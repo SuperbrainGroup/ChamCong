@@ -66,6 +66,9 @@ public class CareerHistoriesController : ControllerBase
         var compIds = items.SelectMany(x => new[] { x.FromCompanyId, x.ToCompanyId }).Where(x => x.HasValue).Select(x => x!.Value).Distinct().ToList();
         var comps = await _db.Companies.AsNoTracking().Where(c => compIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name, ct);
 
+        bool isSelfEmployee = _access.User.IsEmployee() && !_access.User.IsStaffOrAbove();
+        bool canViewDetailedSalary = _access.IsDirectorOrAdmin || isSelfEmployee;
+
         var result = items.Select(x => new
         {
             x.Id,
@@ -78,8 +81,8 @@ public class CareerHistoriesController : ControllerBase
             ToCompanyName = x.ToCompanyId.HasValue && comps.TryGetValue(x.ToCompanyId.Value, out var tcn) ? tcn : null,
             x.FromPositionTitle,
             x.ToPositionTitle,
-            x.OldSalary,
-            x.NewSalary,
+            OldSalary = canViewDetailedSalary ? x.OldSalary : (decimal?)null,
+            NewSalary = canViewDetailedSalary ? x.NewSalary : (decimal?)null,
             x.DecisionNumber,
             x.Description,
             x.AttachmentUrl,
@@ -93,6 +96,10 @@ public class CareerHistoriesController : ControllerBase
     public async Task<IActionResult> Create([FromBody] SaveCareerHistoryDto dto, CancellationToken ct)
     {
         _access.EnsureHR();
+        if (!_access.IsDirectorOrAdmin && (dto.OldSalary.HasValue || dto.NewSalary.HasValue))
+        {
+            throw AppException.Forbidden("Tài khoản HR không có quyền nhập hoặc chỉnh sửa lương chi tiết của nhân viên.");
+        }
         var emp = await _db.Employees.FirstOrDefaultAsync(e => e.Id == dto.EmployeeId, ct);
         if (emp == null) return NotFound(new { message = "Không tìm thấy nhân viên." });
         await _access.EnsureCompanyAsync(emp.CompanyId, ct);

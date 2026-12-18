@@ -23,9 +23,9 @@ public class CompaniesController : ControllerBase
         _audit = audit;
     }
 
-    public record CompanyDto(int Id, string Code, string Name, bool IsActive, bool HasLogo);
-    public record CreateCompanyDto(string Code, string Name);
-    public record UpdateCompanyDto(string Name, bool IsActive);
+    public record CompanyDto(int Id, string Code, string Name, string? Address, string? Hotline, bool IsActive, bool HasLogo);
+    public record CreateCompanyDto(string Code, string Name, string? Address = null, string? Hotline = null);
+    public record UpdateCompanyDto(string Name, string? Address = null, string? Hotline = null, bool IsActive = true);
 
     [HttpGet]
     public async Task<IActionResult> GetAll(CancellationToken ct)
@@ -38,7 +38,7 @@ public class CompaniesController : ControllerBase
         }
 
         var list = await q.OrderBy(c => c.Name)
-            .Select(c => new CompanyDto(c.Id, c.Code, c.Name, c.IsActive, c.Logo != null))
+            .Select(c => new CompanyDto(c.Id, c.Code, c.Name, c.Address, c.Hotline, c.IsActive, c.Logo != null))
             .ToListAsync(ct);
 
         return Ok(list);
@@ -51,7 +51,7 @@ public class CompaniesController : ControllerBase
         var c = await _db.Companies.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         if (c == null) return NotFound();
 
-        return Ok(new CompanyDto(c.Id, c.Code, c.Name, c.IsActive, c.Logo != null));
+        return Ok(new CompanyDto(c.Id, c.Code, c.Name, c.Address, c.Hotline, c.IsActive, c.Logo != null));
     }
 
     [HttpPost]
@@ -70,6 +70,8 @@ public class CompaniesController : ControllerBase
         {
             Code = code,
             Name = name,
+            Address = string.IsNullOrWhiteSpace(dto.Address) ? null : dto.Address.Trim(),
+            Hotline = string.IsNullOrWhiteSpace(dto.Hotline) ? null : dto.Hotline.Trim(),
             IsActive = true,
             CreatedAt = DateTime.Now
         };
@@ -79,10 +81,10 @@ public class CompaniesController : ControllerBase
         // Khởi tạo các danh mục mặc định cho hội sở: 3 khối, bảng mã chuẩn, tham số
         await DbSeeder.InitializeCompanyDefaultsAsync(_db, comp.Id, _access.Username);
 
-        _audit.Log("Company", comp.Id, "Create", new { code, name }, companyId: comp.Id);
+        _audit.Log("Company", comp.Id, "Create", new { code, name, comp.Address, comp.Hotline }, companyId: comp.Id);
         await _db.SaveChangesAsync(ct);
 
-        return CreatedAtAction(nameof(GetById), new { id = comp.Id }, new CompanyDto(comp.Id, comp.Code, comp.Name, comp.IsActive, false));
+        return CreatedAtAction(nameof(GetById), new { id = comp.Id }, new CompanyDto(comp.Id, comp.Code, comp.Name, comp.Address, comp.Hotline, comp.IsActive, false));
     }
 
     [HttpPut("{id}")]
@@ -96,12 +98,14 @@ public class CompaniesController : ControllerBase
 
         // Ràng buộc: Hội sở đã có kỳ công thì không được ngưng nếu đang active trừ khi xác nhận
         comp.Name = name;
+        comp.Address = string.IsNullOrWhiteSpace(dto.Address) ? null : dto.Address.Trim();
+        comp.Hotline = string.IsNullOrWhiteSpace(dto.Hotline) ? null : dto.Hotline.Trim();
         comp.IsActive = dto.IsActive;
 
-        _audit.Log("Company", comp.Id, "Update", new { name, isActive = dto.IsActive }, companyId: comp.Id);
+        _audit.Log("Company", comp.Id, "Update", new { name, comp.Address, comp.Hotline, isActive = dto.IsActive }, companyId: comp.Id);
         await _db.SaveChangesAsync(ct);
 
-        return Ok(new CompanyDto(comp.Id, comp.Code, comp.Name, comp.IsActive, comp.Logo != null));
+        return Ok(new CompanyDto(comp.Id, comp.Code, comp.Name, comp.Address, comp.Hotline, comp.IsActive, comp.Logo != null));
     }
 
     [HttpGet("{id}/logo")]

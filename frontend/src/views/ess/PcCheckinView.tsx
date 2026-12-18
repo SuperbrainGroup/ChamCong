@@ -23,6 +23,8 @@ import { EvidenceUpload } from '../../components/EvidenceUpload';
 import { PersonalTimesheetView } from './PersonalTimesheetView';
 import { EmployeeScheduleView } from './EmployeeScheduleView';
 import { EssMyTodayTasksView } from './EssMyTodayTasksView';
+import { DataTable } from '../../components/DataTable';
+import { TableActionButtons } from '../../components/TableActionButtons';
 import {
   Clock,
   MapPin,
@@ -52,7 +54,6 @@ import {
   Paperclip,
   Eye,
   Trash2,
-  Edit2,
   WifiOff,
 } from 'lucide-react';
 
@@ -71,7 +72,7 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
   const { addToast } = useToast();
   const { settings } = usePlatform();
 
-  const isEligibleForSchedule = user?.employeeType === 'PARTTIME' || user?.employeeType === 'REMOTE';
+  const isEligibleForSchedule = user?.employeeType === 'PARTTIME' || user?.employeeType === 'PARTTIME_HOURLY' || user?.employeeType === 'REMOTE';
   const effectiveInitialTab = (!isEligibleForSchedule && initialTab === 'schedule') ? 'checkin' : initialTab;
 
   const [activeTab, setActiveTab] = useState<'checkin' | 'schedule' | 'tasks' | 'history' | 'requests' | 'device'>(effectiveInitialTab);
@@ -1117,66 +1118,93 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
               </span>
             </div>
 
-            {(!punchState?.punches || punchState.punches.length === 0) ? (
-              <div style={{ textAlign: 'center', padding: '30px 16px', color: '#94A3B8', fontSize: '13px' }}>
-                Chưa có lượt điểm danh nào được ghi nhận hôm nay.
-              </div>
-            ) : (
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-                  <thead>
-                    <tr style={{ backgroundColor: '#F8FAFC', borderBottom: '1px solid #E2E8F0', textAlign: 'left', color: '#64748B' }}>
-                      <th style={{ padding: '10px 14px' }}>STT</th>
-                      <th style={{ padding: '10px 14px' }}>Thời gian ghi nhận</th>
-                      <th style={{ padding: '10px 14px' }}>Kênh chấm công</th>
-                      <th style={{ padding: '10px 14px' }}>Địa chỉ MAC</th>
-                      <th style={{ padding: '10px 14px' }}>Trạng thái xác thực</th>
-                      <th style={{ padding: '10px 14px' }}>Ghi chú</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {punchState.punches.map((p, idx) => (
-                      <tr key={p.webLogId || idx} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                        <td style={{ padding: '10px 14px', fontWeight: 600, color: '#64748B' }}>#{idx + 1}</td>
-                        <td style={{ padding: '10px 14px', fontWeight: 700, color: '#0056B3' }}>
-                          {p.checkTimeLocal || p.time || '—'}
-                        </td>
-                        <td style={{ padding: '10px 14px' }}>
-                          <span style={{
-                            backgroundColor: p.channel === 'PC_WEB' ? '#EFF6FF' : '#F0FDF4',
-                            color: p.channel === 'PC_WEB' ? '#0056B3' : '#166534',
-                            padding: '3px 8px',
-                            borderRadius: '6px',
-                            fontSize: '11px',
-                            fontWeight: 700
-                          }}>
-                            {p.channel === 'PC_WEB' ? '💻 PC Web' : '📱 Mobile PWA'}
-                          </span>
-                        </td>
-                        <td style={{ padding: '10px 14px', fontFamily: 'monospace', fontWeight: 600, color: '#334155' }}>
-                          {p.channel === 'PC_WEB' ? (macAddress || '—') : '—'}
-                        </td>
-                        <td style={{ padding: '10px 14px' }}>
-                          <span style={{
-                            backgroundColor: p.verificationStatus === 'VALID' ? '#DCFCE7' : '#FEF3C7',
-                            color: p.verificationStatus === 'VALID' ? '#166534' : '#92400E',
-                            padding: '3px 8px',
-                            borderRadius: '6px',
-                            fontSize: '11px',
-                            fontWeight: 700
-                          }}>
-                            {p.verificationStatus === 'VALID' ? 'Hợp lệ' : p.verificationStatus}
-                          </span>
-                        </td>
-                        <td style={{ padding: '10px 14px', color: '#64748B', fontSize: '12px' }}>
-                          {p.channel === 'PC_WEB' ? 'Xác thực qua MAC máy tính' : 'Vị trí văn phòng'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+            <DataTable
+              flat
+              compact
+              data={punchState?.punches || []}
+              rowKey={(p, idx) => p.webLogId || idx}
+              defaultPageSize={10}
+              itemLabel="lượt điểm danh"
+              emptyMessage="Chưa có lượt điểm danh nào được ghi nhận hôm nay."
+              columns={[
+                {
+                  key: 'stt',
+                  header: 'STT',
+                  width: '70px',
+                  nowrap: true,
+                  render: (_p, idx) => (
+                    <span style={{ fontWeight: 600, color: '#64748B' }}>#{idx + 1}</span>
+                  ),
+                },
+                {
+                  key: 'time',
+                  header: 'Thời gian ghi nhận',
+                  nowrap: true,
+                  render: (p) => (
+                    <span style={{ fontWeight: 700, color: '#0056B3' }}>
+                      {p.checkTimeLocal || p.time || '—'}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'channel',
+                  header: 'Kênh chấm công',
+                  nowrap: true,
+                  render: (p) => (
+                    <span
+                      style={{
+                        backgroundColor: p.channel === 'PC_WEB' ? '#EFF6FF' : '#F0FDF4',
+                        color: p.channel === 'PC_WEB' ? '#0056B3' : '#166534',
+                        padding: '3px 8px',
+                        borderRadius: '6px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                      }}
+                    >
+                      {p.channel === 'PC_WEB' ? '💻 PC Web' : '📱 Mobile PWA'}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'mac',
+                  header: 'Địa chỉ MAC',
+                  nowrap: true,
+                  render: (p) => (
+                    <span style={{ fontFamily: 'monospace', fontWeight: 600, color: '#334155' }}>
+                      {p.channel === 'PC_WEB' ? macAddress || '—' : '—'}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'status',
+                  header: 'Trạng thái xác thực',
+                  nowrap: true,
+                  render: (p) => (
+                    <span
+                      style={{
+                        backgroundColor: p.verificationStatus === 'VALID' ? '#DCFCE7' : '#FEF3C7',
+                        color: p.verificationStatus === 'VALID' ? '#166534' : '#92400E',
+                        padding: '3px 8px',
+                        borderRadius: '6px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                      }}
+                    >
+                      {p.verificationStatus === 'VALID' ? 'Hợp lệ' : p.verificationStatus}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'note',
+                  header: 'Ghi chú',
+                  render: (p) => (
+                    <span style={{ color: '#64748B', fontSize: '12px' }}>
+                      {p.channel === 'PC_WEB' ? 'Xác thực qua MAC máy tính' : 'Vị trí văn phòng'}
+                    </span>
+                  ),
+                },
+              ]}
+            />
           </div>
         </div>
       )}
@@ -1275,70 +1303,100 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
                 </div>
               </div>
 
-              {attendanceHistory.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '40px 16px', color: '#94A3B8', fontSize: '13px' }}>
-                  Chưa có dữ liệu chấm công nào trong khoảng thời gian này.
-                </div>
-              ) : (
-                <div style={{ overflowX: 'auto' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-                    <thead>
-                      <tr style={{ backgroundColor: '#F8FAFC', borderBottom: '1px solid #E2E8F0', textAlign: 'left', color: '#475569' }}>
-                        <th style={{ padding: '12px 14px', minWidth: '130px', whiteSpace: 'nowrap' }}>Ngày làm việc</th>
-                        <th style={{ padding: '12px 14px', minWidth: '160px', whiteSpace: 'nowrap' }}>Giờ vào (Check-in)</th>
-                        <th style={{ padding: '12px 14px', minWidth: '160px', whiteSpace: 'nowrap' }}>Giờ ra (Check-out)</th>
-                        <th style={{ padding: '12px 14px', minWidth: '110px', whiteSpace: 'nowrap' }}>Hình thức</th>
-                        <th style={{ padding: '12px 14px', minWidth: '110px', whiteSpace: 'nowrap' }}>Trạng thái</th>
-                        <th style={{ padding: '12px 14px', minWidth: '140px', textAlign: 'right', whiteSpace: 'nowrap' }}>Chi tiết lượt bấm</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {attendanceHistory.map((item, idx) => (
-                        <tr key={item.workDate || idx} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                          <td style={{ padding: '12px 14px', fontWeight: 700, color: '#0F172A', whiteSpace: 'nowrap' }}>
-                            {item.workDate}
-                          </td>
-                          <td style={{ padding: '12px 14px', fontWeight: 700, color: item.inTime ? '#16A34A' : '#94A3B8', whiteSpace: 'nowrap' }}>
-                            {item.inTime || '—'}
-                          </td>
-                          <td style={{ padding: '12px 14px', fontWeight: 700, color: item.outTime ? '#0056B3' : '#94A3B8', whiteSpace: 'nowrap' }}>
-                            {item.outTime || '—'}
-                          </td>
-                          <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
-                            <span style={{
-                              backgroundColor: '#F1F5F9',
-                              color: '#475569',
-                              padding: '3px 8px',
-                              borderRadius: '6px',
-                              fontSize: '11px',
-                              fontWeight: 700,
-                              whiteSpace: 'nowrap'
-                            }}>
-                              {item.source || 'PC / APP'}
-                            </span>
-                          </td>
-                          <td style={{ padding: '12px 14px', whiteSpace: 'nowrap' }}>
-                            <span style={{
-                              backgroundColor: item.hasPendingReview ? '#FEF3C7' : '#DCFCE7',
-                              color: item.hasPendingReview ? '#92400E' : '#166534',
-                              padding: '3px 8px',
-                              borderRadius: '6px',
-                              fontSize: '11px',
-                              fontWeight: 700,
-                              whiteSpace: 'nowrap'
-                            }}>
-                              {item.hasPendingReview ? 'Chờ duyệt' : 'Hợp lệ'}
-                            </span>
-                          </td>
-                          <td style={{ padding: '12px 14px', textAlign: 'right', color: '#64748B', fontSize: '12px', whiteSpace: 'nowrap' }}>
-                            {item.punches?.length || 0} lượt quẹt
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+              <DataTable
+                flat
+                data={attendanceHistory}
+                rowKey={(item, idx) => item.workDate || idx}
+                defaultPageSize={15}
+                pageSizeOptions={[10, 15, 30, 50]}
+                itemLabel="ngày"
+                emptyMessage="Chưa có dữ liệu chấm công nào trong khoảng thời gian này."
+                columns={[
+                  {
+                    key: 'workDate',
+                    header: 'Ngày làm việc',
+                    minWidth: '130px',
+                    nowrap: true,
+                    render: (item) => (
+                      <span style={{ fontWeight: 700, color: '#0F172A' }}>{item.workDate}</span>
+                    ),
+                  },
+                  {
+                    key: 'inTime',
+                    header: 'Giờ vào (Check-in)',
+                    minWidth: '160px',
+                    nowrap: true,
+                    render: (item) => (
+                      <span style={{ fontWeight: 700, color: item.inTime ? '#16A34A' : '#94A3B8' }}>
+                        {item.inTime || '—'}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: 'outTime',
+                    header: 'Giờ ra (Check-out)',
+                    minWidth: '160px',
+                    nowrap: true,
+                    render: (item) => (
+                      <span style={{ fontWeight: 700, color: item.outTime ? '#0056B3' : '#94A3B8' }}>
+                        {item.outTime || '—'}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: 'source',
+                    header: 'Hình thức',
+                    minWidth: '110px',
+                    nowrap: true,
+                    render: (item) => (
+                      <span
+                        style={{
+                          backgroundColor: '#F1F5F9',
+                          color: '#475569',
+                          padding: '3px 8px',
+                          borderRadius: '6px',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                        }}
+                      >
+                        {item.source || 'PC / APP'}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: 'status',
+                    header: 'Trạng thái',
+                    minWidth: '110px',
+                    nowrap: true,
+                    render: (item) => (
+                      <span
+                        style={{
+                          backgroundColor: item.hasPendingReview ? '#FEF3C7' : '#DCFCE7',
+                          color: item.hasPendingReview ? '#92400E' : '#166534',
+                          padding: '3px 8px',
+                          borderRadius: '6px',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                        }}
+                      >
+                        {item.hasPendingReview ? 'Chờ duyệt' : 'Hợp lệ'}
+                      </span>
+                    ),
+                  },
+                  {
+                    key: 'punches',
+                    header: 'Chi tiết lượt bấm',
+                    minWidth: '140px',
+                    align: 'right',
+                    nowrap: true,
+                    render: (item) => (
+                      <span style={{ color: '#64748B', fontSize: '12px' }}>
+                        {item.punches?.length || 0} lượt quẹt
+                      </span>
+                    ),
+                  },
+                ]}
+              />
             </div>
           )}
         </div>
@@ -1428,155 +1486,183 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
               DANH SÁCH ĐƠN ĐÃ GỬI ({myRequests.length})
             </div>
 
-            {myRequests.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '40px 16px', color: '#94A3B8', fontSize: '13px' }}>
-                Bạn chưa gửi đơn xin nghỉ phép hoặc giải trình nào.
-              </div>
-            ) : (
-              <div style={{ overflowX: 'auto' }}>
-                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
-                  <thead>
-                    <tr style={{ backgroundColor: '#F8FAFC', borderBottom: '1px solid #E2E8F0', textAlign: 'left', color: '#475569' }}>
-                      <th style={{ padding: '10px 14px', minWidth: '80px', whiteSpace: 'nowrap' }}>Mã đơn</th>
-                      <th style={{ padding: '10px 14px', minWidth: '120px', whiteSpace: 'nowrap' }}>Loại đơn</th>
-                      <th style={{ padding: '10px 14px', minWidth: '160px', whiteSpace: 'nowrap' }}>Thời gian</th>
-                      <th style={{ padding: '10px 14px', minWidth: '120px', whiteSpace: 'nowrap' }}>Số ngày / Giờ</th>
-                      <th style={{ padding: '10px 14px', minWidth: '200px', whiteSpace: 'nowrap' }}>Lý do</th>
-                      <th style={{ padding: '10px 14px', minWidth: '100px', textAlign: 'center', whiteSpace: 'nowrap' }}>Minh chứng</th>
-                      <th style={{ padding: '10px 14px', minWidth: '110px', whiteSpace: 'nowrap' }}>Trạng thái</th>
-                      <th style={{ padding: '10px 14px', minWidth: '160px', whiteSpace: 'nowrap' }}>Phản hồi HCNS</th>
-                      <th style={{ padding: '10px 14px', minWidth: '120px', textAlign: 'center', whiteSpace: 'nowrap' }}>Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {myRequests.map((req) => (
-                      <tr key={req.requestId} style={{ borderBottom: '1px solid #F1F5F9' }}>
-                        <td style={{ padding: '10px 14px', fontWeight: 700, color: '#0056B3', whiteSpace: 'nowrap' }}>
-                          #{req.requestId}
-                        </td>
-                        <td style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>
-                          <span style={{
-                            backgroundColor: req.requestType === 'LEAVE' ? '#EFF6FF' : '#F0FDF4',
-                            color: req.requestType === 'LEAVE' ? '#0056B3' : '#166534',
-                            padding: '3px 8px',
-                            borderRadius: '6px',
-                            fontSize: '11px',
-                            fontWeight: 700,
-                            whiteSpace: 'nowrap'
-                          }}>
-                            {req.requestType === 'LEAVE' ? 'Nghỉ phép' : 'Giải trình công'}
-                          </span>
-                        </td>
-                        <td style={{ padding: '10px 14px', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                          {req.fromDate} {req.toDate && req.toDate !== req.fromDate ? `→ ${req.toDate}` : ''}
-                        </td>
-                        <td style={{ padding: '10px 14px', fontWeight: 700, color: '#D97706', whiteSpace: 'nowrap' }}>
-                          {req.daysRequested ? `${req.daysRequested} ngày` : `${req.actualTimeIn || ''} - ${req.actualTimeOut || ''}`}
-                        </td>
-                        <td style={{ padding: '10px 14px', color: '#475569', maxWidth: '280px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {req.reason}
-                        </td>
-                        <td style={{ padding: '10px 14px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                          {((req.attachments && req.attachments.length > 0) || req.attachmentCount > 0) ? (
-                            <button
-                              type="button"
-                              onClick={() => handleOpenAttachments(req)}
-                              style={{
-                                backgroundColor: '#EFF6FF',
-                                border: '1px solid #BFDBFE',
-                                color: '#1D4ED8',
-                                padding: '3px 8px',
-                                borderRadius: '6px',
-                                fontSize: '11px',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px'
-                              }}
-                              title="Xem tệp minh chứng đính kèm"
-                            >
-                              <Paperclip size={12} />
-                              <span>{req.attachments?.length || req.attachmentCount} tệp</span>
-                            </button>
-                          ) : (
-                            <span style={{ color: '#94A3B8', fontSize: '11px' }}>—</span>
-                          )}
-                        </td>
-                        <td style={{ padding: '10px 14px', whiteSpace: 'nowrap' }}>
-                          <span style={{
-                            backgroundColor: req.status === 'APPROVED' ? '#DCFCE7' : req.status === 'PENDING_HR' ? '#FEF3C7' : '#FEE2E2',
-                            color: req.status === 'APPROVED' ? '#166534' : req.status === 'PENDING_HR' ? '#92400E' : '#991B1B',
-                            padding: '3px 8px',
-                            borderRadius: '6px',
-                            fontSize: '11px',
-                            fontWeight: 700,
-                            whiteSpace: 'nowrap'
-                          }}>
-                            {req.status === 'APPROVED' ? 'Đã duyệt' : req.status === 'PENDING_HR' ? 'Chờ duyệt' : 'Từ chối'}
-                          </span>
-                        </td>
-                        <td style={{ padding: '10px 14px', color: '#64748B', fontSize: '12px', whiteSpace: 'nowrap' }}>
-                          {req.hrNote || '—'}
-                        </td>
-                        <td style={{ padding: '10px 14px', textAlign: 'center', whiteSpace: 'nowrap' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
-                            {req.status === 'PENDING_HR' ? (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEditRequest(req)}
-                                  style={{
-                                    backgroundColor: '#F0FDF4',
-                                    border: '1px solid #BBF7D0',
-                                    color: '#15803D',
-                                    padding: '3px 8px',
-                                    borderRadius: '6px',
-                                    fontSize: '11px',
-                                    fontWeight: 700,
-                                    cursor: 'pointer',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '3px'
-                                  }}
-                                  title="Chỉnh sửa đơn này"
-                                >
-                                  <Edit2 size={12} />
-                                  <span>Sửa</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleCancelRequest(req.requestId)}
-                                  style={{
-                                    backgroundColor: '#FEF2F2',
-                                    border: '1px solid #FECACA',
-                                    color: '#B91C1C',
-                                    padding: '3px 8px',
-                                    borderRadius: '6px',
-                                    fontSize: '11px',
-                                    fontWeight: 700,
-                                    cursor: 'pointer',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '3px'
-                                  }}
-                                  title="Hủy đơn này"
-                                >
-                                  <Trash2 size={12} />
-                                  <span>Hủy</span>
-                                </button>
-                              </>
-                            ) : (
-                              <span style={{ fontSize: '11px', color: '#94A3B8' }}>—</span>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+            <DataTable
+              flat
+              data={myRequests}
+              rowKey={(req) => req.requestId}
+              defaultPageSize={10}
+              itemLabel="đơn từ"
+              emptyMessage="Bạn chưa gửi đơn xin nghỉ phép hoặc giải trình nào."
+              columns={[
+                {
+                  key: 'id',
+                  header: 'Mã đơn',
+                  minWidth: '80px',
+                  nowrap: true,
+                  render: (req) => (
+                    <span style={{ fontWeight: 700, color: '#0056B3' }}>#{req.requestId}</span>
+                  ),
+                },
+                {
+                  key: 'type',
+                  header: 'Loại đơn',
+                  minWidth: '120px',
+                  nowrap: true,
+                  render: (req) => (
+                    <span
+                      style={{
+                        backgroundColor: req.requestType === 'LEAVE' ? '#EFF6FF' : '#F0FDF4',
+                        color: req.requestType === 'LEAVE' ? '#0056B3' : '#166534',
+                        padding: '3px 8px',
+                        borderRadius: '6px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                      }}
+                    >
+                      {req.requestType === 'LEAVE' ? 'Nghỉ phép' : 'Giải trình công'}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'time',
+                  header: 'Thời gian',
+                  minWidth: '160px',
+                  nowrap: true,
+                  render: (req) => (
+                    <span style={{ fontWeight: 600 }}>
+                      {req.fromDate}{' '}
+                      {req.toDate && req.toDate !== req.fromDate ? `→ ${req.toDate}` : ''}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'amount',
+                  header: 'Số ngày / Giờ',
+                  minWidth: '120px',
+                  nowrap: true,
+                  render: (req) => (
+                    <span style={{ fontWeight: 700, color: '#D97706' }}>
+                      {req.daysRequested
+                        ? `${req.daysRequested} ngày`
+                        : `${req.actualTimeIn || ''} - ${req.actualTimeOut || ''}`}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'reason',
+                  header: 'Lý do',
+                  minWidth: '200px',
+                  render: (req) => (
+                    <div
+                      style={{
+                        color: '#475569',
+                        maxWidth: '280px',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                      title={req.reason}
+                    >
+                      {req.reason}
+                    </div>
+                  ),
+                },
+                {
+                  key: 'attachments',
+                  header: 'Minh chứng',
+                  minWidth: '100px',
+                  align: 'center',
+                  nowrap: true,
+                  render: (req) =>
+                    (req.attachments && req.attachments.length > 0) || req.attachmentCount > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenAttachments(req)}
+                        style={{
+                          backgroundColor: '#EFF6FF',
+                          border: '1px solid #BFDBFE',
+                          color: '#1D4ED8',
+                          padding: '3px 8px',
+                          borderRadius: '6px',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                        }}
+                        title="Xem tệp minh chứng đính kèm"
+                      >
+                        <Paperclip size={12} />
+                        <span>{req.attachments?.length || req.attachmentCount} tệp</span>
+                      </button>
+                    ) : (
+                      <span style={{ color: '#94A3B8', fontSize: '11px' }}>—</span>
+                    ),
+                },
+                {
+                  key: 'status',
+                  header: 'Trạng thái',
+                  minWidth: '110px',
+                  nowrap: true,
+                  render: (req) => (
+                    <span
+                      style={{
+                        backgroundColor:
+                          req.status === 'APPROVED'
+                            ? '#DCFCE7'
+                            : req.status === 'PENDING_HR'
+                            ? '#FEF3C7'
+                            : '#FEE2E2',
+                        color:
+                          req.status === 'APPROVED'
+                            ? '#166534'
+                            : req.status === 'PENDING_HR'
+                            ? '#92400E'
+                            : '#991B1B',
+                        padding: '3px 8px',
+                        borderRadius: '6px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                      }}
+                    >
+                      {req.status === 'APPROVED'
+                        ? 'Đã duyệt'
+                        : req.status === 'PENDING_HR'
+                        ? 'Chờ duyệt'
+                        : 'Từ chối'}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'hrNote',
+                  header: 'Phản hồi HCNS',
+                  minWidth: '160px',
+                  render: (req) => (
+                    <span style={{ color: '#64748B', fontSize: '12px' }}>{req.hrNote || '—'}</span>
+                  ),
+                },
+                {
+                  key: 'actions',
+                  header: 'Thao tác',
+                  minWidth: '100px',
+                  align: 'center',
+                  nowrap: true,
+                  render: (req) =>
+                    req.status === 'PENDING_HR' ? (
+                      <TableActionButtons
+                        align="center"
+                        onEdit={() => handleOpenEditRequest(req)}
+                        editTitle="Chỉnh sửa đơn này"
+                        onDelete={() => handleCancelRequest(req.requestId)}
+                        deleteTitle="Hủy đơn này"
+                      />
+                    ) : (
+                      <span style={{ fontSize: '11px', color: '#94A3B8' }}>—</span>
+                    ),
+                },
+              ]}
+            />
           </div>
         </div>
       )}

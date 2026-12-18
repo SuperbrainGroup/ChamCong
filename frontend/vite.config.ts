@@ -16,6 +16,10 @@ export default defineConfig({
         target: 'http://localhost:5192',
         changeOrigin: true,
       },
+      '/storage': {
+        target: 'http://localhost:5192',
+        changeOrigin: true,
+      },
     },
   },
 });

@@ -18,29 +18,89 @@ public class TimesheetController : ControllerBase
     private readonly AppDbContext _db;
     private readonly AuditService _audit;
     private readonly ILeaveService _leaveService;
+    private readonly AccessService? _access;
 
     public TimesheetController(ITimesheetPublicationService publicationService, AppDbContext db, AuditService audit, ILeaveService leaveService)
+        : this(publicationService, db, audit, leaveService, null)
+    {
+    }
+
+    [Microsoft.Extensions.DependencyInjection.ActivatorUtilitiesConstructor]
+    public TimesheetController(ITimesheetPublicationService publicationService, AppDbContext db, AuditService audit, ILeaveService leaveService, AccessService? access)
     {
         _publicationService = publicationService;
         _db = db;
         _audit = audit;
         _leaveService = leaveService;
+        _access = access;
+    }
+
+    private async Task<(User? User, Employee? Employee)> ResolveCurrentUserAndEmployeeAsync(int? companyId, CancellationToken ct)
+    {
+        var uid = User.UserId();
+        var user = await _db.Users.AsNoTracking()
+            .Include(u => u.Companies)
+            .FirstOrDefaultAsync(u => u.Id == uid, ct);
+        if (user == null || string.IsNullOrWhiteSpace(user.EmployeeCode))
+        {
+            return (user, null);
+        }
+
+        var assignedCompanyIds = user.Companies
+            .OrderBy(c => c.CompanyId)
+            .Select(c => c.CompanyId)
+            .ToList();
+
+        if (_access != null)
+        {
+            var emp = await _access.ResolveEmployeeForUserAsync(
+                user.Id,
+                user.EmployeeCode,
+                assignedCompanyIds,
+                companyId,
+                tracking: false,
+                ct: ct);
+            return (user, emp);
+        }
+
+        var empQuery = _db.Employees.AsNoTracking().Where(e => e.EmployeeCode == user.EmployeeCode);
+        if (assignedCompanyIds.Count > 0)
+        {
+            empQuery = empQuery.Where(e => assignedCompanyIds.Contains(e.CompanyId));
+        }
+
+        var candidates = await empQuery.OrderBy(e => e.Id).ToListAsync(ct);
+        Employee? resolved = null;
+        if (companyId.HasValue && (assignedCompanyIds.Count == 0 || assignedCompanyIds.Contains(companyId.Value)))
+        {
+            resolved = candidates.FirstOrDefault(e => e.CompanyId == companyId.Value && e.EmploymentStatus != "RESIGNED")
+                    ?? candidates.FirstOrDefault(e => e.CompanyId == companyId.Value);
+        }
+        if (resolved == null && assignedCompanyIds.Count > 0)
+        {
+            foreach (var cid in assignedCompanyIds)
+            {
+                resolved = candidates.FirstOrDefault(e => e.CompanyId == cid && e.EmploymentStatus != "RESIGNED")
+                        ?? candidates.FirstOrDefault(e => e.CompanyId == cid);
+                if (resolved != null) break;
+            }
+        }
+        resolved ??= candidates.FirstOrDefault(e => e.EmploymentStatus != "RESIGNED") ?? candidates.FirstOrDefault();
+        return (user, resolved);
     }
 
     public record DisputeDto(int PublicationId, string? WorkDate, string Content);
 
     /// <summary>Lấy danh sách các kỳ công của nhân viên để lựa chọn trên giao diện.</summary>
     [HttpGet("periods")]
-    public async Task<IActionResult> GetMyPeriods(CancellationToken ct)
+    public async Task<IActionResult> GetMyPeriods(CancellationToken ct = default, [FromQuery] int? companyId = null)
     {
-        var uid = User.UserId();
-        var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == uid, ct);
+        var (user, emp) = await ResolveCurrentUserAndEmployeeAsync(companyId, ct);
         if (user == null || string.IsNullOrWhiteSpace(user.EmployeeCode))
         {
             return BadRequest(new { code = "NO_EMPLOYEE", message = "Tài khoản chưa liên kết nhân viên." });
         }
 
-        var emp = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.EmployeeCode == user.EmployeeCode, ct);
         if (emp == null)
         {
             return BadRequest(new { code = "NO_EMPLOYEE", message = "Không tìm thấy thông tin nhân viên." });
@@ -67,16 +127,14 @@ public class TimesheetController : ControllerBase
 
     /// <summary>Nhân viên xem bảng chấm công cá nhân chi tiết theo kỳ (ngày phép, ngày trễ, phép năm còn lại).</summary>
     [HttpGet("mine")]
-    public async Task<IActionResult> GetMyTimesheet([FromQuery] int periodId, CancellationToken ct)
+    public async Task<IActionResult> GetMyTimesheet([FromQuery] int periodId, CancellationToken ct = default, [FromQuery] int? companyId = null)
     {
-        var uid = User.UserId();
-        var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == uid, ct);
+        var (user, emp) = await ResolveCurrentUserAndEmployeeAsync(companyId, ct);
         if (user == null || string.IsNullOrWhiteSpace(user.EmployeeCode))
         {
             return BadRequest(new { code = "NO_EMPLOYEE", message = "Tài khoản chưa liên kết nhân viên." });
         }
 
-        var emp = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.EmployeeCode == user.EmployeeCode, ct);
         if (emp == null)
         {
             return BadRequest(new { code = "NO_EMPLOYEE", message = "Không tìm thấy hồ sơ nhân viên tương ứng." });
@@ -181,6 +239,7 @@ public class TimesheetController : ControllerBase
                 emp.Id,
                 emp.EmployeeCode,
                 emp.FullName,
+                employeeType = emp.EmployeeType ?? "STANDARD",
                 departmentName,
                 startDate = emp.StartDate.ToString("dd/MM/yyyy")
             },
@@ -194,6 +253,8 @@ public class TimesheetController : ControllerBase
                 unpaidLeaveDays = computed.UnpaidLeaveDays,
                 totalLeaveDays = computed.TotalLeaveDays,
                 paidDays = computed.TotalPaidDays,
+                totalWorkedMinutes = computed.TotalWorkedMinutes,
+                totalWorkedHours = computed.TotalWorkedHours,
                 lateArrivalCount = computed.LateArrivalCount,
                 earlyDepartureCount = computed.EarlyDepartureCount,
                 lateEarlyDaysCount = computed.LateEarlyDaysCount,
@@ -209,14 +270,25 @@ public class TimesheetController : ControllerBase
     [HttpPost("disputes")]
     public async Task<IActionResult> SubmitDispute([FromBody] DisputeDto dto, CancellationToken ct)
     {
-        var uid = User.UserId();
-        var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == uid, ct);
-        if (user == null || string.IsNullOrWhiteSpace(user.EmployeeCode)) return Unauthorized();
+        var (user, emp) = await ResolveCurrentUserAndEmployeeAsync(null, ct);
+        if (user == null) return Unauthorized();
+        if (string.IsNullOrWhiteSpace(user.EmployeeCode) || emp == null)
+            return BadRequest(new { message = "Tài khoản chưa liên kết hồ sơ nhân viên hợp lệ." });
+
+        var pubPeriodCompanyId = await _db.TimesheetPublications
+            .AsNoTracking()
+            .Where(p => p.PublicationId == dto.PublicationId)
+            .Join(_db.Periods.AsNoTracking(), pub => pub.PeriodId, per => per.Id, (pub, per) => (int?)per.CompanyId)
+            .FirstOrDefaultAsync(ct);
+        if (pubPeriodCompanyId.HasValue && pubPeriodCompanyId.Value != emp.CompanyId)
+        {
+            return Forbid();
+        }
 
         DateTime? workDate = DateTime.TryParse(dto.WorkDate, out var wd) ? wd.Date : null;
-        var dispute = await _publicationService.SubmitDisputeAsync(dto.PublicationId, user.EmployeeCode, workDate, dto.Content, ct);
+        var dispute = await _publicationService.SubmitDisputeAsync(dto.PublicationId, emp.EmployeeCode, workDate, dto.Content, ct);
 
-        _audit.Log("Dispute", dispute.DisputeId, "SubmitDispute", dto.Content);
+        _audit.Log("Dispute", dispute.DisputeId, "SubmitDispute", dto.Content, companyId: emp.CompanyId);
         return Ok(new { dispute.DisputeId, message = "Đã gửi khiếu nại thành công. HCNS sẽ phản hồi sớm." });
     }
 }
@@ -370,6 +442,7 @@ public class HrTimesheetController : ControllerBase
                 e.Id,
                 e.EmployeeCode,
                 e.FullName,
+                e.EmployeeType,
                 e.DepartmentId,
                 e.CompanyId,
                 e.StartDate,
@@ -516,6 +589,7 @@ public class HrTimesheetController : ControllerBase
                 targetEmp.Id,
                 targetEmp.EmployeeCode,
                 targetEmp.FullName,
+                employeeType = targetEmp.EmployeeType ?? "STANDARD",
                 departmentName = targetEmp.DepartmentId.HasValue && departments.TryGetValue(targetEmp.DepartmentId.Value, out var dname2) ? dname2 : "",
                 startDate = targetEmp.StartDate.ToString("dd/MM/yyyy"),
                 tenureYears,
@@ -532,6 +606,8 @@ public class HrTimesheetController : ControllerBase
                 unpaidLeaveDays = computed.UnpaidLeaveDays,
                 totalLeaveDays = computed.TotalLeaveDays,
                 paidDays = computed.TotalPaidDays,
+                totalWorkedMinutes = computed.TotalWorkedMinutes,
+                totalWorkedHours = computed.TotalWorkedHours,
                 lateArrivalCount = computed.LateArrivalCount,
                 earlyDepartureCount = computed.EarlyDepartureCount,
                 lateEarlyDaysCount = computed.LateEarlyDaysCount,
@@ -597,6 +673,8 @@ public class HrTimesheetController : ControllerBase
         decimal UnpaidLeaveDays,
         decimal TotalLeaveDays,
         decimal TotalPaidDays,
+        int TotalWorkedMinutes,
+        decimal TotalWorkedHours,
         int LateArrivalCount,
         int EarlyDepartureCount,
         int LateEarlyDaysCount,
@@ -691,6 +769,7 @@ public class HrTimesheetController : ControllerBase
         int totalLateMinutes = 0;
         int totalEarlyMinutes = 0;
         int lateEarlyDaysCount = 0;
+        int totalWorkedMinutes = 0;
 
         var dayItems = new List<object>();
 
@@ -699,6 +778,10 @@ public class HrTimesheetController : ControllerBase
             var rawCode = string.IsNullOrEmpty(r.Code) ? (r.AutoCode ?? "-") : r.Code;
             codes.TryGetValue(rawCode, out var ac);
             codeDefs.TryGetValue(rawCode, out var codeDef);
+            if (!r.OutOfEmployment && r.WorkedMinutes.HasValue && r.WorkedMinutes.Value > 0)
+            {
+                totalWorkedMinutes += r.WorkedMinutes.Value;
+            }
 
             var (effLate, effEarly) = LeaveService.ComputeSessionAdjustedLateEarly(
                 r,
@@ -802,7 +885,7 @@ public class HrTimesheetController : ControllerBase
                                  : rawCode == "?" ? "Thiếu quẹt (?)"
                                  : isLate ? $"Đi trễ ({effLate}p)"
                                  : isEarly ? $"Về sớm ({effEarly}p)"
-                                 : (ac?.Name ?? "Đi làm đủ");
+                                 : (rawCode.EndsWith("h", StringComparison.OrdinalIgnoreCase) && r.PaidValue > 0m ? $"Làm theo giờ ({rawCode})" : (ac?.Name ?? "Đi làm đủ"));
 
             var matchedLeaveReq = approvedEmpReqs.FirstOrDefault(x => x.FromDate.Date <= r.Date.Date && r.Date.Date <= x.ToDate.Date);
             int leaveAttachmentCount = matchedLeaveReq?.Attachments.Count ?? 0;
@@ -876,6 +959,7 @@ public class HrTimesheetController : ControllerBase
         decimal totalPaidDays = workDays + holidayDays + annualLeaveDays + paidLeaveDays;
         decimal totalLeaveDays = annualLeaveDays + paidLeaveDays;
         int totalLateEarlyOccurrences = lateArrivalCount + earlyDepartureCount;
+        decimal totalWorkedHours = Math.Round(totalWorkedMinutes / 60m, 2, MidpointRounding.AwayFromZero);
 
         return new TimesheetComputedData(
             workDays,
@@ -885,6 +969,8 @@ public class HrTimesheetController : ControllerBase
             unpaidLeaveDays,
             totalLeaveDays,
             totalPaidDays,
+            totalWorkedMinutes,
+            totalWorkedHours,
             lateArrivalCount,
             earlyDepartureCount,
             lateEarlyDaysCount,

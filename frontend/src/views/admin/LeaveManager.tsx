@@ -28,6 +28,8 @@ import {
 import { DateInput } from '../../components/DateInput';
 import { PageHeader } from '../../components/PageHeader';
 import { EvidenceUpload } from '../../components/EvidenceUpload';
+import { DataTable, DataTableColumn } from '../../components/DataTable';
+import { TableActionButtons } from '../../components/TableActionButtons';
 import { convertMultipleImagesToWebP } from '../../utils/imageToWebp';
 
 interface LeaveManagerProps {
@@ -652,245 +654,231 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
           </div>
 
           {/* Bảng danh sách đơn nghỉ phép */}
-          <div className="table-container">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th style={{ minWidth: '95px', whiteSpace: 'nowrap' }}>Mã NV</th>
-                  <th style={{ minWidth: '180px', whiteSpace: 'nowrap' }}>Nhân viên</th>
-                  <th style={{ minWidth: '95px', whiteSpace: 'nowrap' }}>Loại phép</th>
-                  <th style={{ minWidth: '170px', whiteSpace: 'nowrap' }}>Thời gian nghỉ</th>
-                  <th style={{ minWidth: '90px', textAlign: 'center', whiteSpace: 'nowrap' }}>Số ngày</th>
-                  <th style={{ minWidth: '220px', whiteSpace: 'nowrap' }}>Lý do xin nghỉ</th>
-                  <th style={{ minWidth: '100px', textAlign: 'center', whiteSpace: 'nowrap' }}>Minh chứng</th>
-                  <th style={{ minWidth: '130px', whiteSpace: 'nowrap' }}>Trạng thái</th>
-                  <th style={{ minWidth: '170px', whiteSpace: 'nowrap' }}>Ghi chú / Ngày gửi</th>
-                  <th style={{ minWidth: '175px', textAlign: 'center', whiteSpace: 'nowrap' }}>Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {loadingApprovals ? (
-                  <tr>
-                    <td colSpan={10} style={{ textAlign: 'center', padding: '3rem 1rem', color: '#64748b' }}>
-                      <RefreshCw size={20} className="animate-spin" style={{ margin: '0 auto 8px auto', display: 'block' }} />
-                      Đang tải danh sách đơn nghỉ phép...
-                    </td>
-                  </tr>
-                ) : approvalRequests.length === 0 ? (
-                  <tr>
-                    <td colSpan={10} style={{ textAlign: 'center', padding: '3rem 1rem', color: '#94a3b8' }}>
-                      Không có đơn xin nghỉ phép nào phù hợp với bộ lọc.
-                    </td>
-                  </tr>
-                ) : (
-                  approvalRequests
-                    .filter(r => {
-                      if (!approvalSearch.trim()) return true;
-                      const term = approvalSearch.toLowerCase();
-                      return (
-                        (r.employeeCode && r.employeeCode.toLowerCase().includes(term)) ||
-                        (r.fullName && r.fullName.toLowerCase().includes(term)) ||
-                        (r.reason && r.reason.toLowerCase().includes(term))
-                      );
-                    })
-                    .map(req => {
-                      const isPending = req.status === 'PENDING_HR';
-                      const isApproved = req.status === 'APPROVED';
-                      const isRejected = req.status === 'REJECTED';
-
-                      const dayPartText = req.dayPart === 'MORNING'
-                        ? ' (Buổi sáng)'
-                        : req.dayPart === 'AFTERNOON'
-                          ? ' (Buổi chiều)'
-                          : '';
-
-                      return (
-                        <tr key={req.requestId} style={{ backgroundColor: isPending ? '#FEFCE8' : undefined }}>
-                          <td style={{ fontWeight: 700, color: '#0056B3', whiteSpace: 'nowrap' }}>
-                            {req.employeeCode}
-                          </td>
-                          <td style={{ whiteSpace: 'nowrap' }}>
-                            <div style={{ fontWeight: 700, color: '#0F172A' }}>{req.fullName || req.employeeCode}</div>
-                            {req.departmentName && (
-                              <div style={{ fontSize: '11px', color: '#64748B' }}>{req.departmentName}</div>
-                            )}
-                          </td>
-                          <td style={{ whiteSpace: 'nowrap' }}>
-                            <span className="badge badge-primary" style={{ fontWeight: 700, whiteSpace: 'nowrap' }}>
-                              {req.leaveCode || 'P'}
-                            </span>
-                          </td>
-                          <td style={{ fontSize: '12px', color: '#334155', whiteSpace: 'nowrap' }}>
-                            <div>
-                              <strong>{req.fromDate}</strong>
-                              {req.fromDate !== req.toDate && <span> → <strong>{req.toDate}</strong></span>}
-                            </div>
-                            {dayPartText && <div style={{ color: '#D97706', fontSize: '11px', fontWeight: 600 }}>{dayPartText}</div>}
-                          </td>
-                          <td style={{ textAlign: 'center', fontWeight: 700, color: '#0F172A', whiteSpace: 'nowrap' }}>
-                            {req.daysRequested} d
-                          </td>
-                          <td style={{ fontSize: '13px', color: '#334155', maxWidth: '280px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {req.reason || '—'}
-                          </td>
-                          <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                            {req.attachmentCount > 0 ? (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEvidence(req)}
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '4px',
-                                  padding: '3px 8px',
-                                  borderRadius: '6px',
-                                  backgroundColor: '#EFF6FF',
-                                  color: '#1D4ED8',
-                                  border: '1px solid #BFDBFE',
-                                  fontSize: '11px',
-                                  fontWeight: 700,
-                                  cursor: 'pointer',
-                                  whiteSpace: 'nowrap'
-                                }}
-                                title="Nhấp để xem hình ảnh minh chứng"
-                              >
-                                <Paperclip size={12} /> {req.attachmentCount} ảnh
-                              </button>
-                            ) : (
-                              <span style={{ color: '#94A3B8', fontSize: '12px' }}>—</span>
-                            )}
-                          </td>
-                          <td style={{ whiteSpace: 'nowrap' }}>
-                            <span style={{
-                              padding: '3px 8px',
-                              borderRadius: '6px',
-                              fontSize: '11px',
-                              fontWeight: 700,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              backgroundColor: isApproved ? '#DCFCE7' : isRejected ? '#FEE2E2' : isPending ? '#FEF3C7' : '#F1F5F9',
-                              color: isApproved ? '#166534' : isRejected ? '#991B1B' : isPending ? '#92400E' : '#475569',
-                              whiteSpace: 'nowrap'
-                            }}>
-                              {isApproved ? <Check size={12} /> : isRejected ? <X size={12} /> : <Clock size={12} />}
-                              {isApproved ? 'Đã duyệt' : isRejected ? 'Từ chối' : isPending ? 'Chờ duyệt' : 'Đã hủy'}
-                            </span>
-                          </td>
-                          <td style={{ fontSize: '11px', color: '#64748B', whiteSpace: 'nowrap' }}>
-                            {req.hrNote && (
-                              <div style={{ color: '#0F172A', fontWeight: 600, marginBottom: '2px' }}>
-                                HCNS: {req.hrNote}
-                              </div>
-                            )}
-                            <div>{new Date(req.createdAt).toLocaleDateString('vi-VN')} {new Date(req.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}</div>
-                          </td>
-                          <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                            {isPending ? (
-                              <div style={{ display: 'inline-flex', gap: '6px', whiteSpace: 'nowrap' }}>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenDecisionModal(req, 'APPROVE')}
-                                  style={{
-                                    backgroundColor: '#16A34A',
-                                    color: '#FFFFFF',
-                                    border: 'none',
-                                    borderRadius: '6px',
-                                    padding: '5px 12px',
-                                    fontSize: '12px',
-                                    fontWeight: 700,
-                                    cursor: 'pointer',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    boxShadow: '0 1px 2px rgba(0,0,0,0.1)',
-                                    whiteSpace: 'nowrap'
-                                  }}
-                                  title="Phê duyệt đơn này"
-                                >
-                                  <Check size={13} />
-                                  <span>Duyệt</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenDecisionModal(req, 'REJECT')}
-                                  style={{
-                                    backgroundColor: '#DC2626',
-                                    color: '#FFFFFF',
-                                    border: 'none',
-                                    borderRadius: '6px',
-                                    padding: '5px 10px',
-                                    fontSize: '12px',
-                                    fontWeight: 700,
-                                    cursor: 'pointer',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    whiteSpace: 'nowrap'
-                                  }}
-                                  title="Từ chối đơn này"
-                                >
-                                  <X size={13} />
-                                  <span>Từ chối</span>
-                                </button>
-                              </div>
-                            ) : (
-                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEvidence(req)}
-                                  className="btn btn-secondary btn-sm"
-                                  style={{
-                                    padding: '5px 10px',
-                                    fontSize: '12px',
-                                    fontWeight: 600,
-                                    cursor: 'pointer',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    color: '#0056B3',
-                                    backgroundColor: '#EFF6FF',
-                                    border: '1px solid #BFDBFE'
-                                  }}
-                                  title="Xem lại hình ảnh minh chứng và thông tin đơn đã duyệt"
-                                >
-                                  <Eye size={13} />
-                                  <span>Xem ảnh & đơn</span>
-                                </button>
-
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteApprovalRequest(req)}
-                                  style={{
-                                    backgroundColor: '#FEF2F2',
-                                    color: '#DC2626',
-                                    border: '1px solid #FECACA',
-                                    borderRadius: '6px',
-                                    padding: '5px 10px',
-                                    fontSize: '12px',
-                                    fontWeight: 600,
-                                    cursor: 'pointer',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-                                    whiteSpace: 'nowrap'
-                                  }}
-                                  title={isApproved ? "Xóa đơn đã duyệt (Thu hồi ngày nghỉ và hoàn trả quỹ phép năm)" : "Xóa đơn này"}
-                                >
-                                  <Trash2 size={13} />
-                                  <span>Xóa</span>
-                                </button>
-                              </div>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })
-                )}
-              </tbody>
-            </table>
-          </div>
+          <DataTable<UserRequestItem>
+            data={approvalRequests.filter((r) => {
+              if (!approvalSearch.trim()) return true;
+              const term = approvalSearch.toLowerCase();
+              return (
+                (r.employeeCode && r.employeeCode.toLowerCase().includes(term)) ||
+                (r.fullName && r.fullName.toLowerCase().includes(term)) ||
+                (r.reason && r.reason.toLowerCase().includes(term))
+              );
+            })}
+            loading={loadingApprovals}
+            loadingText="Đang tải danh sách đơn nghỉ phép..."
+            emptyMessage="Không có đơn xin nghỉ phép nào phù hợp với bộ lọc."
+            rowKey={(req) => req.requestId}
+            itemLabel="đơn nghỉ phép"
+            rowClassName={(req) => (req.status === 'PENDING_HR' ? 'bg-yellow-50/70' : '')}
+            columns={[
+              {
+                key: 'code',
+                header: 'Mã NV',
+                width: 95,
+                nowrap: true,
+                render: (req) => <span style={{ fontWeight: 700, color: '#0056B3' }}>{req.employeeCode}</span>,
+              },
+              {
+                key: 'employee',
+                header: 'Nhân viên',
+                minWidth: 170,
+                nowrap: true,
+                render: (req) => (
+                  <div>
+                    <div style={{ fontWeight: 700, color: '#0F172A' }}>{req.fullName || req.employeeCode}</div>
+                    {req.departmentName && <div style={{ fontSize: '11px', color: '#64748B' }}>{req.departmentName}</div>}
+                  </div>
+                ),
+              },
+              {
+                key: 'leaveCode',
+                header: 'Loại phép',
+                width: 95,
+                nowrap: true,
+                render: (req) => (
+                  <span className="badge badge-primary" style={{ fontWeight: 700 }}>
+                    {req.leaveCode || 'P'}
+                  </span>
+                ),
+              },
+              {
+                key: 'time',
+                header: 'Thời gian nghỉ',
+                minWidth: 165,
+                nowrap: true,
+                render: (req) => {
+                  const dayPartText =
+                    req.dayPart === 'MORNING' ? ' (Buổi sáng)' : req.dayPart === 'AFTERNOON' ? ' (Buổi chiều)' : '';
+                  return (
+                    <div style={{ fontSize: '12px', color: '#334155' }}>
+                      <div>
+                        <strong>{req.fromDate}</strong>
+                        {req.fromDate !== req.toDate && (
+                          <span>
+                            {' '}→ <strong>{req.toDate}</strong>
+                          </span>
+                        )}
+                      </div>
+                      {dayPartText && <div style={{ color: '#D97706', fontSize: '11px', fontWeight: 600 }}>{dayPartText}</div>}
+                    </div>
+                  );
+                },
+              },
+              {
+                key: 'days',
+                header: 'Số ngày',
+                width: 85,
+                align: 'center',
+                nowrap: true,
+                render: (req) => <span style={{ fontWeight: 700, color: '#0F172A' }}>{req.daysRequested} d</span>,
+              },
+              {
+                key: 'reason',
+                header: 'Lý do xin nghỉ',
+                minWidth: 200,
+                render: (req) => (
+                  <div
+                    style={{
+                      fontSize: '13px',
+                      color: '#334155',
+                      maxWidth: '260px',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                    title={req.reason || ''}
+                  >
+                    {req.reason || '—'}
+                  </div>
+                ),
+              },
+              {
+                key: 'evidence',
+                header: 'Minh chứng',
+                width: 100,
+                align: 'center',
+                nowrap: true,
+                render: (req) =>
+                  req.attachmentCount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => handleOpenEvidence(req)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        padding: '3px 8px',
+                        borderRadius: '6px',
+                        backgroundColor: '#EFF6FF',
+                        color: '#1D4ED8',
+                        border: '1px solid #BFDBFE',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        minHeight: '26px',
+                      }}
+                      title="Nhấp để xem hình ảnh minh chứng"
+                    >
+                      <Paperclip size={12} /> {req.attachmentCount} ảnh
+                    </button>
+                  ) : (
+                    <span style={{ color: '#94A3B8', fontSize: '12px' }}>—</span>
+                  ),
+              },
+              {
+                key: 'status',
+                header: 'Trạng thái',
+                width: 120,
+                nowrap: true,
+                render: (req) => {
+                  const isPending = req.status === 'PENDING_HR';
+                  const isApproved = req.status === 'APPROVED';
+                  const isRejected = req.status === 'REJECTED';
+                  return (
+                    <span
+                      style={{
+                        padding: '3px 8px',
+                        borderRadius: '6px',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        backgroundColor: isApproved ? '#DCFCE7' : isRejected ? '#FEE2E2' : isPending ? '#FEF3C7' : '#F1F5F9',
+                        color: isApproved ? '#166534' : isRejected ? '#991B1B' : isPending ? '#92400E' : '#475569',
+                      }}
+                    >
+                      {isApproved ? <Check size={12} /> : isRejected ? <X size={12} /> : <Clock size={12} />}
+                      {isApproved ? 'Đã duyệt' : isRejected ? 'Từ chối' : isPending ? 'Chờ duyệt' : 'Đã hủy'}
+                    </span>
+                  );
+                },
+              },
+              {
+                key: 'meta',
+                header: 'Ghi chú / Ngày gửi',
+                minWidth: 155,
+                nowrap: true,
+                render: (req) => (
+                  <div style={{ fontSize: '11px', color: '#64748B' }}>
+                    {req.hrNote && (
+                      <div style={{ color: '#0F172A', fontWeight: 600, marginBottom: '2px' }}>HCNS: {req.hrNote}</div>
+                    )}
+                    <div>
+                      {new Date(req.createdAt).toLocaleDateString('vi-VN')}{' '}
+                      {new Date(req.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                key: 'actions',
+                header: 'Thao tác',
+                width: 100,
+                align: 'right',
+                nowrap: true,
+                render: (req) => {
+                  const isPending = req.status === 'PENDING_HR';
+                  const isApproved = req.status === 'APPROVED';
+                  return (
+                    <TableActionButtons
+                      onDelete={!isPending ? () => handleDeleteApprovalRequest(req) : undefined}
+                      deleteTitle={
+                        isApproved
+                          ? 'Xóa đơn đã duyệt (Thu hồi ngày nghỉ và hoàn trả quỹ phép năm)'
+                          : 'Xóa đơn này'
+                      }
+                      extraActions={[
+                        {
+                          key: 'approve',
+                          label: 'Phê duyệt đơn',
+                          icon: <Check size={14} />,
+                          variant: 'success',
+                          hidden: !isPending,
+                          onClick: () => handleOpenDecisionModal(req, 'APPROVE'),
+                        },
+                        {
+                          key: 'reject',
+                          label: 'Từ chối đơn',
+                          icon: <X size={14} />,
+                          variant: 'danger',
+                          hidden: !isPending,
+                          onClick: () => handleOpenDecisionModal(req, 'REJECT'),
+                        },
+                        {
+                          key: 'view',
+                          label: 'Xem ảnh & thông tin đơn',
+                          icon: <Eye size={14} />,
+                          variant: 'primary',
+                          onClick: () => handleOpenEvidence(req),
+                        },
+                      ]}
+                    />
+                  );
+                },
+              },
+            ] as DataTableColumn<UserRequestItem>[]}
+          />
         </div>
       )}
 
@@ -988,117 +976,127 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
           </div>
 
           {/* Table of Requests */}
-          <div className="table-container">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th style={{ width: '110px' }}>Mã NV</th>
-                  <th>Họ và tên</th>
-                  <th style={{ width: '120px' }}>Ngày nghỉ</th>
-                  <th style={{ width: '90px' }}>Mã phép</th>
-                  <th>Lý do</th>
-                  <th style={{ width: '110px', textAlign: 'center' }}>Minh chứng</th>
-                  <th style={{ width: '100px' }}>Nguồn</th>
-                  <th style={{ width: '120px' }}>Người tạo</th>
-                  <th style={{ width: '70px', textAlign: 'right' }}>Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {loadingRequests ? (
-                  <tr>
-                    <td colSpan={9} style={{ textAlign: 'center', padding: '3rem 1rem', color: '#64748b' }}>
-                      <RefreshCw size={24} className="animate-spin" style={{ margin: '0 auto 8px auto', display: 'block', color: '#2563eb' }} />
-                      Đang tải đơn nghỉ phép...
-                    </td>
-                  </tr>
-                ) : filteredRequests.length === 0 ? (
-                  <tr>
-                    <td colSpan={9} style={{ textAlign: 'center', padding: '3rem 1rem', color: '#94a3b8' }}>
-                      Không có đơn nghỉ phép nào trong khoảng thời gian này.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredRequests.map(r => (
-                    <tr key={r.id}>
-                      <td style={{ fontWeight: 700, color: '#1e40af', fontFamily: 'monospace' }}>
-                        {r.employeeCode}
-                      </td>
-                      <td style={{ fontWeight: 600 }}>{r.fullName}</td>
-                      <td style={{ fontWeight: 600, color: '#334155' }}>
-                        {new Date(r.date).toLocaleDateString('vi-VN')}
-                      </td>
-                      <td>
-                        <span className="badge badge-warning" style={{ fontWeight: 700 }}>
-                          {r.code}
-                        </span>
-                      </td>
-                      <td style={{ color: '#475569' }}>
-                        {r.reason || '-'}
-                      </td>
-                      <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                        {((r.attachmentCount && r.attachmentCount > 0) || (r.attachments && r.attachments.length > 0)) ? (
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            style={{
-                              padding: '3px 8px',
-                              fontSize: '11px',
-                              color: '#1D4ED8',
-                              backgroundColor: '#EFF6FF',
-                              border: '1px solid #BFDBFE',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '4px',
-                              fontWeight: 700
-                            }}
-                            onClick={() => {
-                              handleOpenEvidence({
-                                requestId: r.requestId || 0,
-                                requestType: 'LEAVE',
-                                employeeCode: r.employeeCode,
-                                fullName: r.fullName,
-                                leaveCode: r.code,
-                                fromDate: r.date.split('T')[0],
-                                toDate: r.date.split('T')[0],
-                                daysRequested: 1,
-                                reason: r.reason || '',
-                                status: 'APPROVED',
-                                createdAt: r.createdAt,
-                                attachmentCount: r.attachmentCount || r.attachments?.length || 0,
-                                attachments: r.attachments
-                              });
-                            }}
-                            title="Nhấp để xem lại ảnh minh chứng của đơn đã duyệt"
-                          >
-                            <Paperclip size={12} />
-                            <span>{r.attachmentCount || r.attachments?.length} ảnh</span>
-                          </button>
-                        ) : (
-                          <span style={{ color: '#94A3B8', fontSize: '12px' }}>—</span>
-                        )}
-                      </td>
-                      <td>
-                        <span style={{ fontSize: '11px', fontFamily: 'monospace', color: '#64748b', textTransform: 'uppercase' }}>
-                          {r.source}
-                        </span>
-                      </td>
-                      <td style={{ fontSize: '12px', color: '#64748b' }}>{r.createdBy}</td>
-                      <td style={{ textAlign: 'right' }}>
-                        <button
-                          onClick={() => handleDeleteRequest(r.id)}
-                          className="btn btn-sm btn-secondary"
-                          style={{ padding: '4px 8px', color: '#e11d48' }}
-                          title="Xóa đơn nghỉ"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
+          <DataTable<LeaveRequest>
+            data={filteredRequests}
+            loading={loadingRequests}
+            loadingText="Đang tải đơn nghỉ phép..."
+            emptyMessage="Không có đơn nghỉ phép nào trong khoảng thời gian này."
+            rowKey={(r) => r.id}
+            itemLabel="ngày nghỉ"
+            columns={[
+              {
+                key: 'code',
+                header: 'Mã NV',
+                width: 110,
+                nowrap: true,
+                render: (r) => <span style={{ fontWeight: 700, color: '#1e40af', fontFamily: 'monospace' }}>{r.employeeCode}</span>,
+              },
+              {
+                key: 'fullName',
+                header: 'Họ và tên',
+                render: (r) => <span style={{ fontWeight: 600 }}>{r.fullName}</span>,
+              },
+              {
+                key: 'date',
+                header: 'Ngày nghỉ',
+                width: 120,
+                nowrap: true,
+                render: (r) => <span style={{ fontWeight: 600, color: '#334155' }}>{new Date(r.date).toLocaleDateString('vi-VN')}</span>,
+              },
+              {
+                key: 'leaveCode',
+                header: 'Mã phép',
+                width: 90,
+                nowrap: true,
+                render: (r) => <span className="badge badge-warning" style={{ fontWeight: 700 }}>{r.code}</span>,
+              },
+              {
+                key: 'reason',
+                header: 'Lý do',
+                render: (r) => <span style={{ color: '#475569' }}>{r.reason || '-'}</span>,
+              },
+              {
+                key: 'evidence',
+                header: 'Minh chứng',
+                width: 110,
+                align: 'center',
+                nowrap: true,
+                render: (r) =>
+                  (r.attachmentCount && r.attachmentCount > 0) || (r.attachments && r.attachments.length > 0) ? (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{
+                        padding: '2px 8px',
+                        fontSize: '11px',
+                        color: '#1D4ED8',
+                        backgroundColor: '#EFF6FF',
+                        border: '1px solid #BFDBFE',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        fontWeight: 700,
+                        minHeight: '26px',
+                        height: '26px',
+                      }}
+                      onClick={() => {
+                        handleOpenEvidence({
+                          requestId: r.requestId || 0,
+                          requestType: 'LEAVE',
+                          employeeCode: r.employeeCode,
+                          fullName: r.fullName,
+                          leaveCode: r.code,
+                          fromDate: r.date.split('T')[0],
+                          toDate: r.date.split('T')[0],
+                          daysRequested: 1,
+                          reason: r.reason || '',
+                          status: 'APPROVED',
+                          createdAt: r.createdAt,
+                          attachmentCount: r.attachmentCount || r.attachments?.length || 0,
+                          attachments: r.attachments,
+                        });
+                      }}
+                      title="Nhấp để xem lại ảnh minh chứng của đơn đã duyệt"
+                    >
+                      <Paperclip size={12} />
+                      <span>{r.attachmentCount || r.attachments?.length} ảnh</span>
+                    </button>
+                  ) : (
+                    <span style={{ color: '#94A3B8', fontSize: '12px' }}>—</span>
+                  ),
+              },
+              {
+                key: 'source',
+                header: 'Nguồn',
+                width: 100,
+                nowrap: true,
+                render: (r) => (
+                  <span style={{ fontSize: '11px', fontFamily: 'monospace', color: '#64748b', textTransform: 'uppercase' }}>
+                    {r.source}
+                  </span>
+                ),
+              },
+              {
+                key: 'createdBy',
+                header: 'Người tạo',
+                width: 120,
+                render: (r) => <span style={{ fontSize: '12px', color: '#64748b' }}>{r.createdBy}</span>,
+              },
+              {
+                key: 'actions',
+                header: 'Thao tác',
+                width: 80,
+                align: 'right',
+                nowrap: true,
+                render: (r) => (
+                  <TableActionButtons
+                    onDelete={() => handleDeleteRequest(r.id)}
+                    deleteTitle="Xóa đơn nghỉ"
+                  />
+                ),
+              },
+            ] as DataTableColumn<LeaveRequest>[]}
+          />
         </div>
       )}
 
@@ -1261,82 +1259,52 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
           </div>
 
           {/* Table of Funds */}
-          <div className="table-container">
-            <table className="table">
-              <thead>
-                {fundMonth !== 'ALL' ? (
-                  <tr>
-                    <th style={{ width: '100px' }}>Mã NV</th>
-                    <th>Họ và tên</th>
-                    <th style={{ textAlign: 'center', width: '115px' }}>Phép năm (Đầu kỳ T{fundMonth})</th>
-                    <th style={{ textAlign: 'center', width: '115px', backgroundColor: '#F0FDF4' }}>Tích lũy (Trong T{fundMonth})</th>
-                    <th style={{ textAlign: 'center', width: '110px' }}>Tổng phép hưởng</th>
-                    <th style={{ textAlign: 'center', width: '125px', backgroundColor: '#FEF3C7', color: '#92400E' }}>Đã dùng trong T{fundMonth}</th>
-                    <th style={{ textAlign: 'center', width: '120px' }}>Dùng lũy kế (T1-T{fundMonth})</th>
-                    <th style={{ textAlign: 'center', width: '135px' }}>Tồn phép (Tại T{fundMonth})</th>
-                    <th style={{ textAlign: 'right', width: '90px' }}>Thao tác</th>
-                  </tr>
-                ) : (
-                  <tr>
-                    <th style={{ width: '100px' }}>Mã NV</th>
-                    <th>Họ và tên</th>
-                    <th style={{ textAlign: 'center', width: '100px' }}>Phép năm (Đầu kỳ)</th>
-                    <th style={{ textAlign: 'center', width: '110px', backgroundColor: '#F0FDF4' }}>Tích lũy (+1/tháng)</th>
-                    <th style={{ textAlign: 'center', width: '100px' }}>Tổng phép năm</th>
-                    <th style={{ textAlign: 'center', width: '90px' }}>Phép chuyển</th>
-                    <th style={{ textAlign: 'center', width: '90px' }}>Nghỉ bù</th>
-                    <th style={{ textAlign: 'center', width: '120px' }}>Đã sử dụng cả năm</th>
-                    <th style={{ textAlign: 'center', width: '130px' }}>Khả dụng (Còn lại)</th>
-                    <th style={{ textAlign: 'right', width: '90px' }}>Thao tác</th>
-                  </tr>
-                )}
-              </thead>
-              <tbody>
-                {loadingFunds ? (
-                  <tr>
-                    <td colSpan={10} style={{ textAlign: 'center', padding: '3rem 1rem', color: '#64748b' }}>
-                      <RefreshCw size={24} className="animate-spin" style={{ margin: '0 auto 8px auto', display: 'block', color: '#2563eb' }} />
-                      Đang tải số dư quỹ phép...
-                    </td>
-                  </tr>
-                ) : filteredFunds.length === 0 ? (
-                  <tr>
-                    <td colSpan={10} style={{ textAlign: 'center', padding: '3rem 1rem', color: '#94a3b8' }}>
-                      {closedPeriods.filter(p => p.year === fundYear).length === 0 ? (
-                        <>
-                          <AlertCircle size={28} style={{ margin: '0 auto 8px auto', display: 'block', color: '#F97316' }} />
-                          Năm {fundYear} chưa có kỳ công nào được chốt chính thức.<br />
-                          <span style={{ fontSize: '12px' }}>Dữ liệu quỹ phép chỉ được tổng hợp từ các kỳ công đã chốt để bảo đảm số liệu chuẩn xác.</span>
-                        </>
-                      ) : (
-                        `Chưa có dữ liệu quỹ phép cho ${fundMonth !== 'ALL' ? `Kỳ Tháng ${fundMonth}/${fundYear} (Đã chốt)` : `năm ${fundYear}`}.`
-                      )}
-                    </td>
-                  </tr>
-                ) : (
-                  filteredFunds.map(f => {
-                    const opening = f.annualOpening + (f.carryOpening || 0);
-                    const accrued = f.accrued ?? 0;
-                    const totalAnnual = f.totalAnnualEarned ?? (opening + accrued);
-                    const available = f.availableBalance ?? f.totalRemaining ?? 0;
-                    const isExhausted = f.isExhausted ?? (available <= 0);
-
-                    if (fundMonth !== 'ALL') {
-                      const isAfterFirstMonth = Number(fundMonth) > 1;
-                      const displayOpening = isAfterFirstMonth ? f.annualOpening : opening;
-
-                      return (
-                        <tr key={f.employeeId} style={{ backgroundColor: isExhausted ? '#FEF2F2' : undefined }}>
-                          <td style={{ fontWeight: 700, color: '#1e40af', fontFamily: 'monospace' }}>
-                            {f.employeeCode}
-                          </td>
-                          <td style={{ fontWeight: 600 }}>{f.fullName}</td>
-                          <td style={{ textAlign: 'center', fontWeight: 600 }}>
+          <DataTable<LeaveFund>
+            data={filteredFunds}
+            loading={loadingFunds}
+            loadingText="Đang tải số dư quỹ phép..."
+            emptyMessage={
+              closedPeriods.filter((p) => p.year === fundYear).length === 0
+                ? `Năm ${fundYear} chưa có kỳ công nào được chốt chính thức.`
+                : `Chưa có dữ liệu quỹ phép cho ${fundMonth !== 'ALL' ? `Kỳ Tháng ${fundMonth}/${fundYear} (Đã chốt)` : `năm ${fundYear}`}.`
+            }
+            emptySubMessage={
+              closedPeriods.filter((p) => p.year === fundYear).length === 0
+                ? 'Dữ liệu quỹ phép chỉ được tổng hợp từ các kỳ công đã chốt để bảo đảm số liệu chuẩn xác.'
+                : undefined
+            }
+            rowKey={(f) => f.employeeId}
+            itemLabel="nhân sự"
+            rowClassName={(f) => {
+              const available = f.availableBalance ?? f.totalRemaining ?? 0;
+              const isExhausted = f.isExhausted ?? available <= 0;
+              return isExhausted ? 'bg-red-50/70' : '';
+            }}
+            columns={
+              (fundMonth !== 'ALL'
+                ? [
+                    {
+                      key: 'code',
+                      header: 'Mã NV',
+                      width: 100,
+                      nowrap: true,
+                      render: (f) => <span style={{ fontWeight: 700, color: '#1e40af', fontFamily: 'monospace' }}>{f.employeeCode}</span>,
+                    },
+                    { key: 'fullName', header: 'Họ và tên', render: (f) => <span style={{ fontWeight: 600 }}>{f.fullName}</span> },
+                    {
+                      key: 'opening',
+                      header: `Phép năm (Đầu kỳ T${fundMonth})`,
+                      width: 120,
+                      align: 'center',
+                      render: (f) => {
+                        const opening = f.annualOpening + (f.carryOpening || 0);
+                        const isAfterFirstMonth = Number(fundMonth) > 1;
+                        const displayOpening = isAfterFirstMonth ? f.annualOpening : opening;
+                        return (
+                          <div>
                             <div style={{ fontSize: '13.5px', fontWeight: 700 }}>{displayOpening}</div>
                             {isAfterFirstMonth ? (
-                              <div style={{ fontSize: '10.5px', color: '#0369A1', fontWeight: 600 }}>
-                                (Tồn T{Number(fundMonth) - 1})
-                              </div>
+                              <div style={{ fontSize: '10.5px', color: '#0369A1', fontWeight: 600 }}>(Tồn T{Number(fundMonth) - 1})</div>
                             ) : (
                               f.carryOpening > 0 && (
                                 <div style={{ fontSize: '10px', color: '#64748b' }}>
@@ -1344,150 +1312,232 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                                 </div>
                               )
                             )}
-                          </td>
-                          <td style={{ textAlign: 'center', backgroundColor: '#F0FDF4' }}>
-                            <span
-                              className="badge badge-success"
-                              style={{ fontSize: '12px', padding: '2px 8px', fontWeight: 700 }}
-                              title={`Tích lũy tính đến hết Tháng ${fundMonth}/${fundYear}`}
-                            >
-                              +{accrued}
-                            </span>
-                          </td>
-                          <td style={{ textAlign: 'center', fontWeight: 700, color: '#0369A1' }}>
-                            {totalAnnual}
-                          </td>
-                          <td style={{ textAlign: 'center', backgroundColor: '#FFFBEB' }}>
-                            {f.monthUsed != null && f.monthUsed > 0 ? (
-                              <span
-                                className="badge"
-                                style={{
-                                  backgroundColor: '#FEF3C7',
-                                  color: '#B45309',
-                                  border: '1px solid #FCD34D',
-                                  fontWeight: 700,
-                                  fontSize: '12px',
-                                  padding: '2px 8px'
-                                }}
-                                title={`Đã sử dụng ${f.monthUsed} ngày phép trong Tháng ${fundMonth}/${fundYear}`}
-                              >
-                                {f.monthUsed} ngày
-                              </span>
-                            ) : (
-                              <span style={{ color: '#94A3B8', fontSize: '12px' }}>0</span>
-                            )}
-                          </td>
-                          <td style={{ textAlign: 'center', fontSize: '12px', color: '#e11d48', fontWeight: 700, fontFamily: 'monospace' }}>
-                            -{f.totalUsed}
-                          </td>
-                          <td style={{ textAlign: 'center' }}>
-                            {isExhausted ? (
-                              <span
-                                className="badge"
-                                style={{
-                                  backgroundColor: '#FEE2E2',
-                                  color: '#991B1B',
-                                  border: '1px solid #F87171',
-                                  fontSize: '12px',
-                                  padding: '3px 8px',
-                                  fontWeight: 700
-                                }}
-                                title={`Tại thời điểm Tháng ${fundMonth}/${fundYear}, nhân viên đã dùng hết phép`}
-                              >
-                                ⚠️ Hết phép (0)
-                              </span>
-                            ) : (
-                              <span
-                                className="badge badge-success"
-                                style={{ fontSize: '12px', padding: '3px 8px', fontWeight: 700 }}
-                                title={`Số ngày phép năm còn tồn tính đến hết Tháng ${fundMonth}/${fundYear}`}
-                              >
-                                {available.toFixed(1)} ngày
-                              </span>
-                            )}
-                          </td>
-                          <td style={{ textAlign: 'right' }}>
-                            <button
-                              onClick={() => handleViewLedger(f)}
-                              className="btn btn-sm btn-secondary"
-                              style={{ padding: '4px 8px', color: '#d97706', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                              title="Xem sổ cái chi tiết"
-                            >
-                              <History size={13} />
-                              <span style={{ fontSize: '11px', fontWeight: 600 }}>Sổ cái</span>
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    }
-
-                    return (
-                      <tr key={f.employeeId} style={{ backgroundColor: isExhausted ? '#FEF2F2' : undefined }}>
-                        <td style={{ fontWeight: 700, color: '#1e40af', fontFamily: 'monospace' }}>
-                          {f.employeeCode}
-                        </td>
-                        <td style={{ fontWeight: 600 }}>{f.fullName}</td>
-                        <td style={{ textAlign: 'center', fontWeight: 600 }}>{f.annualOpening}</td>
-                        <td style={{ textAlign: 'center', backgroundColor: '#F0FDF4' }}>
+                          </div>
+                        );
+                      },
+                    },
+                    {
+                      key: 'accrued',
+                      header: `Tích lũy (Trong T${fundMonth})`,
+                      width: 115,
+                      align: 'center',
+                      render: (f) => (
+                        <span className="badge badge-success" style={{ fontSize: '12px', padding: '2px 8px', fontWeight: 700 }}>
+                          +{f.accrued ?? 0}
+                        </span>
+                      ),
+                    },
+                    {
+                      key: 'totalAnnual',
+                      header: 'Tổng phép hưởng',
+                      width: 110,
+                      align: 'center',
+                      render: (f) => {
+                        const opening = f.annualOpening + (f.carryOpening || 0);
+                        const totalAnnual = f.totalAnnualEarned ?? opening + (f.accrued ?? 0);
+                        return <span style={{ fontWeight: 700, color: '#0369A1' }}>{totalAnnual}</span>;
+                      },
+                    },
+                    {
+                      key: 'monthUsed',
+                      header: `Đã dùng trong T${fundMonth}`,
+                      width: 125,
+                      align: 'center',
+                      render: (f) =>
+                        f.monthUsed != null && f.monthUsed > 0 ? (
                           <span
-                            className="badge badge-success"
-                            style={{ fontSize: '12px', padding: '2px 8px', fontWeight: 700 }}
-                            title="Tích lũy +1 ngày mỗi tháng đạt đủ 14 công khi chốt kỳ"
+                            className="badge"
+                            style={{
+                              backgroundColor: '#FEF3C7',
+                              color: '#B45309',
+                              border: '1px solid #FCD34D',
+                              fontWeight: 700,
+                              fontSize: '12px',
+                              padding: '2px 8px',
+                            }}
                           >
-                            +{accrued}
+                            {f.monthUsed} ngày
                           </span>
-                        </td>
-                        <td style={{ textAlign: 'center', fontWeight: 700, color: '#0369A1' }}>
-                          {totalAnnual}
-                        </td>
-                        <td style={{ textAlign: 'center', fontWeight: 600 }}>{f.carryOpening}</td>
-                        <td style={{ textAlign: 'center', fontWeight: 600 }}>{f.compOpening}</td>
-                        <td style={{ textAlign: 'center', fontSize: '12px', color: '#e11d48', fontWeight: 700, fontFamily: 'monospace' }}>
+                        ) : (
+                          <span style={{ color: '#94A3B8', fontSize: '12px' }}>0</span>
+                        ),
+                    },
+                    {
+                      key: 'totalUsed',
+                      header: `Dùng lũy kế (T1-T${fundMonth})`,
+                      width: 120,
+                      align: 'center',
+                      render: (f) => (
+                        <span style={{ fontSize: '12px', color: '#e11d48', fontWeight: 700, fontFamily: 'monospace' }}>
                           -{f.totalUsed}
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          {isExhausted ? (
-                            <span
-                              className="badge"
-                              style={{
-                                backgroundColor: '#FEE2E2',
-                                color: '#991B1B',
-                                border: '1px solid #F87171',
-                                fontSize: '12px',
-                                padding: '3px 8px',
-                                fontWeight: 700
-                              }}
-                              title="Nhân viên đã dùng hết phép năm, không thể nghỉ phép năm nữa"
-                            >
-                              ⚠️ Hết phép (0)
-                            </span>
-                          ) : (
-                            <span
-                              className="badge badge-success"
-                              style={{ fontSize: '12px', padding: '3px 8px', fontWeight: 700 }}
-                            >
-                              {available.toFixed(1)} ngày
-                            </span>
-                          )}
-                        </td>
-                        <td style={{ textAlign: 'right' }}>
-                          <button
-                            onClick={() => handleViewLedger(f)}
-                            className="btn btn-sm btn-secondary"
-                            style={{ padding: '4px 8px', color: '#d97706', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                            title="Xem sổ cái chi tiết"
+                        </span>
+                      ),
+                    },
+                    {
+                      key: 'available',
+                      header: `Tồn phép (Tại T${fundMonth})`,
+                      width: 135,
+                      align: 'center',
+                      render: (f) => {
+                        const available = f.availableBalance ?? f.totalRemaining ?? 0;
+                        const isExhausted = f.isExhausted ?? available <= 0;
+                        return isExhausted ? (
+                          <span
+                            className="badge"
+                            style={{
+                              backgroundColor: '#FEE2E2',
+                              color: '#991B1B',
+                              border: '1px solid #F87171',
+                              fontSize: '12px',
+                              padding: '3px 8px',
+                              fontWeight: 700,
+                            }}
                           >
-                            <History size={13} />
-                            <span style={{ fontSize: '11px', fontWeight: 600 }}>Sổ cái</span>
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+                            ⚠️ Hết phép (0)
+                          </span>
+                        ) : (
+                          <span className="badge badge-success" style={{ fontSize: '12px', padding: '3px 8px', fontWeight: 700 }}>
+                            {available.toFixed(1)} ngày
+                          </span>
+                        );
+                      },
+                    },
+                    {
+                      key: 'actions',
+                      header: 'Thao tác',
+                      width: 85,
+                      align: 'right',
+                      nowrap: true,
+                      render: (f) => (
+                        <TableActionButtons
+                          extraActions={[
+                            {
+                              key: 'ledger',
+                              label: 'Xem sổ cái chi tiết',
+                              icon: <History size={14} />,
+                              variant: 'warning',
+                              onClick: () => handleViewLedger(f),
+                            },
+                          ]}
+                        />
+                      ),
+                    },
+                  ]
+                : [
+                    {
+                      key: 'code',
+                      header: 'Mã NV',
+                      width: 100,
+                      nowrap: true,
+                      render: (f) => <span style={{ fontWeight: 700, color: '#1e40af', fontFamily: 'monospace' }}>{f.employeeCode}</span>,
+                    },
+                    { key: 'fullName', header: 'Họ và tên', render: (f) => <span style={{ fontWeight: 600 }}>{f.fullName}</span> },
+                    {
+                      key: 'annualOpening',
+                      header: 'Phép năm (Đầu kỳ)',
+                      width: 105,
+                      align: 'center',
+                      render: (f) => <span style={{ fontWeight: 600 }}>{f.annualOpening}</span>,
+                    },
+                    {
+                      key: 'accrued',
+                      header: 'Tích lũy (+1/tháng)',
+                      width: 115,
+                      align: 'center',
+                      render: (f) => (
+                        <span className="badge badge-success" style={{ fontSize: '12px', padding: '2px 8px', fontWeight: 700 }}>
+                          +{f.accrued ?? 0}
+                        </span>
+                      ),
+                    },
+                    {
+                      key: 'totalAnnual',
+                      header: 'Tổng phép năm',
+                      width: 105,
+                      align: 'center',
+                      render: (f) => {
+                        const opening = f.annualOpening + (f.carryOpening || 0);
+                        const totalAnnual = f.totalAnnualEarned ?? opening + (f.accrued ?? 0);
+                        return <span style={{ fontWeight: 700, color: '#0369A1' }}>{totalAnnual}</span>;
+                      },
+                    },
+                    {
+                      key: 'carry',
+                      header: 'Phép chuyển',
+                      width: 90,
+                      align: 'center',
+                      render: (f) => <span style={{ fontWeight: 600 }}>{f.carryOpening}</span>,
+                    },
+                    {
+                      key: 'comp',
+                      header: 'Nghỉ bù',
+                      width: 90,
+                      align: 'center',
+                      render: (f) => <span style={{ fontWeight: 600 }}>{f.compOpening}</span>,
+                    },
+                    {
+                      key: 'used',
+                      header: 'Đã sử dụng cả năm',
+                      width: 120,
+                      align: 'center',
+                      render: (f) => (
+                        <span style={{ fontSize: '12px', color: '#e11d48', fontWeight: 700, fontFamily: 'monospace' }}>
+                          -{f.totalUsed}
+                        </span>
+                      ),
+                    },
+                    {
+                      key: 'available',
+                      header: 'Khả dụng (Còn lại)',
+                      width: 130,
+                      align: 'center',
+                      render: (f) => {
+                        const available = f.availableBalance ?? f.totalRemaining ?? 0;
+                        const isExhausted = f.isExhausted ?? available <= 0;
+                        return isExhausted ? (
+                          <span
+                            className="badge"
+                            style={{
+                              backgroundColor: '#FEE2E2',
+                              color: '#991B1B',
+                              border: '1px solid #F87171',
+                              fontSize: '12px',
+                              padding: '3px 8px',
+                              fontWeight: 700,
+                            }}
+                          >
+                            ⚠️ Hết phép (0)
+                          </span>
+                        ) : (
+                          <span className="badge badge-success" style={{ fontSize: '12px', padding: '3px 8px', fontWeight: 700 }}>
+                            {available.toFixed(1)} ngày
+                          </span>
+                        );
+                      },
+                    },
+                    {
+                      key: 'actions',
+                      header: 'Thao tác',
+                      width: 85,
+                      align: 'right',
+                      nowrap: true,
+                      render: (f) => (
+                        <TableActionButtons
+                          extraActions={[
+                            {
+                              key: 'ledger',
+                              label: 'Xem sổ cái chi tiết',
+                              icon: <History size={14} />,
+                              variant: 'warning',
+                              onClick: () => handleViewLedger(f),
+                            },
+                          ]}
+                        />
+                      ),
+                    },
+                  ]) as DataTableColumn<LeaveFund>[]
+            }
+          />
         </div>
       )}
 
@@ -1832,69 +1882,85 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                   <RefreshCw size={24} className="animate-spin" style={{ margin: '0 auto 8px auto', display: 'block', color: '#2563eb' }} />
                   Đang tải sổ cái...
                 </div>
-              ) : ledgerItems.length === 0 ? (
-                <div style={{ textAlign: 'center', padding: '3rem 1rem', color: '#94a3b8' }}>
-                  Chưa có giao dịch khấu trừ nào được ghi nhận trong năm {fundYear}.
-                </div>
               ) : (
-                <div className="table-container">
-                  <table className="table">
-                    <thead>
-                      <tr>
-                        <th style={{ width: '100px' }}>Ngày</th>
-                        <th style={{ width: '110px' }}>Loại Quỹ</th>
-                        <th style={{ textAlign: 'right', width: '90px' }}>Số lượng</th>
-                        <th style={{ textAlign: 'right', width: '100px' }}>Dư sau trừ</th>
-                        <th>Lý do</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {ledgerItems.map(item => (
-                        <tr key={item.id}>
-                          <td style={{ fontWeight: 600, color: '#334155' }}>
-                            {new Date(item.date).toLocaleDateString('vi-VN')}
-                          </td>
-                          <td>
-                            <span
-                              className={`badge ${item.amount > 0
-                                ? 'badge-success'
-                                : item.fund === 'ANNUAL'
-                                  ? 'badge-primary'
-                                  : item.fund === 'CARRY'
-                                    ? 'badge-warning'
-                                    : 'badge-neutral'
-                                }`}
-                            >
-                              {item.amount > 0
-                                ? '★ Tích lũy (+1)'
-                                : item.fund === 'ANNUAL'
-                                  ? 'Phép năm'
-                                  : item.fund === 'CARRY'
-                                    ? 'Phép chuyển'
-                                    : 'Nghỉ bù'}
-                            </span>
-                          </td>
-                          <td
-                            style={{
-                              textAlign: 'right',
-                              fontWeight: 700,
-                              fontFamily: 'monospace',
-                              color: item.amount < 0 ? '#e11d48' : '#16a34a'
-                            }}
-                          >
-                            {item.amount > 0 ? `+${item.amount}` : item.amount}
-                          </td>
-                          <td style={{ textAlign: 'right', fontWeight: 700, fontFamily: 'monospace' }}>
-                            {item.balanceAfter}
-                          </td>
-                          <td style={{ fontSize: '12px', color: '#475569' }}>
-                            {item.note || item.reason || (item.code === 'ACCRUAL' ? 'Cộng 1 ngày phép năm do làm việc đủ >= 14 ngày công' : '-')}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <DataTable<LeaveLedgerItem>
+                  flat
+                  compact
+                  data={ledgerItems}
+                  emptyMessage={`Chưa có giao dịch khấu trừ nào được ghi nhận trong năm ${fundYear}.`}
+                  rowKey={(item) => item.id}
+                  defaultPageSize={10}
+                  itemLabel="giao dịch"
+                  columns={[
+                    {
+                      key: 'date',
+                      header: 'Ngày',
+                      width: 100,
+                      nowrap: true,
+                      render: (item) => <span style={{ fontWeight: 600, color: '#334155' }}>{new Date(item.date).toLocaleDateString('vi-VN')}</span>,
+                    },
+                    {
+                      key: 'fund',
+                      header: 'Loại Quỹ',
+                      width: 120,
+                      nowrap: true,
+                      render: (item) => (
+                        <span
+                          className={`badge ${
+                            item.amount > 0
+                              ? 'badge-success'
+                              : item.fund === 'ANNUAL'
+                              ? 'badge-primary'
+                              : item.fund === 'CARRY'
+                              ? 'badge-warning'
+                              : 'badge-neutral'
+                          }`}
+                        >
+                          {item.amount > 0
+                            ? '★ Tích lũy (+1)'
+                            : item.fund === 'ANNUAL'
+                            ? 'Phép năm'
+                            : item.fund === 'CARRY'
+                            ? 'Phép chuyển'
+                            : 'Nghỉ bù'}
+                        </span>
+                      ),
+                    },
+                    {
+                      key: 'amount',
+                      header: 'Số lượng',
+                      width: 90,
+                      align: 'right',
+                      render: (item) => (
+                        <span
+                          style={{
+                            fontWeight: 700,
+                            fontFamily: 'monospace',
+                            color: item.amount < 0 ? '#e11d48' : '#16a34a',
+                          }}
+                        >
+                          {item.amount > 0 ? `+${item.amount}` : item.amount}
+                        </span>
+                      ),
+                    },
+                    {
+                      key: 'balanceAfter',
+                      header: 'Dư sau trừ',
+                      width: 100,
+                      align: 'right',
+                      render: (item) => <span style={{ fontWeight: 700, fontFamily: 'monospace' }}>{item.balanceAfter}</span>,
+                    },
+                    {
+                      key: 'reason',
+                      header: 'Lý do',
+                      render: (item) => (
+                        <span style={{ fontSize: '12px', color: '#475569' }}>
+                          {item.note || item.reason || (item.code === 'ACCRUAL' ? 'Cộng 1 ngày phép năm do làm việc đủ >= 14 ngày công' : '-')}
+                        </span>
+                      ),
+                    },
+                  ] as DataTableColumn<LeaveLedgerItem>[]}
+                />
               )}
             </div>
 

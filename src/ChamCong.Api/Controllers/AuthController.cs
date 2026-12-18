@@ -141,9 +141,12 @@ public class AuthController : ControllerBase
         Employee? myEmp = null;
         if (!string.IsNullOrEmpty(user.EmployeeCode))
         {
-            myEmp = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.EmployeeCode == user.EmployeeCode, ct);
+            myEmp = await _access.ResolveEmployeeForUserAsync(user.Id, user.EmployeeCode, companyIds, primaryCompanyId, false, ct);
         }
-        var isDepartmentManager = await IsDepartmentManagerAsync(myEmp, ct);
+        var workScope = await ResolveWorkScopeSummaryAsync(user.Role, myEmp, ct);
+        var isDepartmentManager = workScope.IsDepartmentManager;
+        var isManagementDepartment = workScope.IsManagementDepartment;
+        var workScopeLevel = workScope.WorkScopeLevel;
 
         // Sinh Access Token (8 tiếng nếu thường, 7 ngày nếu RememberMe)
         var tokenLifetime = dto.RememberMe ? TimeSpan.FromDays(7) : TimeSpan.FromHours(8);
@@ -185,6 +188,8 @@ public class AuthController : ControllerBase
                 departmentId = myEmp?.DepartmentId,
                 positionId = myEmp?.PositionId,
                 isDepartmentManager,
+                isManagementDepartment,
+                workScopeLevel,
                 user.Username,
                 user.FullName,
                 user.Role,
@@ -337,12 +342,22 @@ public class AuthController : ControllerBase
         var roles = await _db.UserRoles.Where(r => r.UserId == uid).Select(r => r.RoleCode).ToListAsync(ct);
         if (!roles.Any()) roles.Add(user.Role);
 
+        var assignedCompanyIds = user.Companies.Select(c => c.CompanyId).ToList();
         Employee? employee = null;
         if (!string.IsNullOrWhiteSpace(user.EmployeeCode))
         {
-            employee = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.EmployeeCode == user.EmployeeCode, ct);
+            employee = await _access.ResolveEmployeeForUserAsync(
+                user.Id,
+                user.EmployeeCode,
+                assignedCompanyIds,
+                assignedCompanyIds.Cast<int?>().FirstOrDefault(),
+                false,
+                ct);
         }
-        var isDepartmentManager = await IsDepartmentManagerAsync(employee, ct);
+        var workScope = await ResolveWorkScopeSummaryAsync(user.Role, employee, ct);
+        var isDepartmentManager = workScope.IsDepartmentManager;
+        var isManagementDepartment = workScope.IsManagementDepartment;
+        var workScopeLevel = workScope.WorkScopeLevel;
 
         return Ok(new
         {
@@ -353,6 +368,8 @@ public class AuthController : ControllerBase
             departmentId = employee?.DepartmentId,
             positionId = employee?.PositionId,
             isDepartmentManager,
+            isManagementDepartment,
+            workScopeLevel,
             user.Username,
             user.FullName,
             user.Role,
@@ -361,22 +378,28 @@ public class AuthController : ControllerBase
             user.IsLocked,
             user.MustChangePassword,
             privacyConsentAtUtc = user.PrivacyConsentAtUtc,
-            assignedCompanyIds = user.Companies.Select(c => c.CompanyId).ToList()
+            assignedCompanyIds
         });
     }
 
-    private async Task<bool> IsDepartmentManagerAsync(Employee? employee, CancellationToken ct)
+    private async Task<(bool IsDepartmentManager, bool IsManagementDepartment, string WorkScopeLevel)> ResolveWorkScopeSummaryAsync(
+        string role,
+        Employee? employee,
+        CancellationToken ct)
     {
-        if (employee?.DepartmentId == null ||
-            employee.PositionId == null ||
-            employee.EndDate < DateTime.Today ||
-            employee.EmploymentStatus == "RESIGNED")
-            return false;
+        if (string.Equals(role, Roles.Admin, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(role, Roles.Director, StringComparison.OrdinalIgnoreCase))
+        {
+            return (false, true, "GLOBAL");
+        }
 
-        return await _db.JobPositions.AsNoTracking().AnyAsync(position =>
-            position.CompanyId == employee.CompanyId &&
-            position.DepartmentId == employee.DepartmentId &&
-            position.ParentPositionId == employee.PositionId, ct);
+        if (employee == null)
+            return (false, false, "SELF");
+
+        var scope = await _access.ResolveWorkAccessScopeForEmployeeAsync(employee, ct);
+        bool isMgmtDept = scope.Level == WorkScopeLevel.ManagementDepartment;
+        bool isDeptMgr = scope.Level is WorkScopeLevel.PositionManager or WorkScopeLevel.ManagementDepartment;
+        return (isDeptMgr, isMgmtDept, scope.LevelCode);
     }
 }
 

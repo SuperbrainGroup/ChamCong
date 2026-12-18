@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using ChamCong.Api.Data;
 using ChamCong.Api.Infrastructure;
+using ChamCong.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -130,6 +131,47 @@ public class EmployeeProfilesController : ControllerBase
 
         // Lấy thông tin tài khoản đăng nhập
         var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.EmployeeCode == emp.EmployeeCode && u.Companies.Any(c => c.CompanyId == emp.CompanyId), ct);
+        bool isSelfEmployee = _access.User.IsEmployee() && !_access.User.IsStaffOrAbove();
+        bool canViewDetailedSalary = _access.IsDirectorOrAdmin || isSelfEmployee;
+
+        var contractViews = contracts.Select(c => new
+        {
+            c.Id,
+            c.EmployeeId,
+            c.ParentContractId,
+            c.ContractNumber,
+            c.ContractType,
+            c.SignDate,
+            c.EffectiveDate,
+            c.ExpiryDate,
+            InsuranceSalary = c.BaseSalary,
+            BaseSalary = c.BaseSalary,
+            AllowanceTotal = 0m,
+            AllowancesJson = (string?)null,
+            c.ScanFileUrl,
+            c.Status,
+            c.CreatedByUserId,
+            c.CreatedAt
+        }).ToList();
+
+        var careerHistoryViews = careerHistories.Select(ch => new
+        {
+            ch.Id,
+            ch.EmployeeId,
+            ch.EventType,
+            ch.EffectiveDate,
+            ch.FromCompanyId,
+            ch.ToCompanyId,
+            ch.FromPositionTitle,
+            ch.ToPositionTitle,
+            OldSalary = canViewDetailedSalary ? ch.OldSalary : (decimal?)null,
+            NewSalary = canViewDetailedSalary ? ch.NewSalary : (decimal?)null,
+            ch.DecisionNumber,
+            ch.Description,
+            ch.AttachmentUrl,
+            ch.CreatedByUserId,
+            ch.CreatedAt
+        }).ToList();
 
         return Ok(new
         {
@@ -159,13 +201,15 @@ public class EmployeeProfilesController : ControllerBase
                 IsUserActive = user?.IsActive ?? false,
                 emp.CreatedAt
             },
+            seniority = SeniorityCalculator.Calculate(emp.StartDate, emp.EndDate),
+            canViewDetailedSalary,
             profile = profile ?? new EmployeeProfile { EmployeeId = id },
             dependents,
-            contracts,
-            activeContract = contracts.FirstOrDefault(c => c.Status == "ACTIVE"),
+            contracts = contractViews,
+            activeContract = contractViews.FirstOrDefault(c => c.Status == "ACTIVE"),
             insurance,
             insuranceHistories,
-            careerHistories,
+            careerHistories = careerHistoryViews,
             leaveFund = leaveFund != null ? new
             {
                 leaveFund.Year,
@@ -509,19 +553,7 @@ public class EssEmployeeProfileController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> GetMyProfile(CancellationToken ct)
     {
-        var empCode = _access.User.GetEmployeeCode();
-        if (string.IsNullOrWhiteSpace(empCode))
-        {
-            var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == _access.User.UserId(), ct);
-            empCode = user?.EmployeeCode;
-        }
-
-        if (string.IsNullOrWhiteSpace(empCode))
-        {
-            return BadRequest(new { message = "Tài khoản của bạn chưa được liên kết với mã nhân viên." });
-        }
-
-        var emp = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.EmployeeCode == empCode, ct);
+        var emp = await _access.GetCurrentEmployeeAsync(ct);
         if (emp == null)
         {
             return NotFound(new { message = "Không tìm thấy hồ sơ nhân viên trong hệ thống." });
@@ -533,16 +565,7 @@ public class EssEmployeeProfileController : ControllerBase
     [HttpPut]
     public async Task<IActionResult> UpdateMyProfile([FromBody] EssUpdateProfileDto dto, CancellationToken ct)
     {
-        var empCode = _access.User.GetEmployeeCode();
-        if (string.IsNullOrWhiteSpace(empCode))
-        {
-            var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == _access.User.UserId(), ct);
-            empCode = user?.EmployeeCode;
-        }
-
-        if (string.IsNullOrWhiteSpace(empCode)) return BadRequest(new { message = "Không tìm thấy mã nhân viên." });
-
-        var emp = await _db.Employees.FirstOrDefaultAsync(e => e.EmployeeCode == empCode, ct);
+        var emp = await _access.GetCurrentEmployeeAsync(null, tracking: true, ct);
         if (emp == null) return NotFound(new { message = "Không tìm thấy nhân viên." });
 
         var profile = await _db.EmployeeProfiles.FirstOrDefaultAsync(p => p.EmployeeId == emp.Id, ct);

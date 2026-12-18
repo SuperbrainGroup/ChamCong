@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, useRef, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import {
   CheckCircle2,
   AlertCircle,
@@ -128,14 +128,17 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     else info(message);
   }, [success, error, warning, info]);
 
-  const contextValue: ToastContextType = {
-    success,
-    error,
-    warning,
-    info,
-    confirm,
-    addToast: addToastHelper
-  };
+  const contextValue = useMemo<ToastContextType>(
+    () => ({
+      success,
+      error,
+      warning,
+      info,
+      confirm,
+      addToast: addToastHelper
+    }),
+    [success, error, warning, info, confirm, addToastHelper]
+  );
 
   globalToast = contextValue;
 

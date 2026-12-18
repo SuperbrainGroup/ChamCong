@@ -18,6 +18,7 @@ export const AdminSidebarLayout: React.FC<AdminSidebarLayoutProps> = ({
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
     return localStorage.getItem('chamcong_sidebar_collapsed') === 'true';
   });
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
 
   const toggleCollapse = () => {
     setIsCollapsed(prev => {
@@ -27,17 +28,24 @@ export const AdminSidebarLayout: React.FC<AdminSidebarLayoutProps> = ({
     });
   };
 
-  // Keyboard shortcut Ctrl+B or Cmd+B to toggle sidebar (shadcn sidebar convention)
+  // Keyboard shortcut Ctrl+B / Cmd+B to toggle sidebar & Escape to close mobile drawer
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'b') {
         e.preventDefault();
         toggleCollapse();
+      } else if (e.key === 'Escape' && mobileMenuOpen) {
+        setMobileMenuOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [mobileMenuOpen]);
+
+  const handleNavigate = (viewId: string) => {
+    setMobileMenuOpen(false);
+    onNavigate(viewId);
+  };
 
   return (
     <div
@@ -45,16 +53,33 @@ export const AdminSidebarLayout: React.FC<AdminSidebarLayoutProps> = ({
         display: 'flex',
         minHeight: '100vh',
         width: '100%',
-        backgroundColor: '#F8FAFC',
-        fontFamily: "'Nunito Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
+        backgroundColor: 'var(--color-surface-raised)',
+        fontFamily: 'var(--font-family-stack)'
       }}
     >
-      {/* 1. LEFT SIDEBAR (shadcn sidebar-07 with collapsible to icons) */}
+      <a href="#main-content" className="sb-skip-link">
+        Chuyển tới nội dung chính
+      </a>
+
+      {/* Mobile Drawer Backdrop */}
+      {mobileMenuOpen && (
+        <div
+          className="sb-mobile-drawer-backdrop"
+          onClick={() => setMobileMenuOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* 1. LEFT SIDEBAR (Responsive: sticky collapsible on Desktop, slide-over drawer on Mobile) */}
       <AppSidebar
-        isCollapsed={isCollapsed}
+        isCollapsed={mobileMenuOpen ? false : isCollapsed}
+        mobileOpen={mobileMenuOpen}
         currentView={currentView}
-        onNavigate={onNavigate}
-        onOpenChangePassword={onOpenChangePassword}
+        onNavigate={handleNavigate}
+        onOpenChangePassword={() => {
+          setMobileMenuOpen(false);
+          onOpenChangePassword();
+        }}
       />
 
       {/* 2. MAIN INSET CONTAINER (Header + Content area) */}
@@ -70,21 +95,13 @@ export const AdminSidebarLayout: React.FC<AdminSidebarLayoutProps> = ({
         <SidebarHeader
           isCollapsed={isCollapsed}
           onToggleCollapse={toggleCollapse}
+          onOpenMobileMenu={() => setMobileMenuOpen(prev => !prev)}
           currentView={currentView}
-          onNavigate={onNavigate}
+          onNavigate={handleNavigate}
         />
 
         {/* View Content Container */}
-        <main
-          style={{
-            flex: 1,
-            padding: '24px',
-            maxWidth: '1600px',
-            width: '100%',
-            margin: '0 auto',
-            boxSizing: 'border-box'
-          }}
-        >
+        <main id="main-content" tabIndex={-1} className="sb-layout-main">
           {children}
         </main>
       </div>

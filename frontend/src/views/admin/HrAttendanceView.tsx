@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { DataTable, DataTableColumn, TablePaginationBar, useTablePagination } from '../../components/DataTable';
+import { TableActionButtons } from '../../components/TableActionButtons';
 import {
   api,
   attendanceApi,
@@ -208,7 +210,7 @@ export const HrAttendanceView: React.FC = () => {
           toDate: curPeriod.toDate,
           onlyValid: true,
           limit: 1500
-        }).then(data => setValidPunches(data || [])).catch(() => {});
+        }).then(data => setValidPunches(data || [])).catch(() => { });
       }
     } catch (e) {
       console.error(e);
@@ -674,6 +676,9 @@ export const HrAttendanceView: React.FC = () => {
     return Array.from(map.values()).sort((a, b) => a.employeeName.localeCompare(b.employeeName));
   }, [filteredValidPunches]);
 
+  const validDatePagination = useTablePagination(validByDate, 5);
+  const validEmpPagination = useTablePagination(validByEmployee, 10);
+
   // Thống kê kỳ cho tab valid
   const validStats = useMemo(() => {
     const totalPunches = filteredValidPunches.length;
@@ -685,15 +690,15 @@ export const HrAttendanceView: React.FC = () => {
     // Thống kê ngày hôm nay
     const now = new Date();
     const todayStr = summary?.todayDate || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    
+
     const todayPunchesList = filteredValidPunches.filter(p => {
       const d = (p.workDate || '').split('T')[0];
       return d === todayStr;
     });
 
     const isPeriodCurrent = selectedPeriod ? (todayStr >= selectedPeriod.fromDate && todayStr <= selectedPeriod.toDate) : true;
-    const todayPunches = todayPunchesList.length > 0 
-      ? todayPunchesList.length 
+    const todayPunches = todayPunchesList.length > 0
+      ? todayPunchesList.length
       : (isPeriodCurrent ? (summary?.validCount ?? 0) : 0);
     const todayEmployees = todayPunchesList.length > 0
       ? new Set(todayPunchesList.map(p => p.employeeCode)).size
@@ -713,7 +718,7 @@ export const HrAttendanceView: React.FC = () => {
 
       {/* 4 Thẻ Summary Cards */}
       {summary && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 20 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14, marginBottom: 4 }}>
           <div
             onClick={() => setActiveTab('valid')}
             style={{
@@ -769,106 +774,56 @@ export const HrAttendanceView: React.FC = () => {
         </div>
       )}
 
-      {/* Tab Navigation */}
-      <div style={{ display: 'flex', gap: 8, borderBottom: '2px solid #E2E8F0', marginBottom: 20, flexWrap: 'wrap' }}>
+      {/* Tabs Switcher */}
+      <div style={{ display: 'flex', gap: '8px', borderBottom: '1px solid var(--neutral-200)', paddingBottom: '8px', marginBottom: '20px', flexWrap: 'wrap' }}>
         <button
+          type="button"
+          className={`btn btn-sm ${activeTab === 'flags' ? 'btn-primary' : 'btn-secondary'}`}
           onClick={() => setActiveTab('flags')}
-          style={{
-            padding: '10px 18px',
-            border: 'none',
-            borderBottom: activeTab === 'flags' ? '3px solid #0056B3' : '3px solid transparent',
-            backgroundColor: 'transparent',
-            fontWeight: 700,
-            fontSize: 14,
-            color: activeTab === 'flags' ? '#0056B3' : '#64748B',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6
-          }}
+          style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
         >
-          <ShieldAlert size={18} />
+          <ShieldAlert size={15} />
           <span>Lượt Cần Xác Nhận ({totalPendingCount > 0 ? totalPendingCount : (summary?.reviewCount ?? punches.length ?? 0)})</span>
         </button>
 
         <button
+          type="button"
+          className={`btn btn-sm ${activeTab === 'valid' ? 'btn-primary' : 'btn-secondary'}`}
           onClick={() => setActiveTab('valid')}
-          style={{
-            padding: '10px 18px',
-            border: 'none',
-            borderBottom: activeTab === 'valid' ? '3px solid #16A34A' : '3px solid transparent',
-            backgroundColor: 'transparent',
-            fontWeight: 700,
-            fontSize: 14,
-            color: activeTab === 'valid' ? '#16A34A' : '#64748B',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6
-          }}
+          style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
         >
-          <CheckCircle2 size={18} />
-          <span>Chấm Công Hợp Lệ & Đã Duyệt ({validPunches.length > 0 ? validPunches.length : (summary?.validCount ?? 0)})</span>
+          <CheckCircle2 size={15} />
+          <span>Chấm Công Hợp Lệ &amp; Đã Duyệt ({validPunches.length > 0 ? validPunches.length : (summary?.validCount ?? 0)})</span>
         </button>
 
         <button
+          type="button"
+          className={`btn btn-sm ${activeTab === 'devices' ? 'btn-primary' : 'btn-secondary'}`}
           onClick={() => setActiveTab('devices')}
-          style={{
-            padding: '10px 18px',
-            border: 'none',
-            borderBottom: activeTab === 'devices' ? '3px solid #0056B3' : '3px solid transparent',
-            backgroundColor: 'transparent',
-            fontWeight: 700,
-            fontSize: 14,
-            color: activeTab === 'devices' ? '#0056B3' : '#64748B',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6
-          }}
+          style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
         >
-          <Smartphone size={18} />
+          <Smartphone size={15} />
           <span>Quản Lý Thiết Bị ({devices.length > 0 ? devices.length : (summary?.pendingDevices ?? 0)})</span>
         </button>
 
         <button
+          type="button"
+          className={`btn btn-sm ${activeTab === 'settings' ? 'btn-primary' : 'btn-secondary'}`}
           onClick={() => setActiveTab('settings')}
-          style={{
-            padding: '10px 18px',
-            border: 'none',
-            borderBottom: activeTab === 'settings' ? '3px solid #0056B3' : '3px solid transparent',
-            backgroundColor: 'transparent',
-            fontWeight: 700,
-            fontSize: 14,
-            color: activeTab === 'settings' ? '#0056B3' : '#64748B',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6
-          }}
+          style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
         >
-          <Wifi size={18} />
-          <span>Vị Trí & Mạng Văn Phòng ({locations.length + networks.length})</span>
+          <Wifi size={15} />
+          <span>Vị Trí &amp; Mạng Văn Phòng ({locations.length + networks.length})</span>
         </button>
 
         <button
+          type="button"
+          className={`btn btn-sm ${activeTab === 'publication' ? 'btn-primary' : 'btn-secondary'}`}
           onClick={() => setActiveTab('publication')}
-          style={{
-            padding: '10px 18px',
-            border: 'none',
-            borderBottom: activeTab === 'publication' ? '3px solid #0056B3' : '3px solid transparent',
-            backgroundColor: 'transparent',
-            fontWeight: 700,
-            fontSize: 14,
-            color: activeTab === 'publication' ? '#0056B3' : '#64748B',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 6
-          }}
+          style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
         >
-          <Send size={18} />
-          <span>Bảng Công & Phản Hồi ({disputes.length})</span>
+          <Send size={15} />
+          <span>Bảng Công &amp; Phản Hồi ({disputes.length})</span>
         </button>
       </div>
 
@@ -923,202 +878,237 @@ export const HrAttendanceView: React.FC = () => {
           </div>
 
           {/* Bảng danh sách lượt bấm */}
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-              <thead>
-                <tr style={{ backgroundColor: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left' }}>
-                  <th style={{ padding: '10px 12px', width: 40 }}>
-                    <input
-                      type="checkbox"
-                      checked={punches.length > 0 && selectedPunchIds.length === punches.length}
-                      onChange={e => {
-                        if (e.target.checked) setSelectedPunchIds(punches.map(p => p.webLogId));
-                        else setSelectedPunchIds([]);
+          <DataTable<any>
+            flat
+            data={punches}
+            emptyMessage="Không có lượt bấm nào cần xử lý."
+            rowKey={(p) => p.webLogId}
+            itemLabel="lượt chấm công"
+            rowClassName={(p) => (selectedPunchIds.includes(p.webLogId) ? 'bg-sky-50/70' : '')}
+            columns={[
+              {
+                key: 'select',
+                header: (
+                  <input
+                    type="checkbox"
+                    checked={punches.length > 0 && selectedPunchIds.length === punches.length}
+                    onChange={(e) => {
+                      if (e.target.checked) setSelectedPunchIds(punches.map((p) => p.webLogId));
+                      else setSelectedPunchIds([]);
+                    }}
+                  />
+                ),
+                width: 42,
+                align: 'center',
+                render: (p) => (
+                  <input
+                    type="checkbox"
+                    checked={selectedPunchIds.includes(p.webLogId)}
+                    onChange={(e) => {
+                      if (e.target.checked) setSelectedPunchIds((prev) => [...prev, p.webLogId]);
+                      else setSelectedPunchIds((prev) => prev.filter((id) => id !== p.webLogId));
+                    }}
+                  />
+                ),
+              },
+              {
+                key: 'emp',
+                header: 'Nhân viên',
+                render: (p) => (
+                  <div>
+                    <div style={{ fontWeight: 700, color: '#1E293B' }}>{p.employeeName || p.employeeCode}</div>
+                    <div style={{ fontSize: 11, color: '#64748B' }}>Mã: {p.employeeCode}</div>
+                  </div>
+                ),
+              },
+              {
+                key: 'time',
+                header: 'Thời gian',
+                nowrap: true,
+                render: (p) => (
+                  <div>
+                    <div style={{ fontWeight: 600 }}>{p.timeLocal}</div>
+                    <div style={{ fontSize: 11, color: '#64748B' }}>{p.workDate}</div>
+                  </div>
+                ),
+              },
+              {
+                key: 'channel',
+                header: 'Kênh',
+                nowrap: true,
+                render: (p) => (
+                  <span
+                    style={{
+                      padding: '3px 8px',
+                      borderRadius: 6,
+                      fontSize: 11,
+                      fontWeight: 600,
+                      backgroundColor: p.channel === 'MOBILE_PWA' ? '#F0FDF4' : '#EFF6FF',
+                      color: p.channel === 'MOBILE_PWA' ? '#15803D' : '#1D4ED8',
+                    }}
+                  >
+                    {p.channel === 'MOBILE_PWA' ? '📱 Mobile PWA' : '💻 PC Web'}
+                  </span>
+                ),
+              },
+              {
+                key: 'verification',
+                header: 'Trạng thái',
+                nowrap: true,
+                render: (p) => (
+                  <span
+                    style={{
+                      padding: '3px 8px',
+                      borderRadius: 6,
+                      fontSize: 11,
+                      fontWeight: 700,
+                      backgroundColor:
+                        p.verificationStatus === 'VALID'
+                          ? '#DCFCE7'
+                          : p.verificationStatus === 'REVIEW'
+                          ? '#FEF9C3'
+                          : '#FEE2E2',
+                      color:
+                        p.verificationStatus === 'VALID'
+                          ? '#166534'
+                          : p.verificationStatus === 'REVIEW'
+                          ? '#854D0E'
+                          : '#991B1B',
+                    }}
+                  >
+                    {p.verificationStatus}
+                  </span>
+                ),
+              },
+              {
+                key: 'reason',
+                header: 'Lý do cờ',
+                render: (p) => <span style={{ fontWeight: 600, color: '#B45309' }}>{p.reasonCode || '—'}</span>,
+              },
+              {
+                key: 'gps',
+                header: 'Vị trí GPS / Khoảng cách',
+                render: (p) =>
+                  p.latitude && p.longitude ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInspectPunch(p);
+                        setInspectNote(p.reviewNote || '');
                       }}
-                    />
-                  </th>
-                  <th style={{ padding: '10px 12px' }}>Nhân viên</th>
-                  <th style={{ padding: '10px 12px' }}>Thời gian</th>
-                  <th style={{ padding: '10px 12px' }}>Kênh</th>
-                  <th style={{ padding: '10px 12px' }}>Trạng thái</th>
-                  <th style={{ padding: '10px 12px' }}>Lý do cờ</th>
-                  <th style={{ padding: '10px 12px' }}>Vị trí GPS / Khoảng cách</th>
-                  <th style={{ padding: '10px 12px' }}>Public IP / Wi-Fi</th>
-                  <th style={{ padding: '10px 12px' }}>Trạng thái duyệt</th>
-                  <th style={{ padding: '10px 12px', textAlign: 'center' }}>Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {punches.length > 0 ? (
-                  punches.map(p => (
-                    <tr
-                      key={p.webLogId}
                       style={{
-                        borderBottom: '1px solid #E2E8F0',
-                        backgroundColor: selectedPunchIds.includes(p.webLogId) ? '#F0F9FF' : 'transparent',
-                        transition: 'background-color 0.15s ease'
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        backgroundColor:
+                          p.distanceMeters && p.distanceMeters <= (p.branchRadiusMeters || 50) ? '#ECFDF5' : '#FEF2F2',
+                        color:
+                          p.distanceMeters && p.distanceMeters <= (p.branchRadiusMeters || 50) ? '#065F46' : '#991B1B',
+                        border: `1px solid ${
+                          p.distanceMeters && p.distanceMeters <= (p.branchRadiusMeters || 50) ? '#A7F3D0' : '#FECACA'
+                        }`,
+                        padding: '3px 8px',
+                        borderRadius: 6,
+                        fontSize: 12,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                        minHeight: '26px',
                       }}
+                      title="Bấm để xem bản đồ chi tiết và vị trí chính xác"
                     >
-                      <td style={{ padding: '10px 12px' }}>
-                        <input
-                          type="checkbox"
-                          checked={selectedPunchIds.includes(p.webLogId)}
-                          onChange={e => {
-                            if (e.target.checked) setSelectedPunchIds(prev => [...prev, p.webLogId]);
-                            else setSelectedPunchIds(prev => prev.filter(id => id !== p.webLogId));
-                          }}
-                        />
-                      </td>
-                      <td style={{ padding: '10px 12px' }}>
-                        <div style={{ fontWeight: 700, color: '#1E293B' }}>{p.employeeName || p.employeeCode}</div>
-                        <div style={{ fontSize: 11, color: '#64748B' }}>Mã: {p.employeeCode}</div>
-                      </td>
-                      <td style={{ padding: '10px 12px' }}>
-                        <div style={{ fontWeight: 600 }}>{p.timeLocal}</div>
-                        <div style={{ fontSize: 11, color: '#64748B' }}>{p.workDate}</div>
-                      </td>
-                      <td style={{ padding: '10px 12px' }}>
-                        <span style={{
-                          padding: '3px 8px',
-                          borderRadius: 6,
-                          fontSize: 11,
-                          fontWeight: 600,
-                          backgroundColor: p.channel === 'MOBILE_PWA' ? '#F0FDF4' : '#EFF6FF',
-                          color: p.channel === 'MOBILE_PWA' ? '#15803D' : '#1D4ED8'
-                        }}>
-                          {p.channel === 'MOBILE_PWA' ? '📱 Mobile PWA' : '💻 PC Web'}
-                        </span>
-                      </td>
-                      <td style={{ padding: '10px 12px' }}>
-                        <span style={{
-                          padding: '3px 8px',
-                          borderRadius: 6,
-                          fontSize: 11,
-                          fontWeight: 700,
-                          backgroundColor: p.verificationStatus === 'VALID' ? '#DCFCE7' :
-                            p.verificationStatus === 'REVIEW' ? '#FEF9C3' : '#FEE2E2',
-                          color: p.verificationStatus === 'VALID' ? '#166534' :
-                            p.verificationStatus === 'REVIEW' ? '#854D0E' : '#991B1B'
-                        }}>
-                          {p.verificationStatus}
-                        </span>
-                      </td>
-                      <td style={{ padding: '10px 12px', fontWeight: 600, color: '#B45309' }}>{p.reasonCode || '—'}</td>
-                      <td style={{ padding: '10px 12px' }}>
-                        {p.latitude && p.longitude ? (
-                          <button
-                            onClick={() => {
-                              setInspectPunch(p);
-                              setInspectNote(p.reviewNote || '');
-                            }}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 6,
-                              backgroundColor: p.distanceMeters && p.distanceMeters <= (p.branchRadiusMeters || 50) ? '#ECFDF5' : '#FEF2F2',
-                              color: p.distanceMeters && p.distanceMeters <= (p.branchRadiusMeters || 50) ? '#065F46' : '#991B1B',
-                              border: `1px solid ${p.distanceMeters && p.distanceMeters <= (p.branchRadiusMeters || 50) ? '#A7F3D0' : '#FECACA'}`,
-                              padding: '4px 8px',
-                              borderRadius: 6,
-                              fontSize: 12,
-                              fontWeight: 600,
-                              cursor: 'pointer'
-                            }}
-                            title="Bấm để xem bản đồ chi tiết và vị trí chính xác"
-                          >
-                            <MapPin size={13} color={p.distanceMeters && p.distanceMeters <= (p.branchRadiusMeters || 50) ? '#10B981' : '#EF4444'} />
-                            <span>{p.distanceMeters != null ? `${Math.round(p.distanceMeters)}m` : 'Đã có GPS'}</span>
-                            <span style={{ fontSize: 10, color: '#64748B' }}>(±{p.gpsAccuracyMeters || 0}m)</span>
-                          </button>
-                        ) : (
-                          <span style={{ color: '#94A3B8', fontSize: 12 }}>
-                            {p.channel === 'PC_WEB' ? 'Mạng PC Văn phòng' : `Không GPS (${p.gpsState})`}
-                          </span>
-                        )}
-                      </td>
-                      <td style={{ padding: '10px 12px' }}>
-                        <div><code>{p.clientPublicIP}</code></div>
-                        <span style={{ fontSize: 11, fontWeight: 600, color: p.ipOk ? '#16A34A' : '#DC2626' }}>
-                          {p.ipOk ? '🟢 Trùng Wi-Fi' : '🔴 Ngoài mạng'}
-                        </span>
-                      </td>
-                      <td style={{ padding: '10px 12px' }}>
-                        <span style={{
-                          fontSize: 11,
-                          fontWeight: 700,
-                          padding: '2px 8px',
-                          borderRadius: 6,
-                          backgroundColor: p.reviewState === 'ACCEPTED' ? '#DCFCE7' :
-                            p.reviewState === 'REJECTED' ? '#FEE2E2' :
-                              p.reviewState === 'PENDING' ? '#FEF9C3' : '#F1F5F9',
-                          color: p.reviewState === 'ACCEPTED' ? '#16A34A' :
-                            p.reviewState === 'REJECTED' ? '#DC2626' :
-                              p.reviewState === 'PENDING' ? '#D97706' : '#64748B'
-                        }}>
-                          {p.reviewState === 'ACCEPTED' ? 'ĐÃ DUYỆT' :
-                            p.reviewState === 'REJECTED' ? 'TỪ CHỐI' :
-                              p.reviewState === 'PENDING' ? 'CHỜ DUYỆT' : 'CHƯA CẦN'}
-                        </span>
-                      </td>
-                      <td style={{ padding: '10px 12px', textAlign: 'center' }}>
-                        <button
-                          onClick={() => {
-                            setInspectPunch(p);
-                            setInspectNote(p.reviewNote || '');
-                          }}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 5,
-                            backgroundColor: '#0056B3',
-                            color: '#FFF',
-                            border: 'none',
-                            padding: '6px 12px',
-                            borderRadius: 6,
-                            fontSize: 12,
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                            boxShadow: '0 1px 2px rgba(0,86,179,0.2)'
-                          }}
-                          title="Bấm để xem vị trí trên bản đồ và phê duyệt"
-                        >
-                          <Eye size={13} />
-                          Xem vị trí & Duyệt
-                        </button>
-                        <button
-                          onClick={() => handleDeletePunchSingle(p.webLogId, p.employeeName || p.employeeCode, p.timeLocal)}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                            backgroundColor: '#FEE2E2',
-                            color: '#991B1B',
-                            border: '1px solid #FECACA',
-                            padding: '6px 10px',
-                            borderRadius: 6,
-                            fontSize: 12,
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                            marginLeft: 6
-                          }}
-                          title="Xóa lượt chấm công này để làm sạch dữ liệu"
-                        >
-                          <Trash2 size={13} color="#DC2626" />
-                          <span>Xóa</span>
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan={10} style={{ textAlign: 'center', padding: '32px', color: '#94A3B8' }}>
-                      Không có lượt bấm nào cần xử lý.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+                      <MapPin
+                        size={13}
+                        color={p.distanceMeters && p.distanceMeters <= (p.branchRadiusMeters || 50) ? '#10B981' : '#EF4444'}
+                      />
+                      <span>{p.distanceMeters != null ? `${Math.round(p.distanceMeters)}m` : 'Đã có GPS'}</span>
+                      <span style={{ fontSize: 10, color: '#64748B' }}>(±{p.gpsAccuracyMeters || 0}m)</span>
+                    </button>
+                  ) : (
+                    <span style={{ color: '#94A3B8', fontSize: 12 }}>
+                      {p.channel === 'PC_WEB' ? 'Mạng PC Văn phòng' : `Không GPS (${p.gpsState})`}
+                    </span>
+                  ),
+              },
+              {
+                key: 'ip',
+                header: 'Public IP / Wi-Fi',
+                render: (p) => (
+                  <div>
+                    <div>
+                      <code>{p.clientPublicIP}</code>
+                    </div>
+                    <span style={{ fontSize: 11, fontWeight: 600, color: p.ipOk ? '#16A34A' : '#DC2626' }}>
+                      {p.ipOk ? '🟢 Trùng Wi-Fi' : '🔴 Ngoài mạng'}
+                    </span>
+                  </div>
+                ),
+              },
+              {
+                key: 'reviewState',
+                header: 'Trạng thái duyệt',
+                nowrap: true,
+                render: (p) => (
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      padding: '2px 8px',
+                      borderRadius: 6,
+                      backgroundColor:
+                        p.reviewState === 'ACCEPTED'
+                          ? '#DCFCE7'
+                          : p.reviewState === 'REJECTED'
+                          ? '#FEE2E2'
+                          : p.reviewState === 'PENDING'
+                          ? '#FEF9C3'
+                          : '#F1F5F9',
+                      color:
+                        p.reviewState === 'ACCEPTED'
+                          ? '#16A34A'
+                          : p.reviewState === 'REJECTED'
+                          ? '#DC2626'
+                          : p.reviewState === 'PENDING'
+                          ? '#D97706'
+                          : '#64748B',
+                    }}
+                  >
+                    {p.reviewState === 'ACCEPTED'
+                      ? 'ĐÃ DUYỆT'
+                      : p.reviewState === 'REJECTED'
+                      ? 'TỪ CHỐI'
+                      : p.reviewState === 'PENDING'
+                      ? 'CHỜ DUYỆT'
+                      : 'CHƯA CẦN'}
+                  </span>
+                ),
+              },
+              {
+                key: 'actions',
+                header: 'Thao tác',
+                width: 100,
+                align: 'right',
+                nowrap: true,
+                render: (p) => (
+                  <TableActionButtons
+                    onDelete={() => handleDeletePunchSingle(p.webLogId, p.employeeName || p.employeeCode, p.timeLocal)}
+                    deleteTitle="Xóa lượt chấm công này"
+                    extraActions={[
+                      {
+                        key: 'inspect',
+                        label: 'Xem vị trí & Phê duyệt',
+                        icon: <Eye size={14} />,
+                        variant: 'primary',
+                        onClick: () => {
+                          setInspectPunch(p);
+                          setInspectNote(p.reviewNote || '');
+                        },
+                      },
+                    ]}
+                  />
+                ),
+              },
+            ] as DataTableColumn<any>[]}
+          />
         </div>
       )}
 
@@ -1329,7 +1319,7 @@ export const HrAttendanceView: React.FC = () => {
           </div>
 
           {/* 4 Thẻ thống kê của kỳ công */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14 }}>
             <div style={{ backgroundColor: '#FFF', padding: 16, borderRadius: 12, border: '1px solid #E2E8F0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
                 <div style={{ fontSize: 12, color: '#64748B' }}>Tổng lượt chấm công hợp lệ</div>
@@ -1381,7 +1371,7 @@ export const HrAttendanceView: React.FC = () => {
           ) : validSortMode === 'date' ? (
             /* CHẾ ĐỘ 1: SẮP XẾP THEO NGÀY */
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              {validByDate.map(([dateStr, dayPunches]) => {
+              {validDatePagination.paginatedItems.map(([dateStr, dayPunches]) => {
                 const empMap = new Map<string, any[]>();
                 for (const p of dayPunches) {
                   if (!empMap.has(p.employeeCode)) empMap.set(p.employeeCode, []);
@@ -1441,8 +1431,8 @@ export const HrAttendanceView: React.FC = () => {
                     </div>
 
                     {/* Bảng nhân viên trong ngày */}
-                    <div style={{ overflowX: 'auto' }}>
-                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                    <div className="sb-dt-scroll">
+                      <table className="sb-dt-table sb-dt-compact">
                         <thead>
                           <tr style={{ backgroundColor: '#FAFBFD', borderBottom: '1px solid #E2E8F0', color: '#64748B', textAlign: 'left' }}>
                             <th style={{ padding: '10px 14px' }}>Nhân viên</th>
@@ -1511,7 +1501,7 @@ export const HrAttendanceView: React.FC = () => {
                                     for (const p of empPunches) {
                                       const isPc = p.deviceType === 'PC' || p.channel === 'PC_WEB';
                                       const key = isPc ? (p.deviceName ? `${p.deviceName} (PC)` : (p.deviceMac ? `PC: ${p.deviceMac}` : '💻 Máy tính PC'))
-                                                       : (p.deviceName ? `${p.deviceName} (Mobile)` : '📱 Điện thoại');
+                                        : (p.deviceName ? `${p.deviceName} (Mobile)` : '📱 Điện thoại');
                                       if (!devMap.has(key)) {
                                         devMap.set(key, {
                                           label: p.deviceName || (isPc ? 'Máy tính' : 'Điện thoại'),
@@ -1639,11 +1629,22 @@ export const HrAttendanceView: React.FC = () => {
                   </div>
                 );
               })}
+              <div className="sb-dt-card">
+                <TablePaginationBar
+                  page={validDatePagination.page}
+                  pageSize={validDatePagination.pageSize}
+                  totalCount={validDatePagination.totalCount}
+                  onPageChange={validDatePagination.setPage}
+                  onPageSizeChange={validDatePagination.setPageSize}
+                  pageSizeOptions={[5, 10, 20, 31]}
+                  itemLabel="ngày có dữ liệu"
+                />
+              </div>
             </div>
           ) : (
             /* CHẾ ĐỘ 2: SẮP XẾP THEO NGƯỜI */
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {validByEmployee.map(empGroup => {
+              {validEmpPagination.paginatedItems.map(empGroup => {
                 const isExpanded = !!expandedEmps[empGroup.employeeCode];
                 const datesWorked = Array.from(new Set(empGroup.punches.map(p => p.workDate))).sort((a, b) => b.localeCompare(a));
 
@@ -1724,7 +1725,9 @@ export const HrAttendanceView: React.FC = () => {
                           LỊCH SỬ CHẤM CÔNG CHI TIẾT TRONG {selectedPeriod?.name?.toUpperCase()}
                         </div>
 
-                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, backgroundColor: '#FFF', borderRadius: 8, overflow: 'hidden', border: '1px solid #E2E8F0' }}>
+                        <div className="sb-dt-card sb-dt-flat">
+                          <div className="sb-dt-scroll">
+                            <table className="sb-dt-table sb-dt-compact">
                           <thead>
                             <tr style={{ backgroundColor: '#F1F5F9', textAlign: 'left', borderBottom: '1px solid #E2E8F0', color: '#475569' }}>
                               <th style={{ padding: '8px 12px' }}>Ngày làm việc</th>
@@ -1783,7 +1786,7 @@ export const HrAttendanceView: React.FC = () => {
                                       for (const p of dayPunches) {
                                         const isPc = p.deviceType === 'PC' || p.channel === 'PC_WEB';
                                         const key = isPc ? (p.deviceName ? `${p.deviceName} (PC)` : (p.deviceMac ? `PC: ${p.deviceMac}` : '💻 Máy tính PC'))
-                                                         : (p.deviceName ? `${p.deviceName} (Mobile)` : '📱 Điện thoại');
+                                          : (p.deviceName ? `${p.deviceName} (Mobile)` : '📱 Điện thoại');
                                         if (!devMap.has(key)) {
                                           devMap.set(key, {
                                             label: p.deviceName || (isPc ? 'Máy tính' : 'Điện thoại'),
@@ -1894,11 +1897,23 @@ export const HrAttendanceView: React.FC = () => {
                             })}
                           </tbody>
                         </table>
+                          </div>
+                        </div>
                       </div>
                     )}
                   </div>
                 );
               })}
+              <div className="sb-dt-card">
+                <TablePaginationBar
+                  page={validEmpPagination.page}
+                  pageSize={validEmpPagination.pageSize}
+                  totalCount={validEmpPagination.totalCount}
+                  onPageChange={validEmpPagination.setPage}
+                  onPageSizeChange={validEmpPagination.setPageSize}
+                  itemLabel="nhân viên"
+                />
+              </div>
             </div>
           )}
         </div>
@@ -1906,138 +1921,153 @@ export const HrAttendanceView: React.FC = () => {
 
       {/* TAB 3: QUẢN LÝ THIẾT BỊ */}
       {activeTab === 'devices' && (
-        <div style={{ backgroundColor: '#FFF', borderRadius: 12, padding: 20, boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
-          <div style={{ fontWeight: 700, fontSize: 16, color: '#1E293B', marginBottom: 14 }}>
-            Danh Sách Thiết Bị Của Nhân Viên
-          </div>
-
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-              <thead>
-                <tr style={{ backgroundColor: '#F8FAFC', borderBottom: '2px solid #E2E8F0', textAlign: 'left' }}>
-                  <th style={{ padding: '10px 12px' }}>Mã NV</th>
-                  <th style={{ padding: '10px 12px' }}>Loại</th>
-                  <th style={{ padding: '10px 12px' }}>Tên thiết bị</th>
-                  <th style={{ padding: '10px 12px' }}>Địa chỉ MAC</th>
-                  <th style={{ padding: '10px 12px' }}>Hệ điều hành / Trình duyệt</th>
-                  <th style={{ padding: '10px 12px' }}>Trạng thái</th>
-                  <th style={{ padding: '10px 12px' }}>Ngày yêu cầu</th>
-                  <th style={{ padding: '10px 12px', textAlign: 'right' }}>Thao tác HCNS</th>
-                </tr>
-              </thead>
-              <tbody>
-                {devices.length > 0 ? (
-                  devices.map(d => (
-                    <tr key={d.deviceBindingId} style={{ borderBottom: '1px solid #E2E8F0' }}>
-                      <td style={{ padding: '10px 12px', fontWeight: 700, color: '#0056B3' }}>{d.employeeCode}</td>
-                      <td style={{ padding: '10px 12px' }}>{d.deviceType === 'MOBILE' ? '📱 Mobile' : '💻 PC'}</td>
-                      <td style={{ padding: '10px 12px', fontWeight: 600 }}>{d.deviceName || '—'}</td>
-                      <td style={{ padding: '10px 12px', fontFamily: 'monospace', fontWeight: 700, color: '#0056B3', fontSize: 12 }}>
-                        {d.fingerprintHash || '—'}
-                      </td>
-                      <td style={{ padding: '10px 12px' }}>{d.operatingSystem} · {d.browserInfo}</td>
-                      <td style={{ padding: '10px 12px' }}>
-                        <span style={{
-                          padding: '2px 8px',
-                          borderRadius: 6,
-                          fontSize: 11,
-                          fontWeight: 700,
-                          backgroundColor: d.approvalStatus === 'APPROVED' ? '#DCFCE7' :
-                            d.approvalStatus === 'PENDING' ? '#FEF9C3' :
-                            d.approvalStatus === 'REVOKED' ? '#F1F5F9' : '#FEE2E2',
-                          color: d.approvalStatus === 'APPROVED' ? '#166534' :
-                            d.approvalStatus === 'PENDING' ? '#854D0E' :
-                            d.approvalStatus === 'REVOKED' ? '#475569' : '#991B1B',
-                          border: d.approvalStatus === 'REVOKED' ? '1px solid #CBD5E1' : 'none'
-                        }}>
-                          {d.approvalStatus}
-                        </span>
-                      </td>
-                      <td style={{ padding: '10px 12px' }}>{new Date(d.requestedAtUtc).toLocaleDateString('vi-VN')}</td>
-                      <td style={{ padding: '10px 12px', textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                          {d.deviceType === 'PC' && (
-                            <>
-                              <button
-                                onClick={() => handleUpdateDeviceMac(d.deviceBindingId, d.fingerprintHash)}
-                                style={{ backgroundColor: '#EFF6FF', color: '#0056B3', border: '1px solid #BFDBFE', padding: '5px 10px', borderRadius: 6, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
-                                title="Chỉnh sửa hoặc gán địa chỉ MAC cho máy tính"
-                              >
-                                Sửa MAC
-                              </button>
-                              {d.fingerprintHash && (
-                                <button
-                                  onClick={() => handleDeleteDeviceMac(d.deviceBindingId, d.fingerprintHash)}
-                                  style={{ backgroundColor: '#FEF2F2', color: '#DC2626', border: '1px solid #FECACA', padding: '5px 10px', borderRadius: 6, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
-                                  title="Xóa hoàn toàn địa chỉ MAC khỏi máy tính này"
-                                >
-                                  Xóa MAC
-                                </button>
-                              )}
-                            </>
-                          )}
-                          {d.approvalStatus === 'PENDING' ? (
-                            <>
-                              <button
-                                onClick={() => handleDecideDevice(d.deviceBindingId, 'APPROVE')}
-                                style={{ backgroundColor: '#16A34A', color: '#FFF', border: 'none', padding: '5px 10px', borderRadius: 6, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
-                              >
-                                Duyệt
-                              </button>
-                              <button
-                                onClick={() => handleDecideDevice(d.deviceBindingId, 'REJECT')}
-                                style={{ backgroundColor: '#DC2626', color: '#FFF', border: 'none', padding: '5px 10px', borderRadius: 6, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
-                              >
-                                Từ chối
-                              </button>
-                            </>
-                          ) : d.approvalStatus === 'APPROVED' ? (
-                            <button
-                              onClick={() => handleRevokeDevice(d.deviceBindingId)}
-                              style={{ backgroundColor: '#F1F5F9', color: '#DC2626', border: '1px solid #CBD5E1', padding: '5px 10px', borderRadius: 6, fontSize: 12, fontWeight: 700, cursor: 'pointer' }}
-                              title="Thu hồi liên kết thiết bị, nhân viên sẽ phải đăng ký lại máy mới"
-                            >
-                              Thu hồi (Reset)
-                            </button>
-                          ) : (d.approvalStatus === 'REVOKED' || d.approvalStatus === 'REJECTED') ? (
-                            isAdmin && (
-                              <button
-                                onClick={() => handleDeleteRevokedDevice(d.deviceBindingId, `${d.employeeCode} - ${d.deviceName || (d.deviceType === 'PC' ? 'Máy tính PC' : 'Điện thoại')}`)}
-                                style={{
-                                  backgroundColor: '#FEF2F2',
-                                  color: '#DC2626',
-                                  border: '1px solid #FCA5A5',
-                                  padding: '5px 10px',
-                                  borderRadius: 6,
-                                  fontSize: 12,
-                                  fontWeight: 700,
-                                  cursor: 'pointer',
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: 4
-                                }}
-                                title="Admin: Xóa hoàn toàn thiết bị đã thu hồi khỏi hệ thống"
-                              >
-                                <Trash2 size={13} />
-                                Xóa hoàn toàn
-                              </button>
-                            )
-                          ) : null}
-                        </div>
-                      </td>
-                    </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan={8} style={{ textAlign: 'center', padding: '24px', color: '#94A3B8' }}>
-                      Không có thiết bị nào.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <DataTable<EmployeeDevice>
+          data={devices}
+          emptyMessage="Không có thiết bị nào."
+          rowKey={(d) => d.deviceBindingId}
+          itemLabel="thiết bị"
+          toolbar={
+            <div style={{ fontWeight: 700, fontSize: 15, color: '#1E293B' }}>
+              Danh Sách Thiết Bị Của Nhân Viên
+            </div>
+          }
+          columns={[
+            {
+              key: 'empCode',
+              header: 'Mã NV',
+              nowrap: true,
+              render: (d) => <span style={{ fontWeight: 700, color: '#0056B3' }}>{d.employeeCode}</span>,
+            },
+            {
+              key: 'type',
+              header: 'Loại',
+              nowrap: true,
+              render: (d) => (d.deviceType === 'MOBILE' ? '📱 Mobile' : '💻 PC'),
+            },
+            {
+              key: 'name',
+              header: 'Tên thiết bị',
+              render: (d) => <span style={{ fontWeight: 600 }}>{d.deviceName || '—'}</span>,
+            },
+            {
+              key: 'mac',
+              header: 'Địa chỉ MAC',
+              nowrap: true,
+              render: (d) => (
+                <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0056B3', fontSize: 12 }}>
+                  {d.fingerprintHash || '—'}
+                </span>
+              ),
+            },
+            {
+              key: 'os',
+              header: 'Hệ điều hành / Trình duyệt',
+              render: (d) => `${d.operatingSystem} · ${d.browserInfo}`,
+            },
+            {
+              key: 'status',
+              header: 'Trạng thái',
+              nowrap: true,
+              render: (d) => (
+                <span
+                  style={{
+                    padding: '2px 8px',
+                    borderRadius: 6,
+                    fontSize: 11,
+                    fontWeight: 700,
+                    backgroundColor:
+                      d.approvalStatus === 'APPROVED'
+                        ? '#DCFCE7'
+                        : d.approvalStatus === 'PENDING'
+                        ? '#FEF9C3'
+                        : d.approvalStatus === 'REVOKED'
+                        ? '#F1F5F9'
+                        : '#FEE2E2',
+                    color:
+                      d.approvalStatus === 'APPROVED'
+                        ? '#166534'
+                        : d.approvalStatus === 'PENDING'
+                        ? '#854D0E'
+                        : d.approvalStatus === 'REVOKED'
+                        ? '#475569'
+                        : '#991B1B',
+                    border: d.approvalStatus === 'REVOKED' ? '1px solid #CBD5E1' : 'none',
+                  }}
+                >
+                  {d.approvalStatus}
+                </span>
+              ),
+            },
+            {
+              key: 'requestedAt',
+              header: 'Ngày yêu cầu',
+              nowrap: true,
+              render: (d) => new Date(d.requestedAtUtc).toLocaleDateString('vi-VN'),
+            },
+            {
+              key: 'actions',
+              header: 'Thao tác HCNS',
+              width: 130,
+              align: 'right',
+              nowrap: true,
+              render: (d) => (
+                <TableActionButtons
+                  onEdit={
+                    d.deviceType === 'PC'
+                      ? () => handleUpdateDeviceMac(d.deviceBindingId, d.fingerprintHash)
+                      : undefined
+                  }
+                  editTitle="Chỉnh sửa / Gán địa chỉ MAC"
+                  onDelete={
+                    (d.approvalStatus === 'REVOKED' || d.approvalStatus === 'REJECTED') && isAdmin
+                      ? () =>
+                          handleDeleteRevokedDevice(
+                            d.deviceBindingId,
+                            `${d.employeeCode} - ${d.deviceName || (d.deviceType === 'PC' ? 'Máy tính PC' : 'Điện thoại')}`
+                          )
+                      : undefined
+                  }
+                  deleteTitle="Xóa hoàn toàn thiết bị khỏi hệ thống"
+                  extraActions={[
+                    {
+                      key: 'approve',
+                      label: 'Phê duyệt thiết bị',
+                      icon: <CheckCircle2 size={14} />,
+                      variant: 'success',
+                      hidden: d.approvalStatus !== 'PENDING',
+                      onClick: () => handleDecideDevice(d.deviceBindingId, 'APPROVE'),
+                    },
+                    {
+                      key: 'reject',
+                      label: 'Từ chối thiết bị',
+                      icon: <XCircle size={14} />,
+                      variant: 'danger',
+                      hidden: d.approvalStatus !== 'PENDING',
+                      onClick: () => handleDecideDevice(d.deviceBindingId, 'REJECT'),
+                    },
+                    {
+                      key: 'revoke',
+                      label: 'Thu hồi liên kết (Reset)',
+                      icon: <RotateCcw size={14} />,
+                      variant: 'warning',
+                      hidden: d.approvalStatus !== 'APPROVED',
+                      onClick: () => handleRevokeDevice(d.deviceBindingId),
+                    },
+                    {
+                      key: 'clear-mac',
+                      label: 'Xóa địa chỉ MAC khỏi PC',
+                      icon: <Trash2 size={14} />,
+                      variant: 'danger',
+                      dividerBefore: true,
+                      hidden: !(d.deviceType === 'PC' && d.fingerprintHash),
+                      onClick: () => handleDeleteDeviceMac(d.deviceBindingId, d.fingerprintHash),
+                    },
+                  ]}
+                />
+              ),
+            },
+          ] as DataTableColumn<EmployeeDevice>[]}
+        />
       )}
 
       {/* TAB 4: CẤU HÌNH VỊ TRÍ & MẠNG VĂN PHÒNG */}

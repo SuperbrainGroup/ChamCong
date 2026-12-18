@@ -34,18 +34,8 @@ public class EssTasksController : ControllerBase
         public string BlockerReason { get; set; } = "";
     }
 
-    private async Task<Employee?> GetCurrentEmployeeAsync(CancellationToken ct)
-    {
-        var empCode = _access.User.GetEmployeeCode();
-        if (string.IsNullOrWhiteSpace(empCode))
-        {
-            var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == _access.User.UserId(), ct);
-            empCode = user?.EmployeeCode;
-        }
-
-        if (string.IsNullOrWhiteSpace(empCode)) return null;
-        return await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.EmployeeCode == empCode, ct);
-    }
+    private Task<Employee?> GetCurrentEmployeeAsync(CancellationToken ct)
+        => _access.GetCurrentEmployeeAsync(ct);
 
     /// <summary>
     /// Lấy danh sách công việc cá nhân (Overdue, Today, Upcoming) cho nhân viên trên cổng ESS.

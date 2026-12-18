@@ -21,7 +21,8 @@ import type {
   PublishedTimesheetData,
   EmployeeDevice,
   AppNotification,
-  WorkSchedule
+  WorkSchedule,
+  CompanyShiftConfig
 } from '../../types';
 import {
   triggerMobilePushNotification,
@@ -166,9 +167,12 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
   // Lịch làm việc (Remote / Part-time / Chuẩn)
   const [mySchedules, setMySchedules] = useState<WorkSchedule[]>([]);
   const [myEmployeeInfo, setMyEmployeeInfo] = useState<{ employeeType?: string; fullName?: string; employeeCode?: string } | null>(null);
+  const [companyShift, setCompanyShift] = useState<CompanyShiftConfig | null>(null);
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [scheduleWorkDate, setScheduleWorkDate] = useState(() => new Date().toISOString().split('T')[0]);
-  const [scheduleShift, setScheduleShift] = useState<'FULL' | 'MORNING' | 'AFTERNOON'>('FULL');
+  const [scheduleShift, setScheduleShift] = useState<string>('FULL');
+  const [scheduleStartTime, setScheduleStartTime] = useState<string>('08:00');
+  const [scheduleEndTime, setScheduleEndTime] = useState<string>('17:00');
   const [scheduleNote, setScheduleNote] = useState('');
   const [savingSchedule, setSavingSchedule] = useState(false);
   const [mobileScheduleTab, setMobileScheduleTab] = useState<'REGISTER' | 'LIST'>('REGISTER');
@@ -242,6 +246,19 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
       const res = await schedulesApi.getMySchedules();
       if (res) {
         if (res.employee) setMyEmployeeInfo(res.employee);
+        if (res.companyShift) {
+          setCompanyShift(res.companyShift);
+          const firstOpt = res.companyShift.availableShifts[0];
+          if (firstOpt) {
+            setScheduleShift(firstOpt.code);
+            setScheduleStartTime(firstOpt.startTime);
+            setScheduleEndTime(firstOpt.endTime);
+          } else {
+            setScheduleShift('CUSTOM');
+            setScheduleStartTime(res.companyShift.shiftStart);
+            setScheduleEndTime(res.companyShift.shiftEnd);
+          }
+        }
         if (res.schedules) setMySchedules(res.schedules);
       }
     } catch (err) {
@@ -256,11 +273,23 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
       addToast('Quy định: Phải đăng ký trước lịch làm việc. Không được đăng ký lùi ngày đã qua.', 'error');
       return;
     }
+    if (scheduleStartTime && scheduleEndTime) {
+      if (scheduleStartTime >= scheduleEndTime) {
+        addToast('Giờ vào làm phải nhỏ hơn giờ tan ca.', 'error');
+        return;
+      }
+      if (companyShift && (scheduleStartTime < companyShift.shiftStart || scheduleEndTime > companyShift.shiftEnd)) {
+        addToast(`Khung giờ đăng ký (${scheduleStartTime} - ${scheduleEndTime}) phải nằm trong giờ làm việc hội sở (${companyShift.shiftStart} - ${companyShift.shiftEnd}).`, 'error');
+        return;
+      }
+    }
     setSavingSchedule(true);
     try {
       await schedulesApi.register({
         dates: [scheduleWorkDate],
         shiftCode: scheduleShift,
+        startTime: scheduleStartTime || undefined,
+        endTime: scheduleEndTime || undefined,
         note: scheduleNote.trim() || undefined
       });
       addToast('Đăng ký lịch làm việc thành công!', 'success');
@@ -1143,10 +1172,10 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
             )}
 
             {/* Banner Thông tin Nhân sự Remote / Part-time & Lịch làm việc */}
-            {(myEmployeeInfo?.employeeType === 'REMOTE' || myEmployeeInfo?.employeeType === 'PARTTIME') && (
+            {(myEmployeeInfo?.employeeType === 'REMOTE' || myEmployeeInfo?.employeeType === 'PARTTIME' || myEmployeeInfo?.employeeType === 'PARTTIME_HOURLY') && (
               <div style={{
-                backgroundColor: myEmployeeInfo.employeeType === 'REMOTE' ? '#EFF6FF' : '#FEF3C7',
-                border: `1.5px solid ${myEmployeeInfo.employeeType === 'REMOTE' ? '#93C5FD' : '#FDE68A'}`,
+                backgroundColor: myEmployeeInfo.employeeType === 'REMOTE' ? '#EFF6FF' : myEmployeeInfo.employeeType === 'PARTTIME_HOURLY' ? '#F3E8FF' : '#FEF3C7',
+                border: `1.5px solid ${myEmployeeInfo.employeeType === 'REMOTE' ? '#93C5FD' : myEmployeeInfo.employeeType === 'PARTTIME_HOURLY' ? '#D8B4FE' : '#FDE68A'}`,
                 borderRadius: 14,
                 padding: '14px 16px',
                 marginBottom: 16,
@@ -1158,14 +1187,20 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
                 boxShadow: '0 2px 8px rgba(0,0,0,0.04)'
               }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 200 }}>
-                  <Calendar size={22} color={myEmployeeInfo.employeeType === 'REMOTE' ? '#2563EB' : '#D97706'} />
+                  <Calendar size={22} color={myEmployeeInfo.employeeType === 'REMOTE' ? '#2563EB' : myEmployeeInfo.employeeType === 'PARTTIME_HOURLY' ? '#7E22CE' : '#D97706'} />
                   <div>
-                    <div style={{ fontWeight: 800, fontSize: 13, color: myEmployeeInfo.employeeType === 'REMOTE' ? '#1E40AF' : '#92400E' }}>
-                      {myEmployeeInfo.employeeType === 'REMOTE' ? 'Nhân sự Remote (Từ xa / Tại nhà)' : 'Nhân sự Part-time (Bán thời gian)'}
+                    <div style={{ fontWeight: 800, fontSize: 13, color: myEmployeeInfo.employeeType === 'REMOTE' ? '#1E40AF' : myEmployeeInfo.employeeType === 'PARTTIME_HOURLY' ? '#6B21A8' : '#92400E' }}>
+                      {myEmployeeInfo.employeeType === 'REMOTE'
+                        ? 'Nhân sự Remote (Từ xa / Tại nhà)'
+                        : myEmployeeInfo.employeeType === 'PARTTIME_HOURLY'
+                        ? 'Nhân sự Part-time (Theo giờ)'
+                        : 'Nhân sự Part-time (Theo ngày)'}
                     </div>
-                    <div style={{ fontSize: 12, color: myEmployeeInfo.employeeType === 'REMOTE' ? '#3B82F6' : '#B45309', marginTop: 2 }}>
+                    <div style={{ fontSize: 12, color: myEmployeeInfo.employeeType === 'REMOTE' ? '#3B82F6' : myEmployeeInfo.employeeType === 'PARTTIME_HOURLY' ? '#7E22CE' : '#B45309', marginTop: 2 }}>
                       {myEmployeeInfo.employeeType === 'REMOTE'
                         ? 'Được chấm công tại nhà và tính đủ công tháng. Đăng ký trước lịch làm việc.'
+                        : myEmployeeInfo.employeeType === 'PARTTIME_HOURLY'
+                        ? 'Đăng ký lịch làm việc trước và check-in trong thời gian hợp lý để tính công theo số giờ.'
                         : 'Tính công theo ngày làm thực tế. Ngày ngoài lịch không cần giải trình.'}
                     </div>
                   </div>
@@ -1177,7 +1212,7 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
                     setShowScheduleModal(true);
                   }}
                   style={{
-                    backgroundColor: myEmployeeInfo.employeeType === 'REMOTE' ? '#2563EB' : '#D97706',
+                    backgroundColor: myEmployeeInfo.employeeType === 'REMOTE' ? '#2563EB' : myEmployeeInfo.employeeType === 'PARTTIME_HOURLY' ? '#7E22CE' : '#D97706',
                     color: '#FFFFFF',
                     border: 'none',
                     borderRadius: 8,
@@ -1847,7 +1882,7 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
                   setShowScheduleModal(true);
                 }}
                 style={{
-                  backgroundColor: myEmployeeInfo?.employeeType === 'REMOTE' || myEmployeeInfo?.employeeType === 'PARTTIME' ? '#059669' : '#334155',
+                  backgroundColor: myEmployeeInfo?.employeeType === 'REMOTE' || myEmployeeInfo?.employeeType === 'PARTTIME' || myEmployeeInfo?.employeeType === 'PARTTIME_HOURLY' ? '#059669' : '#334155',
                   color: '#FFF',
                   padding: '12px 10px',
                   borderRadius: 12,
@@ -2625,6 +2660,8 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
                     const isHrOrAdmin = user?.role === 'Admin' || user?.role === 'HR';
                     const targetLabel = isHrOrAdmin && (linkType === 'LEAVE' || linkType === 'REGULARIZATION' || linkType === 'REQUEST' || title.includes('nghỉ phép') || title.includes('đơn') || title.includes('giải trình'))
                       ? 'Quản lý nghỉ phép'
+                      : linkType === 'OFFBOARDING' || title.includes('bàn giao') || title.includes('tiếp nhận')
+                      ? 'Bàn giao & Tiếp nhận'
                       : linkType === 'TIMESHEET' || linkType === 'DISPUTE' || title.includes('bảng chấm công') || title.includes('kỳ công')
                       ? 'Bảng chấm công'
                       : 'Đơn từ của tôi';
@@ -2661,6 +2698,13 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
                             }
                             if (linkType === 'LEAVE' || linkType === 'REQUEST' || title.includes('nghỉ phép') || title.includes('đơn')) {
                               onNavigate('admin-leave');
+                              return;
+                            }
+                          }
+
+                          if (linkType === 'OFFBOARDING' || title.includes('bàn giao') || title.includes('tiếp nhận')) {
+                            if (onNavigate) {
+                              onNavigate(isHrOrAdmin ? 'admin-offboarding' : 'ess-offboarding');
                               return;
                             }
                           }
@@ -3045,7 +3089,7 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
                     Đăng Ký Lịch Làm Việc
                   </h3>
                   <div style={{ fontSize: 11.5, color: '#64748B', marginTop: 1 }}>
-                    {myEmployeeInfo?.employeeType === 'REMOTE' ? 'Nhân sự Remote (Tại nhà)' : myEmployeeInfo?.employeeType === 'PARTTIME' ? 'Nhân sự Part-time' : 'Nhân sự Superbrain'}
+                    {myEmployeeInfo?.employeeType === 'REMOTE' ? 'Nhân sự Remote (Tại nhà)' : myEmployeeInfo?.employeeType === 'PARTTIME_HOURLY' ? 'Nhân sự Part-time (Theo giờ)' : myEmployeeInfo?.employeeType === 'PARTTIME' ? 'Nhân sự Part-time (Theo ngày)' : 'Nhân sự Superbrain'}
                   </div>
                 </div>
               </div>
@@ -3194,13 +3238,12 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
                           })}
                         </div>
 
-                        <input
-                          type="date"
+                        <DateInput
                           min={getQuickScheduleDate(0)}
-                          value={scheduleWorkDate}
-                          onChange={(e) => setScheduleWorkDate(e.target.value)}
+                          value={scheduleWorkDate || ''}
+                          onChange={(val) => setScheduleWorkDate(val)}
                           required
-                          style={{
+                          inputStyle={{
                             width: '100%',
                             padding: '11px 13px',
                             borderRadius: 10,
@@ -3220,19 +3263,47 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
                       {/* Chọn ca làm việc */}
                       <div>
                         <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, color: '#1E293B', marginBottom: 6 }}>
-                          2. Chọn ca làm việc <span style={{ color: '#EF4444' }}>*</span>
+                          2. Chọn ca / thời gian vào làm <span style={{ color: '#EF4444' }}>*</span>
+                          {companyShift && (
+                            <span style={{ fontWeight: 500, fontSize: 11.5, color: '#64748B', marginLeft: 6 }}>
+                              (Giờ hội sở: {companyShift.shiftStart} – {companyShift.shiftEnd})
+                            </span>
+                          )}
                         </label>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                           {[
-                            { id: 'FULL', label: 'Cả ngày', hours: '08:00 - 17:30 (8 tiếng)', icon: '🏢' },
-                            { id: 'MORNING', label: 'Ca sáng', hours: '08:00 - 12:00 (4 tiếng)', icon: '☀️' },
-                            { id: 'AFTERNOON', label: 'Ca chiều', hours: '13:30 - 17:30 (4 tiếng)', icon: '⛅' }
+                            ...(companyShift?.availableShifts || [
+                              { code: 'FULL', label: 'Cả ngày', startTime: '08:00', endTime: '17:00' },
+                              { code: 'MORNING', label: 'Ca sáng', startTime: '08:00', endTime: '12:00' },
+                              { code: 'AFTERNOON', label: 'Ca chiều', startTime: '13:00', endTime: '17:00' }
+                            ]).map((opt) => ({
+                              id: opt.code,
+                              label: opt.label,
+                              hours: `${opt.startTime} - ${opt.endTime}`,
+                              startTime: opt.startTime,
+                              endTime: opt.endTime,
+                              icon: opt.code === 'MORNING' ? '☀️' : opt.code === 'AFTERNOON' ? '⛅' : opt.code === 'EVENING' ? '🌙' : '🏢'
+                            })),
+                            {
+                              id: 'CUSTOM',
+                              label: 'Tự chọn thời gian ca',
+                              hours: companyShift ? `Chọn giờ trong khung ${companyShift.shiftStart} - ${companyShift.shiftEnd}` : 'Chọn giờ vào / ra linh hoạt',
+                              startTime: scheduleStartTime,
+                              endTime: scheduleEndTime,
+                              icon: '🕒'
+                            }
                           ].map((shift) => {
                             const isSelected = scheduleShift === shift.id;
                             return (
                               <div
                                 key={shift.id}
-                                onClick={() => setScheduleShift(shift.id as any)}
+                                onClick={() => {
+                                  setScheduleShift(shift.id);
+                                  if (shift.id !== 'CUSTOM') {
+                                    setScheduleStartTime(shift.startTime);
+                                    setScheduleEndTime(shift.endTime);
+                                  }
+                                }}
                                 style={{
                                   display: 'flex',
                                   alignItems: 'center',
@@ -3266,6 +3337,75 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
                               </div>
                             );
                           })}
+                        </div>
+
+                        {/* Chọn giờ vào / giờ tan ca cụ thể */}
+                        <div style={{
+                          marginTop: 10,
+                          padding: '10px 12px',
+                          borderRadius: 10,
+                          backgroundColor: '#F8FAFC',
+                          border: '1px solid #E2E8F0',
+                          display: 'grid',
+                          gridTemplateColumns: '1fr 1fr',
+                          gap: 10
+                        }}>
+                          <div>
+                            <label style={{ display: 'block', fontSize: 11.5, fontWeight: 700, color: '#475569', marginBottom: 4 }}>
+                              Giờ vào làm
+                            </label>
+                            <input
+                              type="time"
+                              value={scheduleStartTime}
+                              min={companyShift?.shiftStart}
+                              max={companyShift?.shiftEnd}
+                              onChange={(e) => {
+                                const nextStart = e.target.value;
+                                setScheduleStartTime(nextStart);
+                                const matched = companyShift?.availableShifts.find(s => s.startTime === nextStart && s.endTime === scheduleEndTime);
+                                setScheduleShift(matched ? matched.code : 'CUSTOM');
+                              }}
+                              style={{
+                                width: '100%',
+                                padding: '8px 10px',
+                                borderRadius: 8,
+                                border: '1px solid #CBD5E1',
+                                fontSize: 13.5,
+                                fontWeight: 700,
+                                color: '#0F172A',
+                                backgroundColor: '#FFFFFF',
+                                boxSizing: 'border-box'
+                              }}
+                            />
+                          </div>
+                          <div>
+                            <label style={{ display: 'block', fontSize: 11.5, fontWeight: 700, color: '#475569', marginBottom: 4 }}>
+                              Giờ tan ca
+                            </label>
+                            <input
+                              type="time"
+                              value={scheduleEndTime}
+                              min={companyShift?.shiftStart}
+                              max={companyShift?.shiftEnd}
+                              onChange={(e) => {
+                                const nextEnd = e.target.value;
+                                setScheduleEndTime(nextEnd);
+                                const matched = companyShift?.availableShifts.find(s => s.startTime === scheduleStartTime && s.endTime === nextEnd);
+                                setScheduleShift(matched ? matched.code : 'CUSTOM');
+                              }}
+                              style={{
+                                width: '100%',
+                                padding: '8px 10px',
+                                borderRadius: 8,
+                                border: '1px solid #CBD5E1',
+                                fontSize: 13.5,
+                                fontWeight: 700,
+                                color: '#0F172A',
+                                backgroundColor: '#FFFFFF',
+                                boxSizing: 'border-box'
+                              }}
+                            />
+                          </div>
                         </div>
                       </div>
 
@@ -3378,11 +3518,16 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
                             const todayStr = getQuickScheduleDate(0);
                             const isToday = s.workDate.split('T')[0] === todayStr;
                             const isPast = s.workDate.split('T')[0] < todayStr;
+                            const timeSuffix = s.startTime && s.endTime ? ` (${s.startTime}-${s.endTime})` : '';
                             const shiftInfo = s.shiftCode === 'MORNING'
-                              ? { label: 'Ca sáng (4h)', bg: '#FEF3C7', color: '#B45309' }
+                              ? { label: `Ca sáng${timeSuffix}`, bg: '#FEF3C7', color: '#B45309' }
                               : s.shiftCode === 'AFTERNOON'
-                              ? { label: 'Ca chiều (4h)', bg: '#F3E8FF', color: '#7E22CE' }
-                              : { label: 'Cả ngày (8h)', bg: '#EFF6FF', color: '#1D4ED8' };
+                              ? { label: `Ca chiều${timeSuffix}`, bg: '#F3E8FF', color: '#7E22CE' }
+                              : s.shiftCode === 'EVENING'
+                              ? { label: `Ca tối${timeSuffix}`, bg: '#EDE9FE', color: '#6D28D9' }
+                              : s.shiftCode === 'CUSTOM'
+                              ? { label: `Ca riêng${timeSuffix}`, bg: '#CCFBF1', color: '#0F766E' }
+                              : { label: `${companyShift?.availableShifts.find(o => o.code === 'FULL')?.label || 'Cả ngày'}${timeSuffix}`, bg: '#EFF6FF', color: '#1D4ED8' };
 
                             return (
                               <div

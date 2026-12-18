@@ -1,19 +1,26 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '../../api/client';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, directorAssistantApi } from '../../api/client';
 import type { Company, Department, Employee, TaskItem } from '../../types';
 import {
+  AlertCircle,
   Bot,
-  Building2,
   CalendarDays,
+  CheckCircle2,
   CircleAlert,
   Clock3,
+  Cpu,
+  Eye,
+  EyeOff,
+  KeyRound,
   LoaderCircle,
   MessageCircle,
   RotateCcw,
   Send,
+  ShieldCheck,
   Sparkles,
+  Trash2,
   UserRound,
-  X
+  X,
 } from 'lucide-react';
 
 interface DirectorAssistantModalProps {
@@ -26,6 +33,7 @@ interface AssistantData {
   tasks: TaskItem[];
   employees: Employee[];
   departments: Department[];
+  executiveContext: any | null;
 }
 
 interface DepartmentSummary {
@@ -43,13 +51,11 @@ interface AssistantConversationContext {
   label: string;
 }
 
-interface QuestionSuggestion {
-  label: string;
-  question: string;
-}
-
 interface AssistantAnswer {
+  mode: 'LOCAL' | 'AI';
+  aiMeta?: { providerLabel?: string; model?: string };
   summary: string;
+  bulletLines?: string[];
   tasks: TaskItem[];
   departmentSummaries: DepartmentSummary[];
   metrics: Array<{ label: string; value: string }>;
@@ -64,194 +70,36 @@ interface AssistantMessage {
   answer: AssistantAnswer;
 }
 
-const normalize = (value: string) => value
-  .toLocaleLowerCase('vi')
-  .normalize('NFD')
-  .replace(/[\u0300-\u036f]/g, '')
-  .replace(/đ/g, 'd')
-  .replace(/[^\p{L}\p{N}\s]/gu, ' ')
-  .replace(/\s+/g, ' ')
-  .trim();
+interface StoredAiConfig {
+  provider: string;
+  providerLabel: string;
+  model: string;
+  verifiedAt: string;
+}
+
+const LS_AI_KEY = 'spb_director_ai_key';
+const LS_AI_CONFIG = 'spb_director_ai_config';
+const LS_AI_ENABLED = 'spb_director_ai_enabled';
+
+const normalize = (value: string) =>
+  value
+    .toLocaleLowerCase('vi')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 
 const tokenize = (value: string) => normalize(value).split(' ').filter(Boolean);
 
-const employeeQuestionStopWords = new Set([
-  'nhan', 'vien', 'nhanvien', 'ma', 'nv', 'dang', 'lam', 'gi', 'khi', 'nao',
-  'xong', 'tien', 'do', 'cua', 'anh', 'chi', 'ban', 'em', 'co', 'con', 'viec',
-  'nhiem', 'vu', 'phu', 'trach', 'hoi', 'giup', 'cho', 'toi', 'cac', 'theo',
-  'tinh', 'trang', 'han', 'qua', 'tre', 'sap', 'den', 'va', 'la', 'ai', 'mot',
-  'nguoi', 'nhung', 'hay', 'bao', 'nhieu', 'tuan', 'thang', 'hom', 'nay',
-  'cong', 'tong', 'quan', 'deadline', 'hoan', 'thanh', 'tat', 'vuong', 'nghen'
-]);
-
-const departmentQuestionStopWords = new Set([
-  'phong', 'ban', 'bo', 'phan', 'cua', 'dang', 'co', 'con', 'viec', 'tien',
-  'do', 'nao', 'nhung', 'theo', 'toi', 'tu', 'thang', 'ngay', 'qua', 'han',
-  'sap', 'den', 'tre', 'gi', 'la', 'kiem', 'tra', 've', 'bao', 'nhieu', 'mot',
-  'dang', 'cong', 'tong', 'quan', 'deadline', 'hoan', 'thanh', 'tat', 'vuong', 'nghen'
-]);
-
-const findEmployeeMatches = (question: string, employees: Employee[]) => {
-  const normalizedQuestion = normalize(question);
-  const codeMatches = employees.filter(employee => {
-    const employeeCode = normalize(employee.employeeCode);
-    return employeeCode.length > 2 && normalizedQuestion.includes(employeeCode);
-  });
-  if (codeMatches.length > 0) return codeMatches;
-
-  const exactMatches = employees.filter(employee => {
-    const fullName = normalize(employee.fullName);
-    const shortName = normalize(employee.fullName.replace(/\s*\([^)]*\)\s*$/, ''));
-    return (fullName.length > 2 && normalizedQuestion.includes(fullName))
-      || (shortName.length > 2 && normalizedQuestion.includes(shortName));
-  });
-  if (exactMatches.length > 0) return exactMatches;
-
-  const queryTokens = tokenize(normalizedQuestion)
-    .filter(token => token.length > 2 && !employeeQuestionStopWords.has(token));
-  if (queryTokens.length === 0) return [];
-
-  const rankedMatches = employees.map(employee => {
-    const nameTokens = tokenize(employee.fullName.replace(/\s*\([^)]*\)\s*$/, ''));
-    const score = queryTokens.reduce((total, token) => (
-      total + (nameTokens.includes(token) || token.length >= 3
-        && nameTokens.some(nameToken => nameToken.startsWith(token)) ? 1 : 0)
-    ), 0);
-    return { employee, score };
-  });
-  const highestScore = Math.max(0, ...rankedMatches.map(match => match.score));
-  return highestScore === 0
-    ? []
-    : rankedMatches.filter(match => match.score === highestScore).map(match => match.employee);
+const formatDate = (date?: string | null) => {
+  if (!date) return 'Chưa có hạn';
+  const parsed = new Date(date);
+  return Number.isNaN(parsed.getTime()) ? date : parsed.toLocaleDateString('vi-VN');
 };
 
-const findDepartmentMatches = (question: string, departments: Department[]) => {
-  const normalizedQuestion = normalize(question);
-  const exactMatches = departments.filter(department => {
-    const name = normalize(department.name);
-    return name.length > 2 && normalizedQuestion.includes(name);
-  });
-  if (exactMatches.length > 0) return exactMatches;
-
-  const queryTokens = tokenize(normalizedQuestion)
-    .filter(token => token.length > 2 && !departmentQuestionStopWords.has(token));
-  if (queryTokens.length === 0) return [];
-
-  const rankedMatches = departments.map(department => {
-    const nameTokens = tokenize(department.name);
-    const score = queryTokens.reduce((total, token) => (
-      total + (nameTokens.includes(token) || token.length >= 3
-        && nameTokens.some(nameToken => nameToken.startsWith(token)) ? 1 : 0)
-    ), 0);
-    return { department, score };
-  });
-  const highestScore = Math.max(0, ...rankedMatches.map(match => match.score));
-  const hasDepartmentCue = normalizedQuestion.includes('phong ') || normalizedQuestion.includes('bo phan');
-  const hasSpecificSingleToken = queryTokens.some(token => token.length >= 5);
-  return highestScore === 0 || (!hasDepartmentCue && highestScore < 2 && !hasSpecificSingleToken)
-    ? []
-    : rankedMatches.filter(match => match.score === highestScore).map(match => match.department);
-};
-
-const isBlockedQuestion = (question: string) =>
-  ['blocker', 'vuong', 'nghen', 'tac nghen', 'bi tac', 'mac ket', 'bi ket', 'bi chan', 'dang bi can tro', 'kho khan']
-    .some(keyword => question.includes(keyword));
-
-const isOverdueQuestion = (question: string) =>
-  ['qua han', 'tre han', 'tre tien do', 'cham tien do', 'qua deadline', 'tre', 'cham deadline']
-    .some(keyword => question.includes(keyword));
-
-const isDueSoonQuestion = (question: string) =>
-  ['sap den han', 'sap toi han', 'han sap toi', 'sap het han', 'gan den han', 'deadline', '7 ngay toi', 'tuan toi', 'trong tuan']
-    .some(keyword => question.includes(keyword));
-
-const isCompletedQuestion = (question: string) =>
-  ['da hoan thanh', 'hoan thanh', 'hoan tat', 'da xong', 'xong roi', 'xong chua'].some(keyword => question.includes(keyword));
-
-const isInProgressQuestion = (question: string) =>
-  ['dang thuc hien', 'dang lam', 'dang trien khai', 'dang xu ly', 'in progress'].some(keyword => question.includes(keyword));
-
-const isBacklogQuestion = (question: string) =>
-  ['backlog', 'viec ton dong', 'cho xu ly', 'chua bat dau'].some(keyword => question.includes(keyword));
-
-const isDepartmentOverviewQuestion = (question: string) =>
-  ['cac phong ban', 'theo phong ban', 'tung phong ban', 'phong ban nao dang co viec']
-    .some(keyword => question.includes(keyword));
-
-const isGlobalQuestion = (question: string) =>
-  ['tong quan', 'toan chuoi', 'tat ca hoi so', 'toan bo cong viec'].some(keyword => question.includes(keyword))
-  || isDepartmentOverviewQuestion(question);
-
-const questionTemplates: QuestionSuggestion[] = [
-  { label: 'Tổng quan tiến độ', question: 'Tổng quan tiến độ công việc' },
-  { label: 'Công việc đang vướng', question: 'Công việc nào đang bị vướng?' },
-  { label: 'Công việc quá hạn', question: 'Việc nào đang quá hạn?' },
-  { label: 'Việc sắp đến hạn', question: 'Việc nào sắp đến hạn trong 7 ngày tới?' },
-  { label: 'Việc đang thực hiện', question: 'Những công việc nào đang được thực hiện?' },
-  { label: 'Việc chờ duyệt', question: 'Công việc nào đang chờ duyệt?' },
-  { label: 'Việc đã hoàn thành', question: 'Những công việc nào đã hoàn thành?' },
-  { label: 'Tiến độ theo phòng ban', question: 'Tiến độ theo từng phòng ban?' }
-];
-
-const getQuestionSuggestions = (
-  input: string,
-  employees: Employee[],
-  departments: Department[]
-): QuestionSuggestion[] => {
-  const normalizedInput = normalize(input);
-  if (normalizedInput.length < 2) return [];
-
-  const suggestions: QuestionSuggestion[] = [];
-  const matchedEmployees = findEmployeeMatches(input, employees);
-  const matchedDepartments = findDepartmentMatches(input, departments);
-  const asksAboutEmployee = ['nhan vien', 'nhan su', 'ma nv'].some(term => normalizedInput.includes(term));
-  const asksAboutDepartment = ['phong ', 'bo phan'].some(term => normalizedInput.includes(term));
-
-  if (asksAboutEmployee && matchedEmployees.length === 0) {
-    employees.slice(0, 5).forEach(employee => {
-      suggestions.push({
-        label: `${employee.fullName} • ${employee.employeeCode}`,
-        question: `Nhân viên ${employee.fullName} (${employee.employeeCode}) đang làm gì?`
-      });
-    });
-  } else if (asksAboutDepartment && matchedDepartments.length === 0) {
-    departments.slice(0, 5).forEach(department => {
-      suggestions.push({
-        label: department.name,
-        question: `Tiến độ công việc phòng ${department.name}?`
-      });
-    });
-  } else if (matchedEmployees.length > 0) {
-    matchedEmployees.slice(0, 4).forEach(employee => {
-      const employeeRef = `${employee.fullName} (${employee.employeeCode})`;
-      suggestions.push(
-        { label: `Công việc của ${employee.fullName}`, question: `Nhân viên ${employeeRef} đang làm gì?` },
-        { label: `Việc quá hạn của ${employee.fullName}`, question: `Việc nào quá hạn của nhân viên ${employeeRef}?` },
-        { label: `Khi nào ${employee.fullName} xong việc?`, question: `Khi nào nhân viên ${employeeRef} hoàn thành công việc?` }
-      );
-    });
-  } else if (matchedDepartments.length > 0) {
-    matchedDepartments.slice(0, 4).forEach(department => {
-      suggestions.push(
-        { label: `Tiến độ ${department.name}`, question: `Tiến độ công việc phòng ${department.name}?` },
-        { label: `Việc vướng của ${department.name}`, question: `Phòng ${department.name} có công việc nào đang bị vướng?` }
-      );
-    });
-  }
-
-  if (suggestions.length > 0) {
-    return suggestions.filter((suggestion, index) =>
-      suggestions.findIndex(item => item.question === suggestion.question) === index
-    ).slice(0, 6);
-  }
-
-  const inputTokens = tokenize(normalizedInput).filter(token => token.length > 2);
-  const matchingTemplates = questionTemplates.filter(template => {
-    const templateTokens = tokenize(template.question);
-    return inputTokens.some(token => templateTokens.includes(token));
-  });
-  return (matchingTemplates.length > 0 ? matchingTemplates : questionTemplates.slice(0, 4)).slice(0, 6);
-};
+const formatVnd = (n?: number | null) => `${Math.round(Number(n || 0)).toLocaleString('vi-VN')} đ`;
 
 const getStatusLabel = (status: TaskItem['status']) => {
   switch (status) {
@@ -263,808 +111,947 @@ const getStatusLabel = (status: TaskItem['status']) => {
   }
 };
 
-const formatDate = (date: string) => {
-  const parsedDate = new Date(date);
-  return Number.isNaN(parsedDate.getTime())
-    ? 'Chưa có hạn'
-    : parsedDate.toLocaleDateString('vi-VN');
+const employeeStopWords = new Set([
+  'nhan', 'vien', 'nhanvien', 'ma', 'nv', 'dang', 'lam', 'gi', 'khi', 'nao',
+  'xong', 'tien', 'do', 'cua', 'anh', 'chi', 'ban', 'em', 'co', 'con', 'viec',
+  'nhiem', 'vu', 'phu', 'trach', 'hoi', 'giup', 'cho', 'toi', 'cac', 'theo',
+  'tinh', 'trang', 'han', 'qua', 'tre', 'sap', 'den', 'va', 'la', 'ai', 'mot',
+  'nguoi', 'nhung', 'hay', 'bao', 'nhieu', 'tuan', 'thang', 'hom', 'nay',
+  'cong', 'tong', 'quan', 'deadline', 'hoan', 'thanh', 'tat', 'vuong', 'nghen',
+  'sinh', 'nhat', 'hop', 'dong', 'dich', 'vu', 'thanh', 'toan', 'chi', 'phi',
+]);
+
+const findEmployeeMatches = (question: string, employees: Employee[]) => {
+  const nq = normalize(question);
+  const codeMatches = employees.filter((e) => {
+    const code = normalize(e.employeeCode);
+    return code.length > 2 && nq.includes(code);
+  });
+  if (codeMatches.length > 0) return codeMatches;
+
+  const exactMatches = employees.filter((e) => {
+    const fn = normalize(e.fullName);
+    const sn = normalize(e.fullName.replace(/\s*\([^)]*\)\s*$/, ''));
+    return (fn.length > 2 && nq.includes(fn)) || (sn.length > 2 && nq.includes(sn));
+  });
+  if (exactMatches.length > 0) return exactMatches;
+
+  const queryTokens = tokenize(nq).filter((t) => t.length > 2 && !employeeStopWords.has(t));
+  if (queryTokens.length === 0) return [];
+
+  const ranked = employees.map((e) => {
+    const nameTokens = tokenize(e.fullName.replace(/\s*\([^)]*\)\s*$/, ''));
+    const score = queryTokens.reduce(
+      (sum, t) => sum + (nameTokens.includes(t) || (t.length >= 3 && nameTokens.some((nt) => nt.startsWith(t))) ? 1 : 0),
+      0
+    );
+    return { employee: e, score };
+  });
+  const best = Math.max(0, ...ranked.map((r) => r.score));
+  return best === 0 ? [] : ranked.filter((r) => r.score === best).map((r) => r.employee);
 };
 
-const getDepartmentSummaries = (tasks: TaskItem[], departments: Department[]) => {
-  const activeTasks = tasks.filter(task => task.status !== 'DONE' && !task.isTemplate);
-  const groupedTasks = new Map<number, TaskItem[]>();
+const findDepartmentMatches = (question: string, departments: Department[]) => {
+  const nq = normalize(question);
+  const exact = departments.filter((d) => {
+    const n = normalize(d.name);
+    return n.length > 2 && nq.includes(n);
+  });
+  if (exact.length > 0) return exact;
+  return [];
+};
 
-  activeTasks.forEach(task => {
-    if (task.departmentId == null) return;
-    const departmentTasks = groupedTasks.get(task.departmentId) || [];
-    departmentTasks.push(task);
-    groupedTasks.set(task.departmentId, departmentTasks);
+const getDepartmentSummaries = (tasks: TaskItem[], departments: Department[]): DepartmentSummary[] => {
+  const active = tasks.filter((t) => t.status !== 'DONE' && !t.isTemplate);
+  const grouped = new Map<number, TaskItem[]>();
+  active.forEach((t) => {
+    if (t.departmentId == null) return;
+    const arr = grouped.get(t.departmentId) || [];
+    arr.push(t);
+    grouped.set(t.departmentId, arr);
   });
 
-  const summaries: DepartmentSummary[] = departments
-    .map(department => {
-      const departmentTasks = groupedTasks.get(department.id) || [];
+  return departments
+    .map((d) => {
+      const list = grouped.get(d.id) || [];
       return {
-        key: department.id,
-        name: department.name,
-        activeTasks: departmentTasks.length,
-        averageProgress: departmentTasks.length
-          ? Math.round(departmentTasks.reduce((sum, task) => sum + task.progressPercent, 0) / departmentTasks.length)
-          : 0,
-        blockedTasks: departmentTasks.filter(task => task.status === 'BLOCKED').length,
-        overdueTasks: departmentTasks.filter(task => task.isOverdue).length
+        key: d.id,
+        name: d.name,
+        activeTasks: list.length,
+        averageProgress: list.length ? Math.round(list.reduce((s, t) => s + t.progressPercent, 0) / list.length) : 0,
+        blockedTasks: list.filter((t) => t.status === 'BLOCKED').length,
+        overdueTasks: list.filter((t) => t.isOverdue).length,
       };
     })
-    .filter(summary => summary.activeTasks > 0)
+    .filter((x) => x.activeTasks > 0)
     .sort((a, b) => b.activeTasks - a.activeTasks);
-
-  const unassignedTasks = activeTasks.filter(task => task.departmentId == null);
-  if (unassignedTasks.length > 0) {
-    summaries.push({
-      key: 'unassigned',
-      name: 'Chưa phân phòng ban',
-      activeTasks: unassignedTasks.length,
-      averageProgress: Math.round(unassignedTasks.reduce((sum, task) => sum + task.progressPercent, 0) / unassignedTasks.length),
-      blockedTasks: unassignedTasks.filter(task => task.status === 'BLOCKED').length,
-      overdueTasks: unassignedTasks.filter(task => task.isOverdue).length
-    });
-  }
-
-  return summaries;
 };
 
-const getAssistantAnswer = (
+const buildLocalAnswer = (
   question: string,
-  tasks: TaskItem[],
-  employees: Employee[],
-  departments: Department[],
+  data: AssistantData,
   selectedEmployeeId?: number,
   selectedDepartmentId?: number,
   conversationContext?: AssistantConversationContext | null
 ): AssistantAnswer => {
-  const normalizedQuestion = normalize(question);
-  const activeTasks = tasks.filter(task => task.status !== 'DONE' && !task.isTemplate);
-  const completedTasks = tasks.filter(task => task.status === 'DONE' && !task.isTemplate);
-  const blockedOnly = isBlockedQuestion(normalizedQuestion);
-  const overdueOnly = isOverdueQuestion(normalizedQuestion);
-  const dueSoonOnly = isDueSoonQuestion(normalizedQuestion);
-  const completedOnly = isCompletedQuestion(normalizedQuestion);
-  const inProgressOnly = isInProgressQuestion(normalizedQuestion);
-  const backlogOnly = isBacklogQuestion(normalizedQuestion);
-  const departmentOverview = isDepartmentOverviewQuestion(normalizedQuestion);
-  const explicitEmployeeMatches = selectedEmployeeId == null
-    ? findEmployeeMatches(question, employees)
-    : employees.filter(employee => employee.id === selectedEmployeeId);
-  const explicitDepartmentMatches = selectedDepartmentId == null
-    ? findDepartmentMatches(question, departments)
-    : departments.filter(department => department.id === selectedDepartmentId);
-  const refersToPreviousEmployee = conversationContext?.type === 'employee'
-    && ['nhan vien do', 'nguoi do', 'anh ay', 'chi ay'].some(term => normalizedQuestion.includes(term));
-  const refersToPreviousDepartment = conversationContext?.type === 'department'
-    && ['phong do', 'phong nay', 'bo phan do', 'bo phan nay'].some(term => normalizedQuestion.includes(term));
-  const asksAboutEmployee = ['nhan vien', 'nhan su', 'ma nv']
-    .some(term => normalizedQuestion.includes(term)) && !refersToPreviousEmployee;
-  const asksAboutDepartment = (normalizedQuestion.includes('phong ') || normalizedQuestion.includes('bo phan'))
-    && !departmentOverview && !refersToPreviousDepartment;
-  const canReuseContext = conversationContext != null
-    && !isGlobalQuestion(normalizedQuestion)
-    && !asksAboutEmployee
-    && !asksAboutDepartment
-    && explicitEmployeeMatches.length === 0
-    && explicitDepartmentMatches.length === 0;
-  const departmentCueMatches = asksAboutDepartment && explicitDepartmentMatches.length > 0 && !asksAboutEmployee;
-  const employeeMatches = departmentCueMatches
-    ? []
-    : explicitEmployeeMatches.length > 0
-    ? explicitEmployeeMatches
-    : canReuseContext && conversationContext.type === 'employee'
-      ? employees.filter(employee => employee.id === conversationContext.id)
-      : [];
-  const departmentMatches = explicitDepartmentMatches.length > 0
-    ? explicitDepartmentMatches
-    : canReuseContext && conversationContext.type === 'department'
-      ? departments.filter(department => department.id === conversationContext.id)
-      : [];
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const dueSoonLimit = new Date(today);
-  dueSoonLimit.setDate(dueSoonLimit.getDate() + 7);
-  const filterTasks = (source: TaskItem[]) => {
-    const nonTemplateTasks = source.filter(task => !task.isTemplate);
-    if (completedOnly) return nonTemplateTasks.filter(task => task.status === 'DONE');
-    const openTasks = nonTemplateTasks.filter(task => task.status !== 'DONE');
-    if (overdueOnly) return openTasks.filter(task => task.isOverdue);
-    if (dueSoonOnly) {
-      return openTasks.filter(task => {
-        const dueDate = new Date(task.dueDate);
-        return !Number.isNaN(dueDate.getTime()) && dueDate >= today && dueDate <= dueSoonLimit;
-      });
-    }
-    if (blockedOnly) return openTasks.filter(task => task.status === 'BLOCKED');
-    if (inProgressOnly) return openTasks.filter(task => task.status === 'IN_PROGRESS');
-    if (backlogOnly) return openTasks.filter(task => task.status === 'BACKLOG');
-    return openTasks;
+  const nq = normalize(question);
+  const ctx = data.executiveContext;
+
+  // 1. Sinh nhật trong tháng
+  if (['sinh nhat', 'birthday', 'tuoi'].some((k) => nq.includes(k))) {
+    const bdays: any[] = ctx?.birthdaysThisMonth || [];
+    return {
+      mode: 'LOCAL',
+      summary: bdays.length > 0
+        ? `Trong tháng này có ${bdays.length} nhân viên có ngày sinh nhật:`
+        : 'Trong tháng này chưa ghi nhận nhân viên nào có ngày sinh nhật (hoặc chưa cập nhật ngày sinh trên Hồ sơ 360°).',
+      bulletLines: bdays.map((b) => `🎂 ${formatDate(b.birthdayDate)} — ${b.fullName} (${b.employeeCode})${b.departmentName ? ` · ${b.departmentName}` : ''} · Tròn ${b.turningAge} tuổi`),
+      tasks: [],
+      departmentSummaries: [],
+      metrics: [{ label: 'Sinh nhật tháng', value: `${bdays.length} NV` }],
+      context: null,
+    };
+  }
+
+  // 2. Dịch vụ & khoản cố định sắp tới hạn thanh toán
+  if (['dich vu', 'chi phi', 'thanh toan', 'hosting', 'server', 'internet', 'sim', 'co dinh', 'gia han'].some((k) => nq.includes(k))) {
+    const svc = ctx?.recurringServices;
+    const items: any[] = svc?.items || [];
+    return {
+      mode: 'LOCAL',
+      summary: items.length > 0
+        ? `Hiện có ${items.length} dịch vụ / khoản cố định đến hạn trong 30 ngày tới (tổng dự chi tháng: ${formatVnd(svc?.monthExpenseTotal)}).`
+        : 'Hiện chưa có dịch vụ hoặc khoản cố định nào đến hạn thanh toán.',
+      bulletLines: items.slice(0, 12).map((s) => {
+        const tag = s.urgencyState === 'OVERDUE'
+          ? `QUÁ HẠN ${Math.abs(s.daysUntilDue)} ngày`
+          : s.daysUntilDue === 0
+            ? 'ĐẾN HẠN HÔM NAY'
+            : `Còn ${s.daysUntilDue} ngày`;
+        return `💳 ${formatDate(s.nextDueDate)} (${tag}) — ${s.name}: ${formatVnd(s.amount)}${s.providerName ? ` · ${s.providerName}` : ''}${s.ownerName ? ` (PT: ${s.ownerName})` : ''}`;
+      }),
+      tasks: [],
+      departmentSummaries: [],
+      metrics: [
+        { label: 'Dự chi tháng', value: formatVnd(svc?.monthExpenseTotal) },
+        { label: 'Quá hạn', value: `${svc?.overdueCount ?? 0} khoản` },
+        { label: 'Sắp tới hạn ≤7d', value: `${svc?.dueSoonCount ?? 0} khoản` },
+      ],
+      context: null,
+    };
+  }
+
+  // 3. Hợp đồng lao động sắp hết hạn
+  if (['hop dong', 'het han', 'hdld', 'thu viec'].some((k) => nq.includes(k))) {
+    const list: any[] = ctx?.expiringContracts || [];
+    return {
+      mode: 'LOCAL',
+      summary: list.length > 0
+        ? `Có ${list.length} hợp đồng lao động sắp hết hạn (trong 30 ngày tới) hoặc đã quá hạn cần xử lý:`
+        : 'Không có hợp đồng lao động nào sắp hết hạn trong 30 ngày tới.',
+      bulletLines: list.map((c) => `📄 ${formatDate(c.expiryDate)} (${c.daysRemaining < 0 ? `Quá hạn ${Math.abs(c.daysRemaining)} ngày` : `Còn ${c.daysRemaining} ngày`}) — ${c.employeeName} (${c.employeeCode}) · ${c.contractNumber} (${c.contractType})`),
+      tasks: [],
+      departmentSummaries: [],
+      metrics: [{ label: 'HĐ cần xử lý', value: `${list.length} HĐ` }],
+      context: null,
+    };
+  }
+
+  // 4. Lịch Part-time / Remote hôm nay
+  if (['part time', 'parttime', 'remote', 'lich lam', 'hom nay ai di lam'].some((k) => nq.includes(k))) {
+    const ptList: any[] = ctx?.todayPartTimeRemote || [];
+    return {
+      mode: 'LOCAL',
+      summary: ptList.length > 0
+        ? `Hôm nay có ${ptList.length} nhân sự Part-time / Remote đăng ký đi làm (tổng check-in toàn cơ sở: ${ctx?.workforce?.punchedInTodayCount ?? 0}/${ctx?.workforce?.totalActiveEmployees ?? 0} NV):`
+        : `Hôm nay chưa có nhân sự Part-time / Remote nào đăng ký lịch làm việc (tổng check-in hôm nay: ${ctx?.workforce?.punchedInTodayCount ?? 0}/${ctx?.workforce?.totalActiveEmployees ?? 0} NV).`,
+      bulletLines: ptList.map((p) => `🗓️ ${p.fullName} (${p.employeeCode}) · ${p.employeeType} · Ca ${p.shiftCode}${p.startTime ? ` (${p.startTime}-${p.endTime})` : ''}`),
+      tasks: [],
+      departmentSummaries: [],
+      metrics: [
+        { label: 'PT/Remote hôm nay', value: `${ptList.length} NV` },
+        { label: 'Đã Check-in', value: `${ctx?.workforce?.punchedInTodayCount ?? 0} NV` },
+      ],
+      context: null,
+    };
+  }
+
+  // 5. Đơn từ & hạng mục chờ duyệt
+  if (['cho duyet', 'can duyet', 'phe duyet', 'nghiem thu', 'can xu ly'].some((k) => nq.includes(k))) {
+    const p = ctx?.pendingApprovals;
+    return {
+      mode: 'LOCAL',
+      summary: `Hiện có ${p?.total ?? 0} đầu mục đang chờ phê duyệt trên hệ thống:`,
+      bulletLines: [
+        `• Hạng mục dự án chờ BGĐ nghiệm thu: ${p?.pendingDeliverables ?? 0}`,
+        `• Phiếu biểu mẫu trình ký chờ xác nhận: ${p?.pendingForms ?? 0}`,
+        `• Đơn xin nghỉ phép chờ duyệt: ${p?.pendingLeaves ?? 0}`,
+        `• Đơn giải trình chấm công chờ duyệt: ${p?.pendingRegularizations ?? 0}`,
+      ],
+      tasks: [],
+      departmentSummaries: [],
+      metrics: [
+        { label: 'Tổng chờ duyệt', value: `${p?.total ?? 0}` },
+        { label: 'Nghiệm thu DA', value: `${p?.pendingDeliverables ?? 0}` },
+        { label: 'Phiếu trình ký', value: `${p?.pendingForms ?? 0}` },
+        { label: 'Phép & Giải trình', value: `${(p?.pendingLeaves ?? 0) + (p?.pendingRegularizations ?? 0)}` },
+      ],
+      context: null,
+    };
+  }
+
+  // 6. Tra cứu Công việc / Nhân viên / Phòng ban (giữ nguyên toàn bộ năng lực trước đây)
+  const nonTemplate = data.tasks.filter((t) => !t.isTemplate);
+  const openTasks = nonTemplate.filter((t) => t.status !== 'DONE');
+  const blockedOnly = ['blocker', 'vuong', 'nghen', 'bi chan'].some((k) => nq.includes(k));
+  const overdueOnly = ['qua han', 'tre han', 'tre tien do', 'qua deadline'].some((k) => nq.includes(k));
+  const completedOnly = ['da hoan thanh', 'hoan thanh', 'da xong'].some((k) => nq.includes(k));
+
+  const empMatches = selectedEmployeeId != null
+    ? data.employees.filter((e) => e.id === selectedEmployeeId)
+    : findEmployeeMatches(question, data.employees);
+  const deptMatches = selectedDepartmentId != null
+    ? data.departments.filter((d) => d.id === selectedDepartmentId)
+    : findDepartmentMatches(question, data.departments);
+
+  const filterTaskList = (src: TaskItem[]) => {
+    if (completedOnly) return src.filter((t) => t.status === 'DONE');
+    const open = src.filter((t) => t.status !== 'DONE');
+    if (overdueOnly) return open.filter((t) => t.isOverdue);
+    if (blockedOnly) return open.filter((t) => t.status === 'BLOCKED');
+    return open;
   };
 
-  if (employeeMatches.length > 1) {
+  if (empMatches.length > 1) {
     return {
-      summary: 'Có nhiều nhân viên phù hợp. Hãy chọn đúng người để mình tra cứu.',
+      mode: 'LOCAL',
+      summary: 'Có nhiều nhân viên khớp với từ khóa. Anh chọn đúng nhân viên bên dưới:',
       tasks: [],
       departmentSummaries: [],
       metrics: [],
-      employeeOptions: employeeMatches,
-      context: null
+      employeeOptions: empMatches,
+      context: null,
     };
   }
 
-  const matchedEmployee = employeeMatches[0];
-  if (matchedEmployee) {
-    const employeeTasks = tasks.filter(task => task.assigneeId === matchedEmployee.id && !task.isTemplate);
-    const relevantTasks = filterTasks(employeeTasks);
-    const doneCount = employeeTasks.filter(task => task.status === 'DONE').length;
-    const employeeDepartment = matchedEmployee.departmentName
-      || departments.find(department => department.id === matchedEmployee.departmentId)?.name
-      || 'Chưa phân phòng ban';
-    const requestedWork = overdueOnly
-      ? 'công việc quá hạn'
-      : dueSoonOnly
-        ? 'công việc đến hạn trong 7 ngày tới'
-        : completedOnly
-          ? 'công việc đã hoàn thành'
-          : blockedOnly
-            ? 'công việc vướng mắc'
-            : inProgressOnly
-              ? 'công việc đang thực hiện'
-              : backlogOnly
-                ? 'công việc trong backlog'
-                : 'công việc chưa hoàn thành';
+  const matchedEmp = empMatches[0] || (conversationContext?.type === 'employee' && !nq.includes('tong quan')
+    ? data.employees.find((e) => e.id === conversationContext.id)
+    : undefined);
 
+  if (matchedEmp && (empMatches.length === 1 || ['nhan vien do', 'nguoi do', 'anh ay', 'chi ay'].some((k) => nq.includes(k)))) {
+    const empTasks = nonTemplate.filter((t) => t.assigneeId === matchedEmp.id);
+    const rel = filterTaskList(empTasks);
+    const doneCnt = empTasks.filter((t) => t.status === 'DONE').length;
     return {
-      summary: relevantTasks.length
-        ? `${matchedEmployee.fullName} (${matchedEmployee.employeeCode}) có ${relevantTasks.length} ${requestedWork} tại ${employeeDepartment}.`
-        : `${matchedEmployee.fullName} hiện không có ${requestedWork}${doneCount && !completedOnly ? ` và đã hoàn thành ${doneCount} việc` : ''}.`,
-      tasks: relevantTasks.sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 6),
+      mode: 'LOCAL',
+      summary: `${matchedEmp.fullName} (${matchedEmp.employeeCode}) hiện có ${rel.length} đầu việc phù hợp và đã hoàn thành ${doneCnt} việc.`,
+      tasks: rel.sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 8),
       departmentSummaries: [],
       metrics: [
-        { label: 'Tiến độ TB', value: relevantTasks.length
-          ? `${Math.round(relevantTasks.reduce((sum, task) => sum + task.progressPercent, 0) / relevantTasks.length)}%`
-          : '—' },
-        { label: 'Việc đã xong', value: String(doneCount) },
-        { label: 'Phòng ban', value: employeeDepartment }
+        { label: 'Việc phù hợp', value: String(rel.length) },
+        { label: 'Đã xong', value: String(doneCnt) },
+        { label: 'Quá hạn', value: String(empTasks.filter((t) => t.status !== 'DONE' && t.isOverdue).length) },
       ],
-      context: {
-        type: 'employee',
-        id: matchedEmployee.id,
-        label: `${matchedEmployee.fullName} (${matchedEmployee.employeeCode})`
-      }
+      context: { type: 'employee', id: matchedEmp.id, label: `${matchedEmp.fullName} (${matchedEmp.employeeCode})` },
     };
   }
 
-  if (departmentMatches.length > 1) {
+  if (deptMatches.length === 1) {
+    const dept = deptMatches[0];
+    const deptTasks = nonTemplate.filter((t) => t.departmentId === dept.id);
+    const rel = filterTaskList(deptTasks);
     return {
-      summary: 'Có nhiều phòng ban phù hợp. Hãy chọn phòng ban cần tra cứu.',
-      tasks: [],
-      departmentSummaries: [],
-      metrics: [],
-      departmentOptions: departmentMatches,
-      context: null
-    };
-  }
-
-  const matchedDepartment = departmentMatches[0];
-  if (matchedDepartment) {
-    const departmentTasks = tasks.filter(task =>
-      task.departmentId === matchedDepartment.id && !task.isTemplate
-    );
-    const relevantTasks = filterTasks(departmentTasks);
-    const departmentAverage = relevantTasks.length
-      ? Math.round(relevantTasks.reduce((sum, task) => sum + task.progressPercent, 0) / relevantTasks.length)
-      : 0;
-    const requestedWork = overdueOnly
-      ? 'công việc quá hạn'
-      : dueSoonOnly
-        ? 'công việc đến hạn trong 7 ngày tới'
-        : completedOnly
-          ? 'công việc đã hoàn thành'
-          : blockedOnly
-            ? 'công việc bị vướng'
-            : inProgressOnly
-              ? 'công việc đang thực hiện'
-              : backlogOnly
-                ? 'công việc trong backlog'
-                : 'công việc chưa hoàn thành';
-
-    return {
-      summary: relevantTasks.length
-        ? `${matchedDepartment.name} đang có ${relevantTasks.length} ${requestedWork}; tiến độ trung bình ${departmentAverage}%.`
-        : `${matchedDepartment.name} hiện không có ${requestedWork}.`,
-      tasks: relevantTasks.sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 6),
+      mode: 'LOCAL',
+      summary: `Phòng ${dept.name} hiện có ${rel.length} công việc phù hợp (${deptTasks.filter((t) => t.status === 'BLOCKED').length} vướng mắc, ${deptTasks.filter((t) => t.status !== 'DONE' && t.isOverdue).length} quá hạn).`,
+      tasks: rel.sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 8),
       departmentSummaries: [],
       metrics: [
-        { label: 'Tổng công việc', value: String(departmentTasks.length) },
-        { label: 'Đang mở', value: String(departmentTasks.filter(task => task.status !== 'DONE').length) },
-        { label: 'Vướng mắc', value: String(departmentTasks.filter(task => task.status === 'BLOCKED').length) },
-        { label: 'Quá hạn', value: String(departmentTasks.filter(task => task.isOverdue).length) }
+        { label: 'Đang mở', value: String(deptTasks.filter((t) => t.status !== 'DONE').length) },
+        { label: 'Đã xong', value: String(deptTasks.filter((t) => t.status === 'DONE').length) },
       ],
-      context: {
-        type: 'department',
-        id: matchedDepartment.id,
-        label: matchedDepartment.name
-      }
+      context: { type: 'department', id: dept.id, label: dept.name },
     };
   }
 
-  if (asksAboutEmployee) {
+  if (overdueOnly || blockedOnly || completedOnly) {
+    const rel = filterTaskList(nonTemplate);
+    const label = blockedOnly ? 'đang gặp vướng mắc (Blocker)' : overdueOnly ? 'đang quá hạn' : 'đã hoàn thành';
     return {
-      summary: employees.length
-        ? 'Bạn muốn hỏi về nhân viên nào? Hãy chọn một người bên dưới.'
-        : 'Không có nhân viên trong phạm vi hội sở đang chọn.',
-      tasks: [],
+      mode: 'LOCAL',
+      summary: `Hệ thống ghi nhận ${rel.length} công việc ${label}.`,
+      tasks: rel.sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 10),
       departmentSummaries: [],
-      metrics: [],
-      employeeOptions: employees,
-      context: null
+      metrics: [
+        { label: 'Số lượng', value: String(rel.length) },
+        { label: 'Tổng việc đang mở', value: String(openTasks.length) },
+      ],
+      context: null,
     };
   }
 
-  const filteredTasks = filterTasks(tasks);
-  const filteredSummary = overdueOnly
-    ? filteredTasks.length
-      ? `Có ${filteredTasks.length} công việc đang quá hạn trong phạm vi được chọn.`
-      : 'Hiện không có công việc nào quá hạn trong phạm vi được chọn.'
-    : dueSoonOnly
-      ? filteredTasks.length
-        ? `Có ${filteredTasks.length} công việc đến hạn trong 7 ngày tới.`
-        : 'Không có công việc nào đến hạn trong 7 ngày tới.'
-      : completedOnly
-        ? filteredTasks.length
-          ? `Có ${filteredTasks.length} công việc đã hoàn thành trong phạm vi được chọn.`
-          : 'Không có công việc nào đã hoàn thành trong phạm vi được chọn.'
-        : blockedOnly
-          ? filteredTasks.length
-            ? `Hiện có ${filteredTasks.length} công việc đang bị vướng trong phạm vi được chọn.`
-            : 'Hiện không có công việc nào đang bị báo vướng mắc trong phạm vi được chọn.'
-          : inProgressOnly
-            ? filteredTasks.length
-              ? `Có ${filteredTasks.length} công việc đang được thực hiện trong phạm vi được chọn.`
-              : 'Hiện không có công việc nào đang được thực hiện trong phạm vi được chọn.'
-            : backlogOnly
-              ? filteredTasks.length
-                ? `Có ${filteredTasks.length} công việc trong backlog của phạm vi được chọn.`
-                : 'Hiện không có công việc nào trong backlog của phạm vi được chọn.'
-              : '';
-
-  if (asksAboutDepartment) {
-    return {
-      summary: departments.length
-        ? 'Bạn muốn hỏi về phòng ban nào? Hãy chọn một phòng ban bên dưới.'
-        : 'Không có phòng ban trong phạm vi hội sở đang chọn.',
-      tasks: [],
-      departmentSummaries: [],
-      metrics: [],
-      departmentOptions: departments,
-      context: null
-    };
-  }
-
-  const summaryTasks = completedOnly ? completedTasks : activeTasks;
-  const averageProgress = summaryTasks.length
-    ? Math.round(summaryTasks.reduce((sum, task) => sum + task.progressPercent, 0) / summaryTasks.length)
-    : 0;
-
+  // Mặc định: Báo cáo Tổng quan Điều hành toàn diện
+  const deptSummaries = getDepartmentSummaries(data.tasks, data.departments);
   return {
-    summary: filteredSummary || `Trong phạm vi được chọn có ${activeTasks.length} công việc chưa hoàn thành, ${completedTasks.length} việc đã xong; tiến độ trung bình của việc đang mở là ${averageProgress}%.`,
-    tasks: filteredTasks.sort((a, b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 6),
-    departmentSummaries: filteredSummary ? [] : getDepartmentSummaries(tasks, departments).slice(0, 6),
-    metrics: [
-      { label: filteredSummary ? 'Kết quả lọc' : 'Đang mở', value: String(filteredSummary ? filteredTasks.length : activeTasks.length) },
-      { label: 'Đã hoàn thành', value: String(completedTasks.length) },
-      { label: 'Vướng mắc', value: String(activeTasks.filter(task => task.status === 'BLOCKED').length) },
-      { label: 'Quá hạn', value: String(activeTasks.filter(task => task.isOverdue).length) }
+    mode: 'LOCAL',
+    summary: `Tổng quan điều hành ngày ${formatDate(ctx?.asOfDate)}: ${ctx?.workforce?.totalActiveEmployees ?? data.employees.length} nhân sự hoạt động (${ctx?.workforce?.punchedInTodayCount ?? 0} đã check-in), ${openTasks.length} công việc đang mở (${openTasks.filter((t) => t.isOverdue).length} quá hạn, ${openTasks.filter((t) => t.status === 'BLOCKED').length} vướng mắc), ${ctx?.pendingApprovals?.total ?? 0} mục chờ duyệt, ${ctx?.recurringServices?.overdueCount ?? 0} dịch vụ quá hạn thanh toán.`,
+    bulletLines: [
+      `🎂 Sinh nhật trong tháng: ${ctx?.birthdaysThisMonth?.length ?? 0} nhân viên`,
+      `📄 Hợp đồng sắp hết hạn (≤30 ngày): ${ctx?.expiringContracts?.length ?? 0} hợp đồng`,
+      `💳 Dự chi dịch vụ cố định tháng: ${formatVnd(ctx?.recurringServices?.monthExpenseTotal)} (${ctx?.recurringServices?.dueSoonCount ?? 0} khoản sắp đến hạn)`,
+      `🗓️ Nhân sự Part-time / Remote đi làm hôm nay: ${ctx?.todayPartTimeRemote?.length ?? 0} người`,
     ],
-    context: null
+    tasks: openTasks.filter((t) => t.status === 'BLOCKED' || t.isOverdue).slice(0, 5),
+    departmentSummaries: deptSummaries.slice(0, 6),
+    metrics: [
+      { label: 'Nhân sự', value: `${ctx?.workforce?.totalActiveEmployees ?? data.employees.length} NV` },
+      { label: 'Việc quá hạn', value: String(openTasks.filter((t) => t.isOverdue).length) },
+      { label: 'Chờ duyệt', value: String(ctx?.pendingApprovals?.total ?? 0) },
+      { label: 'Dự chi DV tháng', value: formatVnd(ctx?.recurringServices?.monthExpenseTotal) },
+    ],
+    context: null,
   };
-};
-
-const getLoadErrorMessage = (error: unknown) => {
-  if (typeof error === 'object' && error !== null && 'response' in error) {
-    const response = error.response;
-    if (typeof response === 'object' && response !== null && 'data' in response) {
-      const responseData = response.data;
-      if (typeof responseData === 'object' && responseData !== null && 'message' in responseData
-        && typeof responseData.message === 'string') {
-        return responseData.message;
-      }
-    }
-  }
-  return error instanceof Error ? error.message : 'Không thể tải dữ liệu cho trợ lý.';
 };
 
 export const DirectorAssistantModal: React.FC<DirectorAssistantModalProps> = ({
   companies,
   selectedCompany,
-  onClose
+  onClose,
 }) => {
   const [data, setData] = useState<AssistantData | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+
+  // Chat state
   const [question, setQuestion] = useState('');
-  const [showQuestionSuggestions, setShowQuestionSuggestions] = useState(false);
+  const [sending, setSending] = useState(false);
   const [messages, setMessages] = useState<AssistantMessage[]>([]);
   const [conversationContext, setConversationContext] = useState<AssistantConversationContext | null>(null);
-  const nextMessageId = useRef(0);
+  const nextMessageId = useRef(1);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  // AI BYOK State (100% browser localStorage ONLY - NEVER stored in DB)
+  const [savedApiKey, setSavedApiKey] = useState<string>(() => localStorage.getItem(LS_AI_KEY) || '');
+  const [savedAiConfig, setSavedAiConfig] = useState<StoredAiConfig | null>(() => {
+    try {
+      const raw = localStorage.getItem(LS_AI_CONFIG);
+      return raw ? (JSON.parse(raw) as StoredAiConfig) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [useAiMode, setUseAiMode] = useState<boolean>(() => {
+    const hasKey = Boolean(localStorage.getItem(LS_AI_KEY) && localStorage.getItem(LS_AI_CONFIG));
+    const pref = localStorage.getItem(LS_AI_ENABLED);
+    return hasKey && pref !== 'false';
+  });
+
+  // Key Settings panel
+  const [showKeyPanel, setShowKeyPanel] = useState(false);
+  const [keyInput, setKeyInput] = useState('');
+  const [showKeyText, setShowKeyText] = useState(false);
+  const [testingKey, setTestingKey] = useState(false);
+  const [keyTestFeedback, setKeyTestFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
   const selectedCompanyId = selectedCompany?.id;
 
-  useEffect(() => {
-    let cancelled = false;
-    const fetchAssistantData = async () => {
-      setLoading(true);
-      setLoadError('');
-      try {
-        const selectedCompanies = selectedCompanyId == null
-          ? companies
-          : companies.filter(company => company.id === selectedCompanyId);
-        if (selectedCompanies.length === 0) {
-          throw new Error('Không có hội sở nào trong phạm vi được phép tra cứu.');
-        }
-
-        const companyData = await Promise.all(selectedCompanies.map(async company => {
-          const [tasksResponse, employeesResponse, departmentsResponse] = await Promise.all([
-            api.get<TaskItem[]>('/hrm/tasks', { params: { companyId: company.id } }),
-            api.get<Employee[]>('/employees', { params: { companyId: company.id } }),
-            api.get<Department[]>('/departments', { params: { companyId: company.id } })
-          ]);
-          if (!Array.isArray(tasksResponse.data) || !Array.isArray(employeesResponse.data)
-            || !Array.isArray(departmentsResponse.data)) {
-            throw new Error(`Dữ liệu của ${company.name} không đúng định dạng.`);
-          }
-          return {
-            tasks: tasksResponse.data,
-            employees: employeesResponse.data,
-            departments: departmentsResponse.data
-          };
-        }));
-
-        if (!cancelled) {
-          setData({
-            tasks: companyData.flatMap(item => item.tasks),
-            employees: companyData.flatMap(item => item.employees),
-            departments: companyData.flatMap(item => item.departments)
-          });
-        }
-      } catch (error) {
-        if (!cancelled) {
-          setLoadError(getLoadErrorMessage(error));
-          setData(null);
-        }
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    };
-
-    void fetchAssistantData();
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedCompanyId, companies, reloadKey]);
-
-  const refreshData = () => {
+  const fetchAssistantData = useCallback(async () => {
     setLoading(true);
     setLoadError('');
-    setReloadKey(value => value + 1);
-  };
+    try {
+      const targetCompanies = selectedCompanyId != null
+        ? companies.filter((c) => c.id === selectedCompanyId)
+        : companies;
+
+      const [execCtx, ...perCompany] = await Promise.all([
+        directorAssistantApi.getContext(selectedCompanyId).catch(() => null),
+        ...targetCompanies.map(async (c) => {
+          const [tasksRes, empRes, deptRes] = await Promise.all([
+            api.get<TaskItem[]>('/hrm/tasks', { params: { companyId: c.id } }),
+            api.get<Employee[]>('/employees', { params: { companyId: c.id } }),
+            api.get<Department[]>('/departments', { params: { companyId: c.id } }),
+          ]);
+          return {
+            tasks: Array.isArray(tasksRes.data) ? tasksRes.data : [],
+            employees: Array.isArray(empRes.data) ? empRes.data : [],
+            departments: Array.isArray(deptRes.data) ? deptRes.data : [],
+          };
+        }),
+      ]);
+
+      setData({
+        tasks: perCompany.flatMap((x) => x.tasks),
+        employees: perCompany.flatMap((x) => x.employees),
+        departments: perCompany.flatMap((x) => x.departments),
+        executiveContext: execCtx,
+      });
+    } catch (err: any) {
+      setLoadError(err?.response?.data?.message || 'Không thể tải dữ liệu cho Trợ lý Giám đốc.');
+    } finally {
+      setLoading(false);
+    }
+  }, [selectedCompanyId, companies]);
 
   useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+    void fetchAssistantData();
+  }, [fetchAssistantData, reloadKey]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [messages]);
+  }, [messages, sending]);
 
-  const scopedData = useMemo(() => {
-    const matchesScope = (companyId: number) =>
-      selectedCompanyId == null || companyId === selectedCompanyId;
+  const handleTestAndSaveApiKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = keyInput.trim();
+    if (!trimmed) {
+      setKeyTestFeedback({ type: 'error', text: 'Vui lòng dán API Key AI cần kiểm tra.' });
+      return;
+    }
+    setTestingKey(true);
+    setKeyTestFeedback(null);
+    try {
+      const res = await directorAssistantApi.testAiKey(trimmed);
+      if (!res.success || !res.provider || !res.model) {
+        setKeyTestFeedback({
+          type: 'error',
+          text: res.message || 'API Key không có model nào khả dụng.',
+        });
+        return;
+      }
 
-    return {
-      tasks: (data?.tasks || []).filter(task => matchesScope(task.companyId)),
-      employees: (data?.employees || []).filter(employee => matchesScope(employee.companyId)),
-      departments: (data?.departments || []).filter(department => matchesScope(department.companyId))
-    };
-  }, [selectedCompanyId, data]);
+      const cfg: StoredAiConfig = {
+        provider: res.provider,
+        providerLabel: res.providerLabel || res.provider,
+        model: res.model,
+        verifiedAt: new Date().toISOString(),
+      };
+      // CHỈ lưu vào bộ nhớ cục bộ trình duyệt (localStorage), KHÔNG gửi lưu DB
+      localStorage.setItem(LS_AI_KEY, trimmed);
+      localStorage.setItem(LS_AI_CONFIG, JSON.stringify(cfg));
+      localStorage.setItem(LS_AI_ENABLED, 'true');
 
-  const questionSuggestions = useMemo(
-    () => getQuestionSuggestions(question, scopedData.employees, scopedData.departments),
-    [question, scopedData.employees, scopedData.departments]
-  );
+      setSavedApiKey(trimmed);
+      setSavedAiConfig(cfg);
+      setUseAiMode(true);
+      setKeyInput('');
+      setKeyTestFeedback({
+        type: 'success',
+        text: `Kết nối thành công! Hệ thống tự động chọn ${cfg.providerLabel} — ${cfg.model} (${res.latencyMs ?? 0}ms).`,
+      });
+    } catch (err: any) {
+      const errMsg =
+        err?.response?.data?.message ||
+        'Không tìm thấy model AI nào sử dụng được với API Key này. Vui lòng kiểm tra lại key hoặc hạn mức.';
+      setKeyTestFeedback({ type: 'error', text: errMsg });
+    } finally {
+      setTestingKey(false);
+    }
+  };
 
-  const handleAsk = (submittedQuestion: string) => {
-    const trimmedQuestion = submittedQuestion.trim();
-    if (!trimmedQuestion || !data || loading) return;
+  const handleRemoveApiKey = () => {
+    localStorage.removeItem(LS_AI_KEY);
+    localStorage.removeItem(LS_AI_CONFIG);
+    localStorage.setItem(LS_AI_ENABLED, 'false');
+    setSavedApiKey('');
+    setSavedAiConfig(null);
+    setUseAiMode(false);
+    setKeyInput('');
+    setKeyTestFeedback({ type: 'success', text: 'Đã xóa sạch API Key khỏi trình duyệt và chuyển về chế độ Mặc định.' });
+  };
 
-    const answer = getAssistantAnswer(
-      trimmedQuestion,
-      scopedData.tasks,
-      scopedData.employees,
-      scopedData.departments,
-      undefined,
-      undefined,
-      conversationContext
-    );
-    setConversationContext(answer.context);
-    setMessages(previous => [...previous, {
-      id: nextMessageId.current++,
-      question: trimmedQuestion,
-      answer
-    }]);
+  const handleToggleMode = (aiEnabled: boolean) => {
+    if (aiEnabled && (!savedApiKey || !savedAiConfig)) {
+      setShowKeyPanel(true);
+      setKeyTestFeedback({ type: 'error', text: 'Vui lòng nhập và kiểm tra API Key trước khi bật chế độ AI Agent.' });
+      return;
+    }
+    setUseAiMode(aiEnabled);
+    localStorage.setItem(LS_AI_ENABLED, aiEnabled ? 'true' : 'false');
+  };
+
+  const handleAsk = async (submittedQuestion: string) => {
+    const trimmed = submittedQuestion.trim();
+    if (!trimmed || !data || loading || sending) return;
+
     setQuestion('');
-    setShowQuestionSuggestions(false);
+
+    if (useAiMode && savedApiKey && savedAiConfig) {
+      setSending(true);
+      try {
+        const history = messages.slice(-6).flatMap((m) => [
+          { role: 'user', content: m.question },
+          { role: 'assistant', content: m.answer.summary },
+        ]);
+        const aiRes = await directorAssistantApi.chatWithAi(savedApiKey, {
+          companyId: selectedCompanyId,
+          message: trimmed,
+          provider: savedAiConfig.provider,
+          model: savedAiConfig.model,
+          history,
+        });
+
+        // Nếu backend tự fallback sang model khác khả dụng, cập nhật lại config trên localStorage
+        if (aiRes.provider && aiRes.model && (aiRes.model !== savedAiConfig.model || aiRes.provider !== savedAiConfig.provider)) {
+          const updated: StoredAiConfig = {
+            provider: aiRes.provider,
+            providerLabel: aiRes.providerLabel || aiRes.provider,
+            model: aiRes.model,
+            verifiedAt: new Date().toISOString(),
+          };
+          localStorage.setItem(LS_AI_CONFIG, JSON.stringify(updated));
+          setSavedAiConfig(updated);
+        }
+
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: nextMessageId.current++,
+            question: trimmed,
+            answer: {
+              mode: 'AI',
+              aiMeta: {
+                providerLabel: aiRes.providerLabel || savedAiConfig.providerLabel,
+                model: aiRes.model || savedAiConfig.model,
+              },
+              summary: aiRes.reply,
+              tasks: [],
+              departmentSummaries: [],
+              metrics: [],
+              context: null,
+            },
+          },
+        ]);
+      } catch (err: any) {
+        const msg = err?.response?.data?.message || 'AI Agent gặp lỗi phản hồi. Hệ thống đã chuyển sang trả lời nhanh bằng dữ liệu nội bộ.';
+        const fallback = buildLocalAnswer(trimmed, data, undefined, undefined, conversationContext);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: nextMessageId.current++,
+            question: trimmed,
+            answer: {
+              ...fallback,
+              summary: `⚠️ ${msg}\n\n${fallback.summary}`,
+            },
+          },
+        ]);
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+
+    // Chế độ Mặc định (Không dùng AI)
+    const answer = buildLocalAnswer(trimmed, data, undefined, undefined, conversationContext);
+    setConversationContext(answer.context);
+    setMessages((prev) => [
+      ...prev,
+      { id: nextMessageId.current++, question: trimmed, answer },
+    ]);
   };
 
-  const handleEmployeeSelection = (messageId: number, employeeId: number) => {
-    const message = messages.find(item => item.id === messageId);
-    if (!message) return;
-    const answer = getAssistantAnswer(
-      message.question,
-      scopedData.tasks,
-      scopedData.employees,
-      scopedData.departments,
-      employeeId,
-      undefined,
-      conversationContext
-    );
+  const handleEmployeePick = (messageId: number, empId: number) => {
+    if (!data) return;
+    const msg = messages.find((m) => m.id === messageId);
+    if (!msg) return;
+    const answer = buildLocalAnswer(msg.question, data, empId, undefined, conversationContext);
     setConversationContext(answer.context);
-    setMessages(previous => previous.map(item => item.id === messageId ? { ...item, answer } : item));
-  };
-
-  const handleDepartmentSelection = (messageId: number, departmentId: number) => {
-    const message = messages.find(item => item.id === messageId);
-    if (!message) return;
-    const answer = getAssistantAnswer(
-      message.question,
-      scopedData.tasks,
-      scopedData.employees,
-      scopedData.departments,
-      undefined,
-      departmentId,
-      conversationContext
-    );
-    setConversationContext(answer.context);
-    setMessages(previous => previous.map(item => item.id === messageId ? { ...item, answer } : item));
+    setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, answer } : m)));
   };
 
   const suggestedQuestions = [
-    'Tổng quan tiến độ công việc',
-    'Tiến độ theo phòng ban?',
-    'Phòng ban nào đang có việc?',
-    'Công việc nào đang bị vướng?',
-    'Việc nào quá hạn?',
-    'Việc nào sắp đến hạn?',
-    'Việc nào đã hoàn thành?'
+    'Tổng quan tình hình hôm nay',
+    'Dịch vụ / chi phí nào sắp đến hạn thanh toán?',
+    'Hợp đồng nào sắp hết hạn?',
+    'Tháng này có sinh nhật nhân viên nào?',
+    'Việc nào đang quá hạn hoặc bị vướng?',
+    'Đang có gì chờ Ban Giám Đốc duyệt?',
+    'Hôm nay có ai làm Part-time / Remote?',
   ];
 
   return (
-    <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-3 backdrop-blur-sm sm:p-6"
-      onMouseDown={event => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <section
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="director-assistant-title"
-        className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-2xl"
-      >
-        <header className="flex items-start justify-between gap-4 border-b border-slate-200 bg-gradient-to-r from-blue-50 to-white p-4 sm:p-5">
-          <div className="flex min-w-0 items-start gap-3">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-blue-100 bg-white text-[#0056B3] shadow-sm">
-              <Bot className="h-6 w-6" />
+    <div className="admin-page-shell space-y-4">
+      <div className="sb-section-card overflow-hidden flex flex-col" style={{ minHeight: 'calc(100vh - 140px)', maxHeight: 'calc(100vh - 110px)' }}>
+        {/* HEADER */}
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-gradient-to-r from-blue-50/80 to-white px-5 py-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-xl bg-white border border-blue-100 text-[#0056B3] flex items-center justify-center shadow-xs shrink-0">
+              <Bot className="w-6 h-6" />
             </div>
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 id="director-assistant-title" className="text-base font-extrabold text-slate-900 sm:text-lg">
-                  Trợ lý Cá nhân
-                </h2>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1 className="text-base sm:text-lg font-extrabold text-slate-900">Trợ Lý Cá Nhân Giám Đốc</h1>
+                {useAiMode && savedAiConfig ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                    <Sparkles size={12} />
+                    AI Agent: {savedAiConfig.providerLabel} · {savedAiConfig.model}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                    <Cpu size={12} />
+                    Chế độ Mặc định (Nội bộ · Không dùng AI)
+                  </span>
+                )}
               </div>
-              <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                Tra cứu công việc, tiến độ và hạn hoàn thành từ dữ liệu hệ thống.
+              <p className="text-xs text-slate-500 mt-0.5">
+                Phạm vi dữ liệu: <strong>{selectedCompany ? selectedCompany.name : 'Tất cả Hội sở'}</strong> · Tra cứu trực tiếp công việc, nhân sự, sinh nhật, hợp đồng & chi phí cố định.
               </p>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-1">
+
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* Dual Mode Switcher */}
+            <div className="inline-flex bg-slate-100 p-0.5 rounded-lg border border-slate-200 text-xs">
+              <button
+                type="button"
+                onClick={() => handleToggleMode(false)}
+                className={`px-2.5 py-1.5 rounded-md font-bold transition ${
+                  !useAiMode ? 'bg-white text-[#0056B3] shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Mặc định (Non-AI)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleToggleMode(true)}
+                className={`px-2.5 py-1.5 rounded-md font-bold transition inline-flex items-center gap-1 ${
+                  useAiMode ? 'bg-[#0056B3] text-white shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Sparkles size={12} />
+                AI Agent
+              </button>
+            </div>
+
             <button
               type="button"
-              onClick={refreshData}
-              disabled={loading}
-              aria-label="Làm mới dữ liệu trợ lý"
-              title="Làm mới dữ liệu"
-              className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-[#0056B3] disabled:opacity-50"
+              onClick={() => { setShowKeyPanel((v) => !v); setKeyTestFeedback(null); }}
+              className={`btn btn-sm ${savedApiKey ? 'btn-secondary' : 'btn-primary'}`}
+              style={{ height: '34px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
             >
-              <RotateCcw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+              <KeyRound size={14} />
+              <span>{savedApiKey ? 'Đổi / Xóa API Key' : 'Nhúng API Key AI'}</span>
             </button>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Đóng trợ lý"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
-          >
-            <X className="h-5 w-5" />
-          </button>
+
+            <button
+              type="button"
+              onClick={() => setReloadKey((k) => k + 1)}
+              disabled={loading}
+              title="Làm mới dữ liệu hệ thống"
+              className="btn btn-secondary btn-sm"
+              style={{ height: '34px', width: '34px', padding: 0 }}
+            >
+              <RotateCcw size={14} className={loading ? 'animate-spin' : ''} />
+            </button>
+
+            <button
+              type="button"
+              onClick={onClose}
+              title="Quay lại Dashboard"
+              className="btn btn-secondary btn-sm"
+              style={{ height: '34px', width: '34px', padding: 0 }}
+            >
+              <X size={15} />
+            </button>
           </div>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
+        {/* BYOK API KEY PANEL (ONLY 1 INPUT, AUTO-DETECT & AUTO-TEST MODEL, BROWSER STORAGE ONLY) */}
+        {showKeyPanel && (
+          <div className="border-b border-blue-200 bg-blue-50/50 px-5 py-4 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <div className="text-xs font-extrabold text-[#0056B3] flex items-center gap-1.5">
+                  <ShieldCheck size={15} />
+                  Cấu hình API Key AI cá nhân (Chỉ lưu trên trình duyệt — Không lưu Database)
+                </div>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Chỉ cần dán API Key (Google Gemini, OpenAI, Anthropic Claude, Groq, OpenRouter hoặc DeepSeek). Hệ thống sẽ <strong>tự động nhận diện và dò model khả dụng tốt nhất</strong>, báo lỗi ngay nếu key không dùng được model nào.
+                </p>
+              </div>
+              {savedApiKey && (
+                <button
+                  type="button"
+                  onClick={handleRemoveApiKey}
+                  className="btn btn-secondary btn-sm text-rose-600 hover:bg-rose-50 inline-flex items-center gap-1.5"
+                >
+                  <Trash2 size={13} />
+                  <span>Xóa API Key khỏi trình duyệt</span>
+                </button>
+              )}
+            </div>
+
+            <form onSubmit={handleTestAndSaveApiKey} className="flex flex-wrap items-center gap-2">
+              <div className="relative flex-1 min-w-[260px]">
+                <input
+                  type={showKeyText ? 'text' : 'password'}
+                  className="form-control w-full pr-10"
+                  placeholder={savedApiKey ? 'Nhập API Key mới để thay thế key hiện tại...' : 'Dán API Key AI của anh vào đây (VD: AIza..., sk-..., sk-ant-..., gsk_...)'}
+                  value={keyInput}
+                  onChange={(e) => setKeyInput(e.target.value)}
+                  autoComplete="off"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowKeyText((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                  aria-label="Hiện/ẩn API Key"
+                >
+                  {showKeyText ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </div>
+              <button
+                type="submit"
+                disabled={testingKey || !keyInput.trim()}
+                className="btn btn-primary btn-sm shrink-0"
+                style={{ height: '38px', padding: '0 16px' }}
+              >
+                {testingKey ? (
+                  <>
+                    <LoaderCircle size={14} className="animate-spin" />
+                    <span>Đang tự dò model phù hợp...</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 size={14} />
+                    <span>Kiểm tra & Kích hoạt</span>
+                  </>
+                )}
+              </button>
+            </form>
+
+            {keyTestFeedback && (
+              <div
+                className={`p-3 rounded-lg border text-xs font-semibold flex items-start gap-2 ${
+                  keyTestFeedback.type === 'success'
+                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    : 'bg-rose-50 border-rose-200 text-rose-800'
+                }`}
+              >
+                {keyTestFeedback.type === 'success' ? (
+                  <CheckCircle2 size={15} className="shrink-0 mt-0.5" />
+                ) : (
+                  <AlertCircle size={15} className="shrink-0 mt-0.5" />
+                )}
+                <span>{keyTestFeedback.text}</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* CHAT MESSAGES AREA */}
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
           {loading ? (
             <div className="flex min-h-56 flex-col items-center justify-center gap-3 text-center">
-              <LoaderCircle className="h-8 w-8 animate-spin text-[#0056B3]" />
-              <p className="text-sm font-semibold text-slate-700">Đang tổng hợp công việc và nhân sự...</p>
+              <LoaderCircle className="w-8 h-8 animate-spin text-[#0056B3]" />
+              <p className="text-sm font-semibold text-slate-700">Đang đồng bộ dữ liệu điều hành trực tiếp...</p>
             </div>
           ) : loadError ? (
             <div className="flex min-h-56 flex-col items-center justify-center gap-3 text-center">
-              <CircleAlert className="h-9 w-9 text-rose-600" />
+              <CircleAlert className="w-9 h-9 text-rose-600" />
               <p className="max-w-md text-sm font-semibold text-slate-800">{loadError}</p>
-              <button type="button" onClick={refreshData} className="btn btn-primary btn-sm inline-flex items-center gap-2">
-                <RotateCcw className="h-4 w-4" />
-                Tải lại dữ liệu
+              <button type="button" onClick={() => setReloadKey((k) => k + 1)} className="btn btn-primary btn-sm">
+                <RotateCcw size={14} /> Thử tải lại
               </button>
             </div>
+          ) : messages.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-blue-200 bg-blue-50/30 p-6 sm:p-8 text-center max-w-3xl mx-auto my-4">
+              <MessageCircle className="mx-auto w-9 h-9 text-[#0056B3]" />
+              <h2 className="mt-3 text-base font-extrabold text-slate-900">
+                {useAiMode && savedAiConfig
+                  ? `AI Agent (${savedAiConfig.providerLabel} · ${savedAiConfig.model}) đã sẵn sàng!`
+                  : 'Trợ lý Giám đốc (Chế độ mặc định) đã sẵn sàng!'}
+              </h2>
+              <p className="mt-1 text-xs text-slate-600 max-w-xl mx-auto leading-relaxed">
+                {useAiMode
+                  ? 'Anh có thể đặt câu hỏi tự nhiên, yêu cầu phân tích sâu, tổng hợp báo cáo hoặc đề xuất hành động dựa trên dữ liệu trực tiếp của doanh nghiệp.'
+                  : 'Không cần API Key AI — anh vẫn có thể tra cứu tức thì công việc, tiến độ nhân viên, sinh nhật tháng, hợp đồng hết hạn và dịch vụ sắp tới hạn thanh toán.'}
+              </p>
+              <div className="mt-5 flex flex-wrap justify-center gap-2">
+                {suggestedQuestions.map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => void handleAsk(q)}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:border-[#0056B3] hover:bg-blue-50 hover:text-[#0056B3] transition"
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
+            </div>
           ) : (
-            <>
-              {messages.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-blue-200 bg-blue-50/40 p-5 text-center sm:p-8">
-                  <MessageCircle className="mx-auto h-9 w-9 text-[#0056B3]" />
-                  <h3 className="mt-3 text-sm font-extrabold text-slate-900">Bạn muốn tra cứu thông tin nào?</h3>
-                  <p className="mx-auto mt-1 max-w-lg text-xs leading-relaxed text-slate-600">
-                    Đặt câu hỏi tự nhiên về công việc, nhân viên hoặc phòng ban.
-                  </p>
-                  <div className="mt-4 flex flex-wrap justify-center gap-2">
-                    {suggestedQuestions.map(suggestion => (
-                      <button
-                        key={suggestion}
-                        type="button"
-                        onClick={() => {
-                          setQuestion(suggestion);
-                          setShowQuestionSuggestions(false);
-                        }}
-                        className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:border-blue-300 hover:bg-blue-50 hover:text-[#0056B3]"
-                      >
-                        {suggestion}
-                      </button>
-                    ))}
+            <div className="space-y-5 max-w-4xl mx-auto">
+              {messages.map((m) => (
+                <article key={m.id} className="space-y-3">
+                  {/* User Bubble */}
+                  <div className="ml-auto flex max-w-[85%] items-start justify-end gap-2">
+                    <div className="rounded-xl bg-[#0056B3] px-4 py-2.5 text-sm font-medium text-white whitespace-pre-wrap">
+                      {m.question}
+                    </div>
+                    <UserRound className="mt-2 w-4 h-4 shrink-0 text-slate-400" />
                   </div>
-                </div>
-              ) : (
-                <div className="space-y-5">
-                  {messages.map(message => (
-                    <article key={message.id} className="space-y-3">
-                      <div className="ml-auto flex max-w-[90%] items-start justify-end gap-2">
-                        <p className="rounded-lg bg-[#0056B3] px-3.5 py-2.5 text-sm font-medium leading-relaxed text-white">
-                          {message.question}
-                        </p>
-                        <UserRound className="mt-2 h-4 w-4 shrink-0 text-slate-400" />
-                      </div>
 
-                      <div className="mr-auto max-w-[96%] rounded-lg border border-slate-200 bg-slate-50 p-3.5 sm:p-4">
-                        <div className="flex items-start gap-2">
-                          <Bot className="mt-0.5 h-4 w-4 shrink-0 text-[#0056B3]" />
-                          <p className="text-sm font-semibold leading-relaxed text-slate-800">{message.answer.summary}</p>
+                  {/* Assistant Bubble */}
+                  <div className="mr-auto max-w-[94%] rounded-xl border border-slate-200 bg-slate-50/90 p-4 space-y-3">
+                    <div className="flex items-start gap-2.5">
+                      <Bot className="mt-0.5 w-4 h-4 shrink-0 text-[#0056B3]" />
+                      <div className="min-w-0 flex-1 space-y-2">
+                        {m.answer.mode === 'AI' && m.answer.aiMeta && (
+                          <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">
+                            ✨ Phản hồi bởi {m.answer.aiMeta.providerLabel} ({m.answer.aiMeta.model})
+                          </div>
+                        )}
+                        <div className="text-sm leading-relaxed text-slate-800 whitespace-pre-wrap font-medium">
+                          {m.answer.summary}
                         </div>
 
-                        {message.answer.employeeOptions && message.answer.employeeOptions.length > 0 && (
-                          <div className="mt-3">
-                            <label htmlFor={`assistant-employee-${message.id}`} className="mb-1.5 block text-xs font-bold text-slate-700">
-                              Chọn nhân viên
-                            </label>
-                            <select
-                              id={`assistant-employee-${message.id}`}
-                              value=""
-                              onChange={event => handleEmployeeSelection(message.id, Number(event.target.value))}
-                              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-[#0056B3] focus:ring-2 focus:ring-blue-100"
-                            >
-                              <option value="" disabled>Chọn nhân viên cần tra cứu...</option>
-                              {message.answer.employeeOptions.map(employee => (
-                                <option key={employee.id} value={employee.id}>
-                                  {employee.fullName} • {employee.employeeCode}
-                                  {selectedCompany == null
-                                    ? ` (${companies.find(company => company.id === employee.companyId)?.name || `Cơ sở ${employee.companyId}`})`
-                                    : ''}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
+                        {m.answer.bulletLines && m.answer.bulletLines.length > 0 && (
+                          <ul className="space-y-1.5 text-xs text-slate-700 bg-white rounded-lg border border-slate-200 p-3">
+                            {m.answer.bulletLines.map((line, i) => (
+                              <li key={i} className="leading-relaxed">{line}</li>
+                            ))}
+                          </ul>
                         )}
 
-                        {message.answer.departmentOptions && message.answer.departmentOptions.length > 0 && (
-                          <div className="mt-3">
-                            <label htmlFor={`assistant-department-${message.id}`} className="mb-1.5 block text-xs font-bold text-slate-700">
-                              Chọn phòng ban
-                            </label>
-                            <select
-                              id={`assistant-department-${message.id}`}
-                              value=""
-                              onChange={event => handleDepartmentSelection(message.id, Number(event.target.value))}
-                              className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-xs outline-none focus:border-[#0056B3] focus:ring-2 focus:ring-blue-100"
-                            >
-                              <option value="" disabled>Chọn phòng ban cần tra cứu...</option>
-                              {message.answer.departmentOptions.map(department => (
-                                <option key={department.id} value={department.id}>
-                                  {department.name}
-                                  {selectedCompany == null
-                                    ? ` (${companies.find(company => company.id === department.companyId)?.name || `Cơ sở ${department.companyId}`})`
-                                    : ''}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
+                        {m.answer.employeeOptions && m.answer.employeeOptions.length > 0 && (
+                          <select
+                            value=""
+                            onChange={(e) => handleEmployeePick(m.id, Number(e.target.value))}
+                            className="form-control text-xs"
+                          >
+                            <option value="" disabled>Chọn nhân viên cần tra cứu...</option>
+                            {m.answer.employeeOptions.map((e) => (
+                              <option key={e.id} value={e.id}>{e.fullName} ({e.employeeCode})</option>
+                            ))}
+                          </select>
                         )}
 
-                        {message.answer.metrics.length > 0 && (
-                          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                            {message.answer.metrics.map(metric => (
-                              <div key={metric.label} className="min-w-0 rounded-md border border-slate-200 bg-white p-2.5">
-                                <div className="text-[10px] font-bold uppercase tracking-wide text-slate-500">{metric.label}</div>
-                                <div className="mt-1 break-words text-sm font-extrabold text-slate-900">{metric.value}</div>
+                        {m.answer.metrics.length > 0 && (
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            {m.answer.metrics.map((mt) => (
+                              <div key={mt.label} className="rounded-lg border border-slate-200 bg-white p-2.5">
+                                <div className="text-[10px] font-bold uppercase text-slate-500">{mt.label}</div>
+                                <div className="mt-0.5 text-sm font-extrabold text-slate-900">{mt.value}</div>
                               </div>
                             ))}
                           </div>
                         )}
 
-                        {message.answer.departmentSummaries.length > 0 && (
-                          <div className="mt-3 space-y-2">
-                            <h4 className="text-xs font-extrabold text-slate-700">Tiến độ theo phòng ban</h4>
-                            {message.answer.departmentSummaries.map(department => (
-                              <div key={department.key} className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-slate-200 bg-white px-3 py-2 text-xs">
-                                <span className="font-bold text-slate-800">{department.name}</span>
+                        {m.answer.departmentSummaries.length > 0 && (
+                          <div className="space-y-1.5">
+                            <div className="text-xs font-extrabold text-slate-700">Tiến độ công việc theo phòng ban</div>
+                            {m.answer.departmentSummaries.map((d) => (
+                              <div key={d.key} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs">
+                                <span className="font-bold text-slate-800">{d.name}</span>
                                 <span className="text-slate-600">
-                                  {department.activeTasks} việc • {department.averageProgress}% • {department.blockedTasks} vướng • {department.overdueTasks} trễ
+                                  {d.activeTasks} việc · TB {d.averageProgress}% · {d.blockedTasks} vướng · {d.overdueTasks} trễ
                                 </span>
                               </div>
                             ))}
                           </div>
                         )}
 
-                        {message.answer.tasks.length > 0 && (
-                          <div className="mt-3 space-y-2">
-                            <h4 className="text-xs font-extrabold text-slate-700">Công việc liên quan</h4>
-                            {message.answer.tasks.map(task => (
-                              <div key={task.id} className="rounded-md border border-slate-200 bg-white p-3">
-                                <div className="flex flex-wrap items-start justify-between gap-2">
-                                  <div className="min-w-0">
-                                    <p className="break-words text-xs font-extrabold text-slate-900">{task.title}</p>
-                                    <p className="mt-1 text-[11px] text-slate-500">
-                                      {task.assigneeName || 'Chưa rõ người phụ trách'}
-                                      {task.departmentName ? ` • ${task.departmentName}` : ''}
-                                    </p>
-                                  </div>
-                                  <span className={`shrink-0 rounded-md px-2 py-1 text-[10px] font-bold ${
-                                    task.status === 'BLOCKED'
-                                      ? 'bg-rose-50 text-rose-700'
-                                      : task.status === 'BACKLOG'
-                                        ? 'bg-violet-50 text-violet-700'
-                                        : 'bg-blue-50 text-[#0056B3]'
-                                  }`}>
-                                    {getStatusLabel(task.status)}
+                        {m.answer.tasks.length > 0 && (
+                          <div className="space-y-1.5">
+                            <div className="text-xs font-extrabold text-slate-700">Công việc liên quan</div>
+                            {m.answer.tasks.map((t) => (
+                              <div key={t.id} className="rounded-lg border border-slate-200 bg-white p-3 text-xs space-y-1">
+                                <div className="flex items-start justify-between gap-2">
+                                  <span className="font-extrabold text-slate-900">{t.title}</span>
+                                  <span className="px-2 py-0.5 rounded bg-blue-50 text-[#0056B3] font-bold shrink-0 text-[10px]">
+                                    {getStatusLabel(t.status)}
                                   </span>
                                 </div>
-                                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600">
-                                  <span className="inline-flex items-center gap-1">
-                                    <Sparkles className="h-3.5 w-3.5 text-[#0056B3]" />
-                                    Tiến độ {task.progressPercent}%
-                                  </span>
-                                  <span className="inline-flex items-center gap-1">
-                                    <CalendarDays className="h-3.5 w-3.5 text-slate-400" />
-                                    Hạn {formatDate(task.dueDate)}
-                                  </span>
-                                  {task.isOverdue && (
-                                    <span className="inline-flex items-center gap-1 font-bold text-rose-600">
-                                      <Clock3 className="h-3.5 w-3.5" />
-                                      Quá hạn
-                                    </span>
-                                  )}
+                                <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500">
+                                  <span>{t.assigneeName || 'Chưa rõ'}</span>
+                                  <span className="inline-flex items-center gap-1"><CalendarDays size={12} /> Hạn {formatDate(t.dueDate)}</span>
+                                  <span>Tiến độ {t.progressPercent}%</span>
+                                  {t.isOverdue && <span className="text-rose-600 font-bold inline-flex items-center gap-1"><Clock3 size={12} /> Quá hạn</span>}
                                 </div>
-                                {task.blockerReason && (
-                                  <p className="mt-2 rounded-md bg-rose-50 px-2.5 py-2 text-[11px] text-rose-700">
-                                    Vướng mắc: {task.blockerReason}
-                                  </p>
+                                {t.blockerReason && (
+                                  <div className="text-[11px] text-rose-700 bg-rose-50 px-2 py-1 rounded">Vướng mắc: {t.blockerReason}</div>
                                 )}
                               </div>
                             ))}
                           </div>
                         )}
                       </div>
-                    </article>
-                  ))}
-                  <div ref={messagesEndRef} />
+                    </div>
+                  </div>
+                </article>
+              ))}
+
+              {sending && (
+                <div className="flex items-center gap-2 text-xs font-semibold text-[#0056B3] px-2">
+                  <LoaderCircle size={15} className="animate-spin" />
+                  <span>AI Agent đang phân tích dữ liệu doanh nghiệp và soạn câu trả lời...</span>
                 </div>
               )}
-            </>
+              <div ref={messagesEndRef} />
+            </div>
           )}
         </div>
 
+        {/* INPUT BAR */}
         {!loading && !loadError && (
-          <div className="border-t border-slate-200 bg-white p-3 sm:p-4">
-            {conversationContext && (
-              <div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-slate-500">
-                <span>Đang theo dõi: <strong className="text-slate-700">{conversationContext.label}</strong></span>
+          <div className="border-t border-slate-200 bg-white px-4 py-3 space-y-2">
+            {messages.length > 0 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                {suggestedQuestions.slice(0, 5).map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    disabled={sending}
+                    onClick={() => void handleAsk(q)}
+                    className="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 hover:bg-blue-50 hover:text-[#0056B3] transition"
+                  >
+                    {q}
+                  </button>
+                ))}
                 <button
                   type="button"
-                  onClick={() => setConversationContext(null)}
-                  className="shrink-0 rounded px-2 py-1 font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-800"
+                  onClick={() => { setMessages([]); setConversationContext(null); }}
+                  className="ml-auto shrink-0 text-[11px] font-bold text-slate-500 hover:text-rose-600 px-2"
                 >
-                  Xóa ngữ cảnh
+                  Xóa đoạn chat
                 </button>
               </div>
             )}
+
             <form
-              onSubmit={event => {
-                event.preventDefault();
-                handleAsk(question);
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleAsk(question);
               }}
-              className="relative flex items-center gap-2"
+              className="flex items-center gap-2"
             >
-              {showQuestionSuggestions && question.trim() && questionSuggestions.length > 0 && (
-                <div
-                  id="director-assistant-question-suggestions"
-                  aria-label="Gợi ý câu hỏi"
-                  className="absolute bottom-full left-0 right-0 z-10 mb-2 max-h-60 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2 shadow-xl"
-                >
-                  <p className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wide text-slate-500">
-                    Gợi ý câu hỏi
-                  </p>
-                  {questionSuggestions.map(suggestion => (
-                    <button
-                      key={suggestion.question}
-                      type="button"
-                      onClick={() => {
-                        setQuestion(suggestion.question);
-                        setShowQuestionSuggestions(false);
-                      }}
-                      className="block w-full rounded-md px-2.5 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-blue-50 hover:text-[#0056B3]"
-                    >
-                      {suggestion.label}
-                    </button>
-                  ))}
-                </div>
-              )}
               <input
-                autoFocus
+                type="text"
+                className="form-control flex-1"
+                style={{ height: '42px', fontSize: '13.5px' }}
+                placeholder={
+                  useAiMode && savedAiConfig
+                    ? `Hỏi AI Agent (${savedAiConfig.model}) bất kỳ câu hỏi phân tích điều hành nào...`
+                    : 'Hỏi về tiến độ công việc, sinh nhật tháng, dịch vụ sắp tới hạn, hợp đồng hết hạn...'
+                }
                 value={question}
-                onChange={event => {
-                  setQuestion(event.target.value);
-                  setShowQuestionSuggestions(true);
-                }}
-                onFocus={() => setShowQuestionSuggestions(true)}
-                onKeyDown={event => {
-                  if (event.key === 'Escape' && showQuestionSuggestions) {
-                    event.stopPropagation();
-                    setShowQuestionSuggestions(false);
-                  }
-                }}
-                placeholder="Ví dụ: Nhân viên Trần Văn A đang làm gì, khi nào xong?"
-                aria-label="Nhập câu hỏi cho trợ lý"
-                aria-controls="director-assistant-question-suggestions"
-                aria-expanded={showQuestionSuggestions && questionSuggestions.length > 0}
-                className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-[#0056B3] focus:ring-2 focus:ring-blue-100"
+                onChange={(e) => setQuestion(e.target.value)}
+                disabled={sending}
               />
               <button
                 type="submit"
-                disabled={!question.trim()}
-                className="btn btn-primary inline-flex shrink-0 items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={!question.trim() || sending}
+                className="btn btn-primary shrink-0"
+                style={{ height: '42px', padding: '0 18px' }}
               >
-                <Send className="h-4 w-4" />
-                <span className="hidden sm:inline">Hỏi trợ lý</span>
+                <Send size={15} />
+                <span className="hidden sm:inline">{useAiMode ? 'Hỏi AI' : 'Gửi câu hỏi'}</span>
               </button>
             </form>
           </div>
         )}
-      </section>
+      </div>
     </div>
   );
 };

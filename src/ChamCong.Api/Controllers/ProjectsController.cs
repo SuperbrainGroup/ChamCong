@@ -1,6 +1,7 @@
 using System.Linq;
 using ChamCong.Api.Data;
 using ChamCong.Api.Infrastructure;
+using ChamCong.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -19,18 +20,26 @@ public class ProjectsController : ControllerBase
     private readonly AccessService _access;
     private readonly AuditService _audit;
     private readonly IWebHostEnvironment? _environment;
+    private readonly INotificationService _notifications;
 
     public ProjectsController(
         AppDbContext db,
         AccessService access,
         AuditService audit,
-        IWebHostEnvironment? environment = null)
+        IWebHostEnvironment? environment = null,
+        INotificationService? notifications = null)
     {
         _db = db;
         _access = access;
         _audit = audit;
         _environment = environment;
+        _notifications = notifications ?? new NotificationService(_db);
     }
+
+    private static readonly HashSet<string> SupportedCompletionRatings = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "EXCEEDED", "ACHIEVED", "PARTIAL", "NOT_ACHIEVED"
+    };
 
     public class SaveProjectDto
     {
@@ -40,11 +49,28 @@ public class ProjectsController : ControllerBase
         public string Code { get; set; } = "";
         public string Name { get; set; } = "";
         public string? Description { get; set; }
+        public string? Objectives { get; set; }
+        public string? ExpectedBenefits { get; set; }
+        public string? ActualOutcomes { get; set; }
         public int OwnerEmployeeId { get; set; }
         public DateTime StartDate { get; set; }
         public DateTime DueDate { get; set; }
         public string Status { get; set; } = "PLANNING"; // PLANNING, ACTIVE, ON_HOLD, COMPLETED, CANCELLED
         public string Priority { get; set; } = "MEDIUM"; // LOW, MEDIUM, HIGH, CRITICAL
+    }
+
+    public class UpdateProjectOutcomesDto
+    {
+        public string? ActualOutcomes { get; set; }
+    }
+
+    public class CompleteProjectReviewDto
+    {
+        public string ActualOutcomes { get; set; } = "";
+        public int CompletionScore { get; set; }
+        public string CompletionRating { get; set; } = "ACHIEVED"; // EXCEEDED | ACHIEVED | PARTIAL | NOT_ACHIEVED
+        public string? EvaluationNotes { get; set; }
+        public bool MarkCompleted { get; set; } = true;
     }
 
     public class SaveProjectDeliverableDto
@@ -63,17 +89,34 @@ public class ProjectsController : ControllerBase
     public class CloseProjectDto
     {
         public IFormFile? FinalFile { get; set; }
+        public string? ActualOutcomes { get; set; }
+        public int? CompletionScore { get; set; }
+        public string? CompletionRating { get; set; }
+        public string? EvaluationNotes { get; set; }
     }
 
     [HttpGet("available-departments")]
     public async Task<IActionResult> GetAvailableDepartments(CancellationToken ct)
     {
-        var employee = await GetProjectMutationEmployeeAsync(ct);
-        if (employee == null)
-            throw AppException.Forbidden("Chỉ nhân viên mới có thể xem danh sách bộ phận cho dự án cá nhân.");
+        var scope = await _access.ResolveWorkAccessScopeAsync(ct);
+        int companyId;
+        if (scope.Level == WorkScopeLevel.Global)
+        {
+            var currentEmp = await _access.GetCurrentEmployeeAsync(ct);
+            companyId = currentEmp?.CompanyId
+                ?? await _db.Companies.AsNoTracking().Where(c => c.IsActive).OrderBy(c => c.Id).Select(c => c.Id).FirstOrDefaultAsync(ct);
+        }
+        else if (scope.CurrentEmployee != null)
+        {
+            companyId = scope.CurrentEmployee.CompanyId;
+        }
+        else
+        {
+            throw AppException.Forbidden("Chỉ nhân viên mới có thể xem danh sách bộ phận cho dự án.");
+        }
 
         var departments = await _db.Departments.AsNoTracking()
-            .Where(department => department.CompanyId == employee.CompanyId)
+            .Where(department => department.CompanyId == companyId)
             .OrderBy(department => department.SortOrder)
             .ThenBy(department => department.Name)
             .Select(department => new
@@ -81,7 +124,8 @@ public class ProjectsController : ControllerBase
                 department.Id,
                 department.CompanyId,
                 department.Name,
-                department.SortOrder
+                department.SortOrder,
+                department.IsManagementDepartment
             })
             .ToListAsync(ct);
         return Ok(departments);
@@ -90,7 +134,11 @@ public class ProjectsController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> GetAll([FromQuery] int? companyId, [FromQuery] int? departmentId, [FromQuery] string? status, [FromQuery] int? ownerId, CancellationToken ct)
     {
-        var (manager, employee) = await _access.EnsureWorkReadAccessAsync(ct);
+        var scope = await _access.ResolveWorkAccessScopeAsync(ct);
+        var currentEmp = scope.CurrentEmployee;
+
+        if (scope.Level == WorkScopeLevel.Self && currentEmp == null)
+            return Ok(Array.Empty<object>());
 
         var q = from p in _db.Projects.AsNoTracking()
                 join c in _db.Companies.AsNoTracking() on p.CompanyId equals c.Id
@@ -109,36 +157,47 @@ public class ProjectsController : ControllerBase
 
         if (companyId.HasValue)
         {
-            if (employee != null && employee.CompanyId != companyId.Value)
-                throw AppException.NotFound();
-            if (manager != null)
-                await _access.EnsureWorkDepartmentAsync(companyId.Value, manager.DepartmentId, ct);
-            else if (employee == null)
+            if (scope.Level == WorkScopeLevel.Global)
+            {
                 await _access.EnsureCompanyAsync(companyId.Value, ct);
+            }
+            else if (scope.LockedCompanyId != companyId.Value)
+            {
+                throw AppException.NotFound();
+            }
             q = q.Where(x => x.Project.CompanyId == companyId.Value);
         }
         else
         {
-            if (manager != null)
-                q = q.Where(x => x.Project.CompanyId == manager.CompanyId);
-            else if (employee != null)
-                q = q.Where(x => x.Project.CompanyId == employee.CompanyId);
-            else
+            if (scope.Level == WorkScopeLevel.Global)
             {
                 var allowed = await _access.AllowedCompanyIdsAsync(ct);
                 if (allowed != null) q = q.Where(x => allowed.Contains(x.Project.CompanyId));
             }
+            else if (scope.LockedCompanyId.HasValue)
+            {
+                q = q.Where(x => x.Project.CompanyId == scope.LockedCompanyId.Value);
+            }
         }
 
-        if (manager != null)
-            q = q.Where(x => x.Project.CompanyId == manager.CompanyId &&
-                (x.Project.DepartmentId == manager.DepartmentId ||
-                 _db.ProjectDepartments.Any(link =>
-                     link.ProjectId == x.Project.Id && link.DepartmentId == manager.DepartmentId)));
-        if (employee != null)
-            q = q.Where(x => x.Project.OwnerEmployeeId == employee.Id ||
+        if (scope.Level == WorkScopeLevel.PositionManager && currentEmp != null)
+        {
+            var managedDeptIds = scope.ManagedDepartmentIds;
+            q = q.Where(x =>
+                x.Project.OwnerEmployeeId == currentEmp.Id ||
+                (x.Project.DepartmentId.HasValue && managedDeptIds.Contains(x.Project.DepartmentId.Value)) ||
+                _db.ProjectDepartments.Any(link =>
+                    link.ProjectId == x.Project.Id && managedDeptIds.Contains(link.DepartmentId)) ||
                 _db.Tasks.Any(task => task.ProjectId == x.Project.Id &&
-                    (task.AssigneeId == employee.Id || task.BackupAssigneeId == employee.Id)));
+                    (task.AssigneeId == currentEmp.Id || task.BackupAssigneeId == currentEmp.Id)));
+        }
+        else if (scope.Level == WorkScopeLevel.Self && currentEmp != null)
+        {
+            q = q.Where(x => x.Project.OwnerEmployeeId == currentEmp.Id ||
+                _db.Tasks.Any(task => task.ProjectId == x.Project.Id &&
+                    (task.AssigneeId == currentEmp.Id || task.BackupAssigneeId == currentEmp.Id)));
+        }
+
         if (departmentId.HasValue)
             q = q.Where(x => x.Project.DepartmentId == departmentId.Value ||
                 _db.ProjectDepartments.Any(link =>
@@ -149,21 +208,61 @@ public class ProjectsController : ControllerBase
         var rawList = await q.OrderByDescending(x => x.Project.CreatedAt).ToListAsync(ct);
         var projectIds = rawList.Select(x => x.Project.Id).ToList();
 
-        // Đếm số lượng task theo dự án
-        var taskStats = await _db.Tasks.AsNoTracking()
-            .Where(t => t.ProjectId.HasValue && projectIds.Contains(t.ProjectId.Value))
-            .Where(t => manager == null || (t.CompanyId == manager.CompanyId && t.DepartmentId == manager.DepartmentId))
-            .Where(t => employee == null || t.AssigneeId == employee.Id || t.BackupAssigneeId == employee.Id ||
-                _db.Projects.Any(project => project.Id == t.ProjectId && project.OwnerEmployeeId == employee.Id))
-            .GroupBy(t => t.ProjectId!.Value)
-            .Select(g => new
+        // Đếm số lượng task & hiệu suất theo dự án theo đúng phạm vi quyền
+        var tasksQuery = from t in _db.Tasks.AsNoTracking()
+                         join a in _db.Employees.AsNoTracking() on t.AssigneeId equals a.Id
+                         where t.ProjectId.HasValue && projectIds.Contains(t.ProjectId.Value) && !t.IsTemplate
+                         select new
+                         {
+                             ProjectId = t.ProjectId!.Value,
+                             t.CompanyId,
+                             t.AssigneeId,
+                             t.BackupAssigneeId,
+                             AssigneeDeptId = a.DepartmentId,
+                             AssigneePosId = a.PositionId,
+                             t.Status,
+                             t.DueDate,
+                             t.CompletedAt
+                         };
+
+        var rawTaskRows = await tasksQuery.ToListAsync(ct);
+        var ownedProjectIds = currentEmp != null
+            ? rawList.Where(x => x.Project.OwnerEmployeeId == currentEmp.Id).Select(x => x.Project.Id).ToHashSet()
+            : new HashSet<int>();
+
+        var rawProjectTasks = rawTaskRows.Where(t =>
+        {
+            if (scope.IsFullCompanyOrGlobal) return true;
+            if (currentEmp == null) return false;
+            if (ownedProjectIds.Contains(t.ProjectId)) return true;
+            if (t.AssigneeId == currentEmp.Id || t.BackupAssigneeId == currentEmp.Id) return true;
+            if (scope.Level == WorkScopeLevel.PositionManager)
+                return scope.ManagesEmployeePosition(t.AssigneeDeptId, t.AssigneePosId);
+            return false;
+        }).ToList();
+
+        var today = DateTime.Today;
+        var taskStats = rawProjectTasks
+            .GroupBy(t => t.ProjectId)
+            .ToDictionary(g => g.Key, g => new
             {
-                ProjectId = g.Key,
                 TotalTasks = g.Count(),
                 CompletedTasks = g.Count(t => t.Status == "DONE"),
-                BlockedTasks = g.Count(t => t.Status == "BLOCKED")
-            })
-            .ToDictionaryAsync(x => x.ProjectId, ct);
+                BlockedTasks = g.Count(t => t.Status == "BLOCKED"),
+                OnTimeTasksCount = g.Count(t => t.Status == "DONE" && (t.CompletedAt == null || t.CompletedAt.Value.Date <= t.DueDate.Date)),
+                OverdueTasksCount = g.Count(t => t.Status != "DONE" && t.DueDate.Date < today)
+            });
+
+        var evalUserIds = rawList
+            .Where(x => x.Project.EvaluatedByUserId.HasValue)
+            .Select(x => x.Project.EvaluatedByUserId!.Value)
+            .Distinct()
+            .ToList();
+        var evaluatorNames = evalUserIds.Count > 0
+            ? await _db.Users.AsNoTracking()
+                .Where(u => evalUserIds.Contains(u.Id))
+                .ToDictionaryAsync(u => u.Id, u => u.FullName, ct)
+            : new Dictionary<int, string>();
 
         var linkedDepartmentIds = await _db.ProjectDepartments.AsNoTracking()
             .Where(link => projectIds.Contains(link.ProjectId))
@@ -191,6 +290,16 @@ public class ProjectsController : ControllerBase
                 .Where(departmentNames.ContainsKey)
                 .Select(departmentId => departmentNames[departmentId])
                 .ToList();
+            int totalT = stat?.TotalTasks ?? 0;
+            int doneT = stat?.CompletedTasks ?? 0;
+            decimal doneRate = totalT > 0 ? Math.Round(doneT * 100m / totalT, 1) : x.Project.ProgressPercent;
+            var finishedRefDate = (x.Project.CompletedAtUtc ?? x.Project.DirectorApprovedAt)?.Date;
+            string scheduleStatus = x.Project.Status == "COMPLETED"
+                ? (finishedRefDate == null || finishedRefDate.Value <= x.Project.DueDate.Date ? "ON_TIME" : "DELAYED")
+                : (x.Project.DueDate.Date < today ? "DELAYED" : "ON_TRACK");
+            string? evaluatedByName = x.Project.EvaluatedByUserId.HasValue && evaluatorNames.TryGetValue(x.Project.EvaluatedByUserId.Value, out var evName)
+                ? evName
+                : null;
             return new
             {
                 x.Project.Id,
@@ -204,6 +313,16 @@ public class ProjectsController : ControllerBase
                 x.Project.Code,
                 x.Project.Name,
                 x.Project.Description,
+                x.Project.Objectives,
+                x.Project.ExpectedBenefits,
+                x.Project.ActualOutcomes,
+                x.Project.CompletionScore,
+                x.Project.CompletionRating,
+                x.Project.EvaluationNotes,
+                x.Project.EvaluatedByUserId,
+                EvaluatedByName = evaluatedByName,
+                x.Project.EvaluatedAtUtc,
+                x.Project.CompletedAtUtc,
                 x.Project.OwnerEmployeeId,
                 x.OwnerName,
                 x.OwnerCode,
@@ -216,10 +335,14 @@ public class ProjectsController : ControllerBase
                 x.Project.FinalDeliverableUrl,
                 x.Project.DirectorApprovedAt,
                 x.Project.CreatedAt,
-                TotalTasks = stat?.TotalTasks ?? 0,
-                CompletedTasks = stat?.CompletedTasks ?? 0,
+                TotalTasks = totalT,
+                CompletedTasks = doneT,
                 BlockedTasks = stat?.BlockedTasks ?? 0,
-                IsOverdue = x.Project.Status != "COMPLETED" && x.Project.DueDate.Date < DateTime.Today
+                OnTimeTasksCount = stat?.OnTimeTasksCount ?? 0,
+                OverdueTasksCount = stat?.OverdueTasksCount ?? 0,
+                DoneRatePercent = doneRate,
+                ScheduleStatus = scheduleStatus,
+                IsOverdue = x.Project.Status != "COMPLETED" && x.Project.DueDate.Date < today
             };
         });
 
@@ -229,29 +352,13 @@ public class ProjectsController : ControllerBase
     [HttpGet("{id}")]
     public async Task<IActionResult> GetById(int id, CancellationToken ct)
     {
-        var (manager, employee) = await _access.EnsureWorkReadAccessAsync(ct);
+        var scope = await _access.ResolveWorkAccessScopeAsync(ct);
+        var currentEmp = scope.CurrentEmployee;
         var p = await _db.Projects.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct);
         if (p == null) return NotFound(new { message = "Không tìm thấy dự án." });
-        if (manager != null)
-        {
-            if (p.CompanyId != manager.CompanyId ||
-                (p.DepartmentId != manager.DepartmentId &&
-                 !await _db.ProjectDepartments.AnyAsync(link =>
-                     link.ProjectId == p.Id && link.DepartmentId == manager.DepartmentId, ct)))
-                return NotFound(new { message = "Không tìm thấy dự án." });
-        }
-        else if (employee != null)
-        {
-            if (p.CompanyId != employee.CompanyId ||
-                (p.OwnerEmployeeId != employee.Id &&
-                 !await _db.Tasks.AnyAsync(task => task.ProjectId == p.Id &&
-                     (task.AssigneeId == employee.Id || task.BackupAssigneeId == employee.Id), ct)))
-                return NotFound(new { message = "Không tìm thấy dự án." });
-        }
-        else
-        {
-            await _access.EnsureCompanyAsync(p.CompanyId, ct);
-        }
+
+        if (!await CanReadProjectAsync(p, scope, ct))
+            return NotFound(new { message = "Không tìm thấy dự án." });
 
         var owner = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.Id == p.OwnerEmployeeId, ct);
         var dept = p.DepartmentId.HasValue ? await _db.Departments.AsNoTracking().FirstOrDefaultAsync(d => d.Id == p.DepartmentId.Value, ct) : null;
@@ -267,21 +374,48 @@ public class ProjectsController : ControllerBase
             .Select(department => new { department.Id, department.Name })
             .ToListAsync(ct);
 
-        var tasks = await _db.Tasks.AsNoTracking()
-            .Where(t => t.ProjectId == id)
-            .Where(t => manager == null || (t.CompanyId == manager.CompanyId && t.DepartmentId == manager.DepartmentId))
-            .Where(t => employee == null || t.AssigneeId == employee.Id || t.BackupAssigneeId == employee.Id ||
-                p.OwnerEmployeeId == employee.Id)
-            .OrderBy(t => t.DueDate)
+        var allTasksWithAssignee = await (from t in _db.Tasks.AsNoTracking()
+                                          join a in _db.Employees.AsNoTracking() on t.AssigneeId equals a.Id
+                                          where t.ProjectId == id
+                                          orderby t.DueDate
+                                          select new { Task = t, a.DepartmentId, a.PositionId })
             .ToListAsync(ct);
-        var deliverables = await _db.ProjectDeliverables.AsNoTracking()
+
+        bool ownsProject = currentEmp != null && p.OwnerEmployeeId == currentEmp.Id;
+        var tasks = allTasksWithAssignee
+            .Where(x =>
+            {
+                if (scope.IsFullCompanyOrGlobal || ownsProject) return true;
+                if (currentEmp == null) return false;
+                if (x.Task.AssigneeId == currentEmp.Id || x.Task.BackupAssigneeId == currentEmp.Id) return true;
+                if (scope.Level == WorkScopeLevel.PositionManager)
+                    return scope.ManagesEmployeePosition(x.DepartmentId, x.PositionId);
+                return false;
+            })
+            .Select(x => x.Task)
+            .ToList();
+
+        var visibleDeliverableIdsFromTasks = tasks
+            .Where(t => t.DeliverableId.HasValue)
+            .Select(t => t.DeliverableId!.Value)
+            .ToHashSet();
+
+        var allDeliverables = await _db.ProjectDeliverables.AsNoTracking()
             .Where(item => item.ProjectId == id)
-            .Where(item => manager == null || item.DepartmentId == manager.DepartmentId)
-            .Where(item => employee == null || p.OwnerEmployeeId == employee.Id || item.LeadEmployeeId == employee.Id ||
-                _db.Tasks.Any(task => task.DeliverableId == item.Id &&
-                    (task.AssigneeId == employee.Id || task.BackupAssigneeId == employee.Id)))
             .OrderBy(item => item.DueDate)
             .ToListAsync(ct);
+
+        var deliverables = allDeliverables
+            .Where(item =>
+            {
+                if (scope.IsFullCompanyOrGlobal || ownsProject) return true;
+                if (currentEmp == null) return false;
+                if (item.LeadEmployeeId == currentEmp.Id || visibleDeliverableIdsFromTasks.Contains(item.Id)) return true;
+                if (scope.Level == WorkScopeLevel.PositionManager)
+                    return scope.ManagedDepartmentIds.Contains(item.DepartmentId);
+                return false;
+            })
+            .ToList();
         var leadIds = deliverables.Select(item => item.LeadEmployeeId).Distinct().ToList();
         var leads = await _db.Employees.AsNoTracking()
             .Where(employee => leadIds.Contains(employee.Id))
@@ -290,6 +424,22 @@ public class ProjectsController : ControllerBase
         var deliverableDepartments = await _db.Departments.AsNoTracking()
             .Where(department => departmentIds.Contains(department.Id))
             .ToDictionaryAsync(department => department.Id, ct);
+        var evaluatedByName = p.EvaluatedByUserId.HasValue
+            ? await _db.Users.AsNoTracking()
+                .Where(u => u.Id == p.EvaluatedByUserId.Value)
+                .Select(u => u.FullName)
+                .FirstOrDefaultAsync(ct)
+            : null;
+        var activeTasks = tasks.Where(t => !t.IsTemplate).ToList();
+        var completedTasksCount = activeTasks.Count(t => t.Status == "DONE");
+        var onTimeTasksCount = activeTasks.Count(t => t.Status == "DONE" && (t.CompletedAt == null || t.CompletedAt.Value.Date <= t.DueDate.Date));
+        var overdueTasksCount = activeTasks.Count(t => t.Status != "DONE" && t.DueDate.Date < DateTime.Today);
+        var doneRatePercent = activeTasks.Count > 0 ? Math.Round(completedTasksCount * 100m / activeTasks.Count, 1) : p.ProgressPercent;
+        var refFinishDate = (p.CompletedAtUtc ?? p.DirectorApprovedAt)?.Date;
+        var scheduleStatus = p.Status == "COMPLETED"
+            ? (refFinishDate == null || refFinishDate.Value <= p.DueDate.Date ? "ON_TIME" : "DELAYED")
+            : (p.DueDate.Date < DateTime.Today ? "DELAYED" : "ON_TRACK");
+
         return Ok(new
         {
             project = p,
@@ -297,6 +447,7 @@ public class ProjectsController : ControllerBase
             department = dept != null ? new { dept.Id, dept.Name } : null,
             departments = projectDepartments,
             company = comp != null ? new { comp.Id, comp.Code, comp.Name } : null,
+            evaluatedByName,
             tasks,
             projectDeliverables = deliverables.Select(item => new
             {
@@ -321,22 +472,33 @@ public class ProjectsController : ControllerBase
                     .OrderBy(task => task.DueDate)
                     .ToList()
             }),
-            totalTasks = tasks.Count,
-            completedTasks = tasks.Count(t => t.Status == "DONE"),
-            blockedTasks = tasks.Count(t => t.Status == "BLOCKED")
+            totalTasks = activeTasks.Count,
+            completedTasks = completedTasksCount,
+            blockedTasks = activeTasks.Count(t => t.Status == "BLOCKED"),
+            onTimeTasksCount,
+            overdueTasksCount,
+            doneRatePercent,
+            scheduleStatus
         });
     }
 
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] SaveProjectDto dto, CancellationToken ct)
     {
-        var currentEmployee = await GetProjectMutationEmployeeAsync(ct);
-        if (currentEmployee == null)
+        var workScope = await _access.ResolveWorkAccessScopeAsync(ct);
+        if (workScope.Level == WorkScopeLevel.Global)
         {
             await _access.EnsureCompanyAsync(dto.CompanyId, ct);
         }
+        else if (workScope.Level == WorkScopeLevel.ManagementDepartment)
+        {
+            if (workScope.LockedCompanyId != dto.CompanyId)
+                throw AppException.Forbidden("Phòng Ban Quản Lý chỉ có thể tạo dự án trong hội sở của mình.");
+        }
         else
         {
+            var currentEmployee = workScope.CurrentEmployee
+                ?? throw AppException.Forbidden("Không tìm thấy hồ sơ nhân viên đang hoạt động để tạo dự án.");
             if (currentEmployee.CompanyId != dto.CompanyId || !currentEmployee.DepartmentId.HasValue)
                 throw AppException.Forbidden("Bạn chỉ có thể tạo dự án trong bộ phận của mình.");
             dto.OwnerEmployeeId = currentEmployee.Id;
@@ -363,6 +525,9 @@ public class ProjectsController : ControllerBase
             Code = code,
             Name = name,
             Description = Text.Clean(dto.Description, 1000),
+            Objectives = Text.Clean(dto.Objectives, 2000),
+            ExpectedBenefits = Text.Clean(dto.ExpectedBenefits, 2000),
+            ActualOutcomes = Text.Clean(dto.ActualOutcomes, 2000),
             OwnerEmployeeId = dto.OwnerEmployeeId,
             StartDate = dto.StartDate.Date,
             DueDate = dto.DueDate.Date,
@@ -380,22 +545,51 @@ public class ProjectsController : ControllerBase
         await _db.SaveChangesAsync(ct);
         _audit.Log("Project", project.Id, "CreateProject", new { project.Code, project.Name }, companyId: project.CompanyId);
 
+        var creatorUserId = _access.User.UserId();
+        await _notifications.NotifyEmployeeByIdAsync(
+            project.OwnerEmployeeId,
+            $"📁 Bạn được giao chủ trì dự án: {project.Name}",
+            $"Mã dự án {project.Code} · Hạn hoàn thành {project.DueDate:dd/MM/yyyy}.",
+            "PROJECT",
+            project.Id,
+            excludeUserId: creatorUserId,
+            saveChanges: false,
+            ct: ct);
+        await _notifications.NotifyManagersAsync(
+            project.CompanyId,
+            null,
+            $"📁 Khởi tạo dự án mới: {project.Name}",
+            $"Mã {project.Code} · Chủ trì: {owner.FullName} · Hạn: {project.DueDate:dd/MM/yyyy}.",
+            "PROJECT",
+            project.Id,
+            excludeUserId: creatorUserId,
+            saveChanges: false,
+            ct: ct);
+        await _db.SaveChangesAsync(ct);
+
         return Ok(new { message = "Tạo dự án thành công.", project });
     }
 
     [HttpPut("{id}")]
     public async Task<IActionResult> Update(int id, [FromBody] SaveProjectDto dto, CancellationToken ct)
     {
-        var currentEmployee = await GetProjectMutationEmployeeAsync(ct);
+        var workScope = await _access.ResolveWorkAccessScopeAsync(ct);
         var p = await _db.Projects.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (p == null) return NotFound(new { message = "Không tìm thấy dự án." });
-        if (currentEmployee == null)
+        if (workScope.Level == WorkScopeLevel.Global)
         {
             await _access.EnsureCompanyAsync(p.CompanyId, ct);
             await _access.EnsureCompanyAsync(dto.CompanyId, ct);
         }
+        else if (workScope.Level == WorkScopeLevel.ManagementDepartment)
+        {
+            if (p.CompanyId != workScope.LockedCompanyId || dto.CompanyId != workScope.LockedCompanyId)
+                throw AppException.Forbidden("Phòng Ban Quản Lý chỉ có thể cập nhật dự án trong hội sở của mình.");
+        }
         else
         {
+            var currentEmployee = workScope.CurrentEmployee
+                ?? throw AppException.Forbidden("Chỉ chủ dự án mới được cập nhật dự án này.");
             if (p.OwnerEmployeeId != currentEmployee.Id)
                 throw AppException.Forbidden("Chỉ chủ dự án mới được cập nhật dự án này.");
             if (dto.CompanyId != p.CompanyId || dto.OwnerEmployeeId != currentEmployee.Id)
@@ -442,6 +636,12 @@ public class ProjectsController : ControllerBase
         p.Code = code;
         p.Name = Text.Required(dto.Name, "Tên dự án", 200).Trim();
         p.Description = Text.Clean(dto.Description, 1000);
+        p.Objectives = Text.Clean(dto.Objectives, 2000);
+        p.ExpectedBenefits = Text.Clean(dto.ExpectedBenefits, 2000);
+        if (dto.ActualOutcomes != null)
+        {
+            p.ActualOutcomes = Text.Clean(dto.ActualOutcomes, 2000);
+        }
         p.CompanyId = dto.CompanyId;
         p.DepartmentId = owner.DepartmentId;
         p.OwnerEmployeeId = dto.OwnerEmployeeId;
@@ -460,10 +660,15 @@ public class ProjectsController : ControllerBase
     [HttpDelete("{id}")]
     public async Task<IActionResult> Delete(int id, CancellationToken ct)
     {
-        _access.EnsureHR();
+        var workScope = await _access.ResolveWorkAccessScopeAsync(ct);
+        if (!workScope.IsFullCompanyOrGlobal)
+            throw AppException.Forbidden("Chỉ Giám đốc, Admin hoặc nhân sự Phòng Ban Quản Lý mới được xóa dự án.");
         var p = await _db.Projects.FirstOrDefaultAsync(x => x.Id == id, ct);
         if (p == null) return NotFound(new { message = "Không tìm thấy dự án." });
-        await _access.EnsureCompanyAsync(p.CompanyId, ct);
+        if (workScope.Level == WorkScopeLevel.Global)
+            await _access.EnsureCompanyAsync(p.CompanyId, ct);
+        else if (p.CompanyId != workScope.LockedCompanyId)
+            throw AppException.Forbidden("Không có quyền xóa dự án của hội sở khác.");
 
         var hasTasks = await _db.Tasks.AnyAsync(t => t.ProjectId == id, ct);
         if (hasTasks)
@@ -483,48 +688,45 @@ public class ProjectsController : ControllerBase
     [HttpGet("{projectId:int}/deliverables")]
     public async Task<IActionResult> GetDeliverables(int projectId, CancellationToken ct)
     {
-        var (manager, employee) = await _access.EnsureWorkReadAccessAsync(ct);
+        var scope = await _access.ResolveWorkAccessScopeAsync(ct);
+        var currentEmp = scope.CurrentEmployee;
         var project = await _db.Projects.AsNoTracking().FirstOrDefaultAsync(item => item.Id == projectId, ct);
         if (project == null) return NotFound(new { message = "Không tìm thấy dự án." });
-        if (manager != null)
-        {
-            if (project.CompanyId != manager.CompanyId ||
-                (project.DepartmentId != manager.DepartmentId &&
-                 !await _db.ProjectDepartments.AnyAsync(link =>
-                     link.ProjectId == project.Id && link.DepartmentId == manager.DepartmentId, ct)))
-                return NotFound(new { message = "Không tìm thấy dự án." });
-        }
-        else if (employee != null)
-        {
-            if (project.CompanyId != employee.CompanyId ||
-                (project.OwnerEmployeeId != employee.Id &&
-                 !await _db.Tasks.AnyAsync(task => task.ProjectId == project.Id &&
-                     (task.AssigneeId == employee.Id || task.BackupAssigneeId == employee.Id), ct)))
-                return NotFound(new { message = "Không tìm thấy dự án." });
-        }
-        else
-        {
-            await _access.EnsureCompanyAsync(project.CompanyId, ct);
-        }
+        if (!await CanReadProjectAsync(project, scope, ct))
+            return NotFound(new { message = "Không tìm thấy dự án." });
 
+        bool ownsProject = currentEmp != null && project.OwnerEmployeeId == currentEmp.Id;
         var items = await _db.ProjectDeliverables.AsNoTracking()
             .Where(item => item.ProjectId == projectId)
-            .Where(item => manager == null || item.DepartmentId == manager.DepartmentId)
-            .Where(item => employee == null || project.OwnerEmployeeId == employee.Id || item.LeadEmployeeId == employee.Id ||
-                _db.Tasks.Any(task => task.DeliverableId == item.Id &&
-                    (task.AssigneeId == employee.Id || task.BackupAssigneeId == employee.Id)))
             .OrderBy(item => item.DueDate)
             .ToListAsync(ct);
+
+        if (!scope.IsFullCompanyOrGlobal && !ownsProject)
+        {
+            if (currentEmp == null) return Ok(Array.Empty<ProjectDeliverable>());
+            var assignedDeliverableIds = (await _db.Tasks.AsNoTracking()
+                .Where(t => t.ProjectId == projectId && t.DeliverableId.HasValue &&
+                    (t.AssigneeId == currentEmp.Id || t.BackupAssigneeId == currentEmp.Id))
+                .Select(t => t.DeliverableId!.Value)
+                .Distinct()
+                .ToListAsync(ct)).ToHashSet();
+
+            items = items.Where(item =>
+                item.LeadEmployeeId == currentEmp.Id ||
+                assignedDeliverableIds.Contains(item.Id) ||
+                (scope.Level == WorkScopeLevel.PositionManager && scope.ManagedDepartmentIds.Contains(item.DepartmentId)))
+                .ToList();
+        }
         return Ok(items);
     }
 
     [HttpPost("{projectId:int}/deliverables")]
     public async Task<IActionResult> CreateDeliverable(int projectId, [FromBody] SaveProjectDeliverableDto dto, CancellationToken ct)
     {
-        _access.EnsureHR();
+        var workScope = await _access.ResolveWorkAccessScopeAsync(ct);
         var project = await _db.Projects.FirstOrDefaultAsync(item => item.Id == projectId, ct);
         if (project == null) return NotFound(new { message = "Không tìm thấy dự án." });
-        await _access.EnsureCompanyAsync(project.CompanyId, ct);
+        EnsureFullCompanyProjectMutation(workScope, project.CompanyId);
         if (project.Status == "COMPLETED")
             return Conflict(new { message = "Không thể thêm hạng mục cho dự án đã hoàn tất." });
 
@@ -565,10 +767,10 @@ public class ProjectsController : ControllerBase
         [FromBody] SaveProjectDeliverableDto dto,
         CancellationToken ct)
     {
-        _access.EnsureHR();
+        var workScope = await _access.ResolveWorkAccessScopeAsync(ct);
         var project = await _db.Projects.FirstOrDefaultAsync(item => item.Id == projectId, ct);
         if (project == null) return NotFound(new { message = "Không tìm thấy dự án." });
-        await _access.EnsureCompanyAsync(project.CompanyId, ct);
+        EnsureFullCompanyProjectMutation(workScope, project.CompanyId);
         var deliverable = await _db.ProjectDeliverables.FirstOrDefaultAsync(item => item.Id == id && item.ProjectId == projectId, ct);
         if (deliverable == null) return NotFound(new { message = "Không tìm thấy hạng mục bàn giao." });
         if (project.Status == "COMPLETED" || deliverable.Status == "APPROVED")
@@ -595,10 +797,10 @@ public class ProjectsController : ControllerBase
     [HttpDelete("{projectId:int}/deliverables/{id:int}")]
     public async Task<IActionResult> DeleteDeliverable(int projectId, int id, CancellationToken ct)
     {
-        _access.EnsureHR();
+        var workScope = await _access.ResolveWorkAccessScopeAsync(ct);
         var project = await _db.Projects.FirstOrDefaultAsync(item => item.Id == projectId, ct);
         if (project == null) return NotFound(new { message = "Không tìm thấy dự án." });
-        await _access.EnsureCompanyAsync(project.CompanyId, ct);
+        EnsureFullCompanyProjectMutation(workScope, project.CompanyId);
         var deliverable = await _db.ProjectDeliverables.FirstOrDefaultAsync(item => item.Id == id && item.ProjectId == projectId, ct);
         if (deliverable == null) return NotFound(new { message = "Không tìm thấy hạng mục bàn giao." });
         if (project.Status == "COMPLETED" || deliverable.Status == "APPROVED")
@@ -615,13 +817,17 @@ public class ProjectsController : ControllerBase
     [Consumes("multipart/form-data")]
     public async Task<IActionResult> SubmitDeliverable(int id, IFormFile? file, CancellationToken ct)
     {
+        var workScope = await _access.ResolveWorkAccessScopeAsync(ct);
         var deliverable = await _db.ProjectDeliverables.FirstOrDefaultAsync(item => item.Id == id, ct);
         if (deliverable == null) return NotFound(new { message = "Không tìm thấy hạng mục bàn giao." });
         var project = await _db.Projects.FirstOrDefaultAsync(item => item.Id == deliverable.ProjectId, ct);
         if (project == null) return NotFound(new { message = "Không tìm thấy dự án." });
-        await _access.EnsureCompanyAsync(project.CompanyId, ct);
-        if (!await CanSubmitDeliverable(deliverable, ct))
-            throw AppException.Forbidden("Chỉ đầu mối phụ trách hạng mục hoặc nhân sự quản trị mới được nộp sản phẩm.");
+        if (workScope.Level == WorkScopeLevel.Global)
+            await _access.EnsureCompanyAsync(project.CompanyId, ct);
+        else if (workScope.LockedCompanyId != project.CompanyId)
+            throw AppException.Forbidden("Không có quyền nộp hạng mục của hội sở khác.");
+        if (!await CanSubmitDeliverable(workScope, deliverable, ct))
+            throw AppException.Forbidden("Chỉ đầu mối phụ trách hạng mục hoặc nhân sự quản lý mới được nộp sản phẩm.");
         if (deliverable.Status == "APPROVED")
             return Conflict(new { message = "Hạng mục đã được nghiệm thu và không thể nộp lại." });
         if (deliverable.RequireEvidence && (file == null || file.Length == 0))
@@ -697,12 +903,149 @@ public class ProjectsController : ControllerBase
 
         project.FinalDeliverableUrl = await StoreDeliverableFile(dto.FinalFile, id, ct, "project_final");
         project.DirectorApprovedAt = DateTime.UtcNow;
+        project.CompletedAtUtc ??= DateTime.UtcNow;
+        if (!string.IsNullOrWhiteSpace(dto.ActualOutcomes))
+            project.ActualOutcomes = Text.Clean(dto.ActualOutcomes, 2000);
+        if (dto.CompletionScore.HasValue && dto.CompletionScore.Value >= 0 && dto.CompletionScore.Value <= 100)
+            project.CompletionScore = dto.CompletionScore.Value;
+        if (!string.IsNullOrWhiteSpace(dto.CompletionRating) && SupportedCompletionRatings.Contains(dto.CompletionRating.Trim()))
+        {
+            project.CompletionRating = dto.CompletionRating.Trim().ToUpperInvariant();
+            project.EvaluatedByUserId = _access.User.UserId();
+            project.EvaluatedAtUtc = DateTime.UtcNow;
+        }
+        if (!string.IsNullOrWhiteSpace(dto.EvaluationNotes))
+            project.EvaluationNotes = Text.Clean(dto.EvaluationNotes, 2000);
         project.Status = "COMPLETED";
         project.ProgressPercent = 100;
         await _db.SaveChangesAsync(ct);
-        _audit.Log("Project", id, "CloseProject", new { project.FinalDeliverableUrl }, companyId: project.CompanyId);
+        _audit.Log("Project", id, "CloseProject", new { project.FinalDeliverableUrl, project.CompletionScore, project.CompletionRating }, companyId: project.CompanyId);
         await _db.SaveChangesAsync(ct);
+
+        var closerId = _access.User.UserId();
+        await _notifications.NotifyEmployeeByIdAsync(
+            project.OwnerEmployeeId,
+            $"🏆 Dự án {project.Name} đã nghiệm thu và đóng",
+            project.CompletionScore.HasValue
+                ? $"Mức độ hoàn thành: {project.CompletionScore}% ({project.CompletionRating ?? "COMPLETED"})."
+                : "Ban Giám Đốc đã nghiệm thu tổng kết dự án.",
+            "PROJECT",
+            project.Id,
+            excludeUserId: closerId,
+            saveChanges: false,
+            ct: ct);
+        await _notifications.NotifyManagersAsync(
+            project.CompanyId,
+            null,
+            $"🏆 Đã đóng dự án: {project.Name}",
+            $"Mã {project.Code} đã hoàn tất nghiệm thu.",
+            "PROJECT",
+            project.Id,
+            excludeUserId: closerId,
+            saveChanges: false,
+            ct: ct);
+        await _db.SaveChangesAsync(ct);
+
         return Ok(new { message = "Đã nghiệm thu tổng kết và đóng dự án.", project });
+    }
+
+    [HttpPut("{id:int}/outcomes")]
+    public async Task<IActionResult> UpdateOutcomes(int id, [FromBody] UpdateProjectOutcomesDto dto, CancellationToken ct)
+    {
+        var workScope = await _access.ResolveWorkAccessScopeAsync(ct);
+        var project = await _db.Projects.FirstOrDefaultAsync(item => item.Id == id, ct);
+        if (project == null) return NotFound(new { message = "Không tìm thấy dự án." });
+
+        if (workScope.Level == WorkScopeLevel.Global)
+        {
+            await _access.EnsureCompanyAsync(project.CompanyId, ct);
+        }
+        else if (workScope.Level == WorkScopeLevel.ManagementDepartment)
+        {
+            if (project.CompanyId != workScope.LockedCompanyId)
+                throw AppException.Forbidden("Không có quyền cập nhật kết quả dự án của hội sở khác.");
+        }
+        else if (workScope.CurrentEmployee == null || project.OwnerEmployeeId != workScope.CurrentEmployee.Id)
+        {
+            throw AppException.Forbidden("Chỉ chủ dự án hoặc quản trị viên mới có thể cập nhật kết quả dự án.");
+        }
+
+        if (project.Status == "COMPLETED" || project.Status == "CANCELLED")
+            return Conflict(new { message = "Dự án đã kết thúc và không thể tự sửa kết quả." });
+
+        project.ActualOutcomes = Text.Clean(dto.ActualOutcomes, 2000);
+        await _db.SaveChangesAsync(ct);
+        _audit.Log("Project", id, "UpdateProjectOutcomes", new { hasOutcomes = !string.IsNullOrWhiteSpace(project.ActualOutcomes) }, companyId: project.CompanyId);
+        return Ok(new { message = "Đã lưu báo cáo kết quả dự án.", project });
+    }
+
+    [HttpPost("{id:int}/complete-review")]
+    public async Task<IActionResult> CompleteAndReview(int id, [FromBody] CompleteProjectReviewDto dto, CancellationToken ct)
+    {
+        _access.EnsureDirectorOrAdmin();
+        var project = await _db.Projects.FirstOrDefaultAsync(item => item.Id == id, ct);
+        if (project == null) return NotFound(new { message = "Không tìm thấy dự án." });
+        await _access.EnsureCompanyAsync(project.CompanyId, ct);
+
+        if (project.Status == "CANCELLED")
+            return Conflict(new { message = "Không thể đánh giá hoàn thành cho dự án đã hủy." });
+
+        var actualOutcomes = Text.Required(dto.ActualOutcomes, "Kết quả đạt được", 2000).Trim();
+        if (dto.CompletionScore < 0 || dto.CompletionScore > 100)
+            return BadRequest(new { message = "Điểm mức độ hoàn thành phải nằm trong khoảng từ 0 đến 100." });
+
+        var rating = string.IsNullOrWhiteSpace(dto.CompletionRating)
+            ? string.Empty
+            : dto.CompletionRating.Trim().ToUpperInvariant();
+        if (!SupportedCompletionRatings.Contains(rating))
+            return BadRequest(new { message = "Xếp loại mức độ hoàn thành chỉ chấp nhận EXCEEDED, ACHIEVED, PARTIAL hoặc NOT_ACHIEVED." });
+
+        project.ActualOutcomes = actualOutcomes;
+        project.CompletionScore = dto.CompletionScore;
+        project.CompletionRating = rating;
+        project.EvaluationNotes = Text.Clean(dto.EvaluationNotes, 2000);
+        project.EvaluatedByUserId = _access.User.UserId();
+        project.EvaluatedAtUtc = DateTime.UtcNow;
+
+        if (dto.MarkCompleted && project.Status != "COMPLETED")
+        {
+            project.Status = "COMPLETED";
+            project.CompletedAtUtc ??= DateTime.UtcNow;
+            project.DirectorApprovedAt ??= DateTime.UtcNow;
+            if (project.ProgressPercent <= 0)
+            {
+                var taskCount = await _db.Tasks.CountAsync(t => t.ProjectId == id && !t.IsTemplate, ct);
+                if (taskCount == 0) project.ProgressPercent = dto.CompletionScore;
+            }
+        }
+
+        await _db.SaveChangesAsync(ct);
+        _audit.Log("Project", id, "CompleteProjectReview", new { project.CompletionScore, project.CompletionRating, project.Status }, companyId: project.CompanyId);
+        await _db.SaveChangesAsync(ct);
+
+        var reviewerId = _access.User.UserId();
+        await _notifications.NotifyEmployeeByIdAsync(
+            project.OwnerEmployeeId,
+            $"🏆 Dự án {project.Name} đã được đánh giá ({project.CompletionScore}%)",
+            $"Xếp loại: {project.CompletionRating} · Điểm hoàn thành: {project.CompletionScore}%.",
+            "PROJECT",
+            project.Id,
+            excludeUserId: reviewerId,
+            saveChanges: false,
+            ct: ct);
+        await _notifications.NotifyManagersAsync(
+            project.CompanyId,
+            null,
+            $"🏆 Đánh giá hoàn thành dự án: {project.Name}",
+            $"Mã {project.Code} đạt {project.CompletionScore}% ({project.CompletionRating}).",
+            "PROJECT",
+            project.Id,
+            excludeUserId: reviewerId,
+            saveChanges: false,
+            ct: ct);
+        await _db.SaveChangesAsync(ct);
+
+        return Ok(new { message = "Đã lưu đánh giá mức độ hoàn thành dự án.", project });
     }
 
     private async Task<(Employee? Owner, List<int> DepartmentIds, string? Error)> ValidateProjectScope(
@@ -734,18 +1077,37 @@ public class ProjectsController : ControllerBase
         return (owner, departmentIds.OrderBy(departmentId => departmentId).ToList(), null);
     }
 
-    private async Task<Employee?> GetProjectMutationEmployeeAsync(CancellationToken ct)
+    private async Task<bool> CanReadProjectAsync(Project p, WorkAccessScope scope, CancellationToken ct)
     {
-        if (_access.User.IsStaffOrAbove()) return null;
-        if (!_access.User.IsEmployee())
-            throw AppException.Forbidden("Bạn không có quyền quản lý dự án.");
+        if (scope.Level == WorkScopeLevel.Global)
+        {
+            await _access.EnsureCompanyAsync(p.CompanyId, ct);
+            return true;
+        }
+        if (scope.LockedCompanyId != p.CompanyId) return false;
+        if (scope.Level == WorkScopeLevel.ManagementDepartment) return true;
 
-        var employee = await _access.GetCurrentEmployeeAsync(ct);
-        if (employee == null ||
-            employee.EndDate < DateTime.Today ||
-            employee.EmploymentStatus == "RESIGNED")
-            throw AppException.Forbidden("Không tìm thấy hồ sơ nhân viên đang hoạt động.");
-        return employee;
+        var emp = scope.CurrentEmployee;
+        if (emp == null) return false;
+        if (p.OwnerEmployeeId == emp.Id) return true;
+
+        if (scope.Level == WorkScopeLevel.PositionManager)
+        {
+            if (p.DepartmentId.HasValue && scope.ManagedDepartmentIds.Contains(p.DepartmentId.Value)) return true;
+            if (await _db.ProjectDepartments.AnyAsync(link =>
+                link.ProjectId == p.Id && scope.ManagedDepartmentIds.Contains(link.DepartmentId), ct))
+                return true;
+        }
+
+        return await _db.Tasks.AnyAsync(task => task.ProjectId == p.Id &&
+            (task.AssigneeId == emp.Id || task.BackupAssigneeId == emp.Id), ct);
+    }
+
+    private void EnsureFullCompanyProjectMutation(WorkAccessScope scope, int projectCompanyId)
+    {
+        if (scope.Level == WorkScopeLevel.Global) return;
+        if (scope.Level == WorkScopeLevel.ManagementDepartment && scope.LockedCompanyId == projectCompanyId) return;
+        throw AppException.Forbidden("Chỉ Giám đốc, Admin hoặc nhân sự Phòng Ban Quản Lý mới được quản lý hạng mục bàn giao.");
     }
 
     private async Task SyncProjectDepartmentsAsync(int projectId, List<int> departmentIds, CancellationToken ct)
@@ -788,10 +1150,10 @@ public class ProjectsController : ControllerBase
         return null;
     }
 
-    private async Task<bool> CanSubmitDeliverable(ProjectDeliverable deliverable, CancellationToken ct)
+    private async Task<bool> CanSubmitDeliverable(WorkAccessScope scope, ProjectDeliverable deliverable, CancellationToken ct)
     {
-        if (_access.User.IsStaffOrAbove()) return true;
-        if (!_access.User.IsEmployee()) return false;
+        if (scope.IsFullCompanyOrGlobal) return true;
+        if (scope.CurrentEmployee != null && deliverable.LeadEmployeeId == scope.CurrentEmployee.Id) return true;
         var leadCode = await _db.Employees.AsNoTracking()
             .Where(employee => employee.Id == deliverable.LeadEmployeeId)
             .Select(employee => employee.EmployeeCode)

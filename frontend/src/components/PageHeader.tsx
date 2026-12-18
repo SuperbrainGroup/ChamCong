@@ -40,17 +40,17 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
             width: '42px',
             height: '42px',
             minWidth: '42px',
-            borderRadius: '10px',
-            backgroundColor: '#EFF6FF',
-            color: '#0056B3',
+            borderRadius: 'var(--radius-xs)',
+            backgroundColor: 'var(--color-surface-subtle)',
+            color: 'var(--color-surface-strong)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             flexShrink: 0,
-            boxShadow: '0 1px 2px rgba(0, 86, 179, 0.08)'
+            boxShadow: 'var(--shadow-1)'
           }}
         >
-          <Icon size={22} color="#0056B3" />
+          <Icon size={22} color="var(--color-surface-strong)" aria-hidden="true" />
         </div>
 
         {/* Title + Subtitle */}
@@ -58,9 +58,9 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <h1
               style={{
-                fontSize: '20px',
+                fontSize: 'var(--font-size-2xl)',
                 fontWeight: 800,
-                color: '#0F172A',
+                color: 'var(--color-text-primary)',
                 margin: 0,
                 lineHeight: 1.25,
                 letterSpacing: '-0.01em'
@@ -73,10 +73,10 @@ export const PageHeader: React.FC<PageHeaderProps> = ({
           {subtitle && (
             <p
               style={{
-                margin: '2px 0 0 0',
-                fontSize: '13px',
-                color: '#64748B',
-                lineHeight: 1.4
+                margin: '3px 0 0 0',
+                fontSize: 'var(--font-size-base)',
+                color: 'var(--color-text-tertiary)',
+                lineHeight: 1.45
               }}
             >
               {subtitle}

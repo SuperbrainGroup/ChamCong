@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { User, Company } from '../types';
 import { api } from '../api/client';
 
@@ -27,17 +27,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   });
   const [loading, setLoading] = useState(true);
 
-  const fetchCompanies = async () => {
+  const fetchCompanies = useCallback(async () => {
     try {
       const res = await api.get<Company[]>('/companies');
       setCompanies(res.data);
 
       if (res.data.length > 0) {
-        // Nếu chưa chọn hoặc công ty hiện tại không nằm trong danh sách mới
-        if (!selectedCompany || !res.data.some(c => c.id === selectedCompany.id)) {
-          setSelectedCompany(res.data[0]);
+        setSelectedCompany((prev) => {
+          if (prev && res.data.some((c) => c.id === prev.id)) {
+            return prev;
+          }
           localStorage.setItem('selectedCompany', JSON.stringify(res.data[0]));
-        }
+          return res.data[0];
+        });
       } else {
         setSelectedCompany(null);
         localStorage.removeItem('selectedCompany');
@@ -45,7 +47,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch (err) {
       console.error('Lỗi khi tải danh sách hội sở:', err);
     }
-  };
+  }, []);
+
+  const logout = useCallback(() => {
+    localStorage.removeItem('token');
+    localStorage.removeItem('refreshToken');
+    localStorage.removeItem('user');
+    localStorage.removeItem('selectedCompany');
+    setUser(null);
+    setCompanies([]);
+    setSelectedCompany(null);
+  }, []);
 
   useEffect(() => {
     const init = async () => {
@@ -79,47 +91,42 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setLoading(false);
     };
     init();
-  }, []);
+  }, [fetchCompanies, logout]);
 
-  const login = (token: string, newUser: User) => {
+  const login = useCallback((token: string, newUser: User) => {
     localStorage.setItem('token', token);
     localStorage.setItem('user', JSON.stringify(newUser));
+    localStorage.removeItem('selectedCompany');
+    setSelectedCompany(null);
     setUser(newUser);
     fetchCompanies();
-  };
+  }, [fetchCompanies]);
 
-  const logout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('refreshToken');
-    localStorage.removeItem('user');
-    localStorage.removeItem('selectedCompany');
-    setUser(null);
-    setCompanies([]);
-    setSelectedCompany(null);
-  };
-
-  const handleSetSelectedCompany = (c: Company | null) => {
+  const handleSetSelectedCompany = useCallback((c: Company | null) => {
     setSelectedCompany(c);
     if (c) {
       localStorage.setItem('selectedCompany', JSON.stringify(c));
     } else {
       localStorage.removeItem('selectedCompany');
     }
-  };
+  }, []);
+
+  const contextValue = useMemo<AuthContextType>(
+    () => ({
+      user,
+      companies,
+      selectedCompany,
+      setSelectedCompany: handleSetSelectedCompany,
+      login,
+      logout,
+      refreshCompanies: fetchCompanies,
+      loading,
+    }),
+    [user, companies, selectedCompany, handleSetSelectedCompany, login, logout, fetchCompanies, loading]
+  );
 
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        companies,
-        selectedCompany,
-        setSelectedCompany: handleSetSelectedCompany,
-        login,
-        logout,
-        refreshCompanies: fetchCompanies,
-        loading,
-      }}
-    >
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );

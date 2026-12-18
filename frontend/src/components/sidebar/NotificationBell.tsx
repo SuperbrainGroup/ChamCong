@@ -92,46 +92,68 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ onNavigate }
     const linkType = (n.linkType || '').toUpperCase();
     const title = (n.title || '').toLowerCase();
     const body = (n.body || '').toLowerCase();
-    const isHrOrAdmin = role === 'Admin' || role === 'HR';
+    const isManager = role === 'Admin' || role === 'HR' || role === 'Director';
 
+    if (linkType === 'FORM' || title.includes('phiếu trình ký') || title.includes('biểu mẫu')) {
+      return isManager ? 'admin-forms' : 'ess-forms';
+    }
+    if (linkType === 'PROJECT' || linkType === 'TASK' || title.includes('dự án') || title.includes('công việc')) {
+      return 'admin-work-projects';
+    }
+    if (linkType === 'SCHEDULE' || title.includes('lịch làm việc')) {
+      return isManager ? 'admin-calendar' : 'ess-schedules';
+    }
+    if (linkType === 'ATTENDANCE' || linkType === 'PUNCH' || title.includes('chấm công cần duyệt') || title.includes('ip chấm công') || title.includes('lượt chấm công')) {
+      return isManager ? 'admin-hr-attendance' : 'ess-history';
+    }
     if (linkType === 'LEAVE' || title.includes('nghỉ phép') || body.includes('nghỉ phép') || title.includes('đơn xin nghỉ')) {
-      return isHrOrAdmin ? 'admin-leave' : 'ess-requests';
+      return isManager ? 'admin-leave' : 'ess-requests';
     }
     if (linkType === 'REGULARIZATION' || title.includes('giải trình') || body.includes('giải trình')) {
-      return isHrOrAdmin ? 'admin-regularization' : 'ess-requests';
+      return isManager ? 'admin-regularization' : 'ess-requests';
     }
     if (linkType === 'REQUEST' || title.includes('đơn từ') || title.includes('đơn cần duyệt') || title.includes('nộp đơn')) {
-      return isHrOrAdmin ? 'admin-leave' : 'ess-requests';
+      return isManager ? 'admin-leave' : 'ess-requests';
     }
     if (linkType === 'TIMESHEET' || linkType === 'DISPUTE' || title.includes('bảng chấm công') || title.includes('kỳ công') || title.includes('khiếu nại')) {
-      return isHrOrAdmin ? 'admin-employee-timesheet' : 'ess-history';
+      return isManager ? 'admin-employee-timesheet' : 'ess-history';
     }
     if (linkType === 'DEVICE' || title.includes('thiết bị') || title.includes('mac')) {
-      return isHrOrAdmin ? 'admin-hr-attendance' : 'ess-devices';
+      return isManager ? 'admin-hr-attendance' : 'ess-devices';
     }
     if (linkType === 'OPERATOR' || title.includes('vận hành') || title.includes('chốt công')) {
-      return isHrOrAdmin ? 'operator' : 'ess-history';
+      return isManager ? 'operator' : 'ess-history';
     }
     if (linkType === 'EMPLOYEE' || title.includes('nhân sự') || title.includes('nhân viên')) {
-      return isHrOrAdmin ? 'admin-employees' : 'ess-portal';
+      return isManager ? 'admin-employees' : 'ess-portal';
     }
-    if (linkType === 'CALENDAR' || title.includes('lịch làm việc') || title.includes('ngày lễ')) {
-      return isHrOrAdmin ? 'admin-calendar' : 'ess-portal';
+    if (linkType === 'OFFBOARDING' || title.includes('bàn giao') || title.includes('tiếp nhận')) {
+      return isManager ? 'admin-offboarding' : 'ess-offboarding';
     }
-    return isHrOrAdmin ? 'admin-leave' : 'ess-requests';
+    if (linkType === 'CALENDAR' || title.includes('ngày lễ')) {
+      return isManager ? 'admin-calendar' : 'ess-portal';
+    }
+    return isManager ? 'admin-leave' : 'ess-requests';
   };
 
   const getTargetLabel = (n: AppNotification): string => {
     const linkType = (n.linkType || '').toUpperCase();
     const title = (n.title || '').toLowerCase();
-    const isHrOrAdmin = user?.role === 'Admin' || user?.role === 'HR';
+    const isManager = user?.role === 'Admin' || user?.role === 'HR' || user?.role === 'Director';
 
+    if (linkType === 'FORM' || title.includes('phiếu trình ký') || title.includes('biểu mẫu')) {
+      return isManager ? 'Kho Biểu Mẫu & Trình Ký' : 'Biểu Mẫu & In Trình Ký';
+    }
+    if (linkType === 'PROJECT' || linkType === 'TASK' || title.includes('dự án') || title.includes('công việc')) return 'Dự án & Công việc';
+    if (linkType === 'SCHEDULE' || title.includes('lịch làm việc')) return isManager ? 'Lịch làm việc' : 'Đăng ký lịch';
+    if (linkType === 'ATTENDANCE' || linkType === 'PUNCH' || title.includes('duyệt cờ') || title.includes('ip chấm công')) return isManager ? 'Duyệt chấm công' : 'Lịch sử chấm công';
     if (linkType === 'LEAVE' || title.includes('nghỉ phép') || title.includes('đơn xin nghỉ')) return 'Quản lý nghỉ phép';
     if (linkType === 'REGULARIZATION' || title.includes('giải trình')) return 'Duyệt giải trình';
     if (linkType === 'REQUEST' || title.includes('đơn')) return 'Quản lý đơn từ';
     if (linkType === 'TIMESHEET' || linkType === 'DISPUTE' || title.includes('bảng chấm công')) return 'Bảng chấm công';
     if (linkType === 'DEVICE' || title.includes('thiết bị') || title.includes('mac')) return 'Duyệt chấm công & Thiết bị';
-    return isHrOrAdmin ? 'Quản lý nghỉ phép' : 'Đơn từ';
+    if (linkType === 'OFFBOARDING' || title.includes('bàn giao') || title.includes('tiếp nhận')) return 'Bàn giao & Tiếp nhận';
+    return isManager ? 'Quản lý nghỉ phép' : 'Đơn từ';
   };
 
   const handleNotificationClick = (n: AppNotification) => {

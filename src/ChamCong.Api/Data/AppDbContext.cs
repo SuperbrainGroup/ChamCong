@@ -62,6 +62,9 @@ public class AppDbContext : DbContext
     public DbSet<CareerHistory> CareerHistories => Set<CareerHistory>();
     public DbSet<OffboardingRequest> OffboardingRequests => Set<OffboardingRequest>();
     public DbSet<OffboardingChecklist> OffboardingChecklists => Set<OffboardingChecklist>();
+    public DbSet<OffboardingTemplateSetting> OffboardingTemplateSettings => Set<OffboardingTemplateSetting>();
+    public DbSet<OffboardingChecklistTemplateItem> OffboardingChecklistTemplateItems => Set<OffboardingChecklistTemplateItem>();
+    public DbSet<OffboardingChecklistAttachment> OffboardingChecklistAttachments => Set<OffboardingChecklistAttachment>();
     public DbSet<DailyWorkLog> DailyWorkLogs => Set<DailyWorkLog>();
     public DbSet<PositionRequirementProfile> PositionRequirementProfiles => Set<PositionRequirementProfile>();
     public DbSet<PositionRequirementItem> PositionRequirementItems => Set<PositionRequirementItem>();
@@ -75,13 +78,35 @@ public class AppDbContext : DbContext
     public DbSet<Asset> Assets => Set<Asset>();
     public DbSet<AssetHistory> AssetHistories => Set<AssetHistory>();
 
+    // --- TRAINING & QUIZ SYSTEM ---
+    public DbSet<TrainingDocument> TrainingDocuments => Set<TrainingDocument>();
+    public DbSet<TrainingDocumentTarget> TrainingDocumentTargets => Set<TrainingDocumentTarget>();
+    public DbSet<TrainingQuestion> TrainingQuestions => Set<TrainingQuestion>();
+    public DbSet<TrainingQuestionTarget> TrainingQuestionTargets => Set<TrainingQuestionTarget>();
+    public DbSet<TrainingDocumentView> TrainingDocumentViews => Set<TrainingDocumentView>();
+    public DbSet<TrainingQuizResult> TrainingQuizResults => Set<TrainingQuizResult>();
+
+    // --- DYNAMIC FORM TEMPLATES & SUBMISSIONS ---
+    public DbSet<FormTemplate> FormTemplates => Set<FormTemplate>();
+    public DbSet<FormSubmission> FormSubmissions => Set<FormSubmission>();
+    public DbSet<FormSubmissionAttachment> FormSubmissionAttachments => Set<FormSubmissionAttachment>();
+
+    // --- RECURRING SERVICES & FIXED EXPENSES ---
+    public DbSet<RecurringService> RecurringServices => Set<RecurringService>();
+    public DbSet<RecurringServiceManager> RecurringServiceManagers => Set<RecurringServiceManager>();
+    public DbSet<RecurringServicePaymentLog> RecurringServicePaymentLogs => Set<RecurringServicePaymentLog>();
+
     protected override void OnModelCreating(ModelBuilder b)
     {
         // Lược đồ do db/schema.sql quản lý (tương thích SQL Server 2008), EF chỉ ánh xạ.
         b.Entity<Company>().ToTable("Companies");
         b.Entity<User>().ToTable("Users").HasMany(u => u.Companies).WithOne().HasForeignKey(x => x.UserId);
         b.Entity<UserCompany>().ToTable("UserCompanies").HasKey(x => new { x.UserId, x.CompanyId });
-        b.Entity<Department>().ToTable("Departments");
+        b.Entity<Department>(e =>
+        {
+            e.ToTable("Departments");
+            e.Property(x => x.IsManagementDepartment).HasDefaultValue(false);
+        });
         b.Entity<JobPosition>(e =>
         {
             e.ToTable("JobPositions");
@@ -312,6 +337,8 @@ public class AppDbContext : DbContext
             e.Property(x => x.WorkDate).HasColumnType("date");
             e.Property(x => x.EmployeeCode).HasMaxLength(30);
             e.Property(x => x.ShiftCode).HasMaxLength(20);
+            e.Property(x => x.StartTime).HasMaxLength(10);
+            e.Property(x => x.EndTime).HasMaxLength(10);
             e.Property(x => x.Status).HasMaxLength(20);
             e.Property(x => x.RegisteredBy).HasMaxLength(50);
             e.Property(x => x.RegisteredAtUtc).HasColumnType("datetime2(0)");
@@ -368,8 +395,49 @@ public class AppDbContext : DbContext
             e.Property(x => x.OldSalary).HasColumnType("decimal(18,2)");
             e.Property(x => x.NewSalary).HasColumnType("decimal(18,2)");
         });
-        b.Entity<OffboardingRequest>().ToTable("OffboardingRequests");
-        b.Entity<OffboardingChecklist>().ToTable("OffboardingChecklists");
+        b.Entity<OffboardingRequest>(e =>
+        {
+            e.ToTable("OffboardingRequests");
+            e.Property(x => x.Reason).HasMaxLength(500);
+        });
+        b.Entity<OffboardingChecklist>(e =>
+        {
+            e.ToTable("OffboardingChecklists");
+            e.Property(x => x.Category).HasMaxLength(50);
+            e.Property(x => x.CategoryLabel).HasMaxLength(120);
+            e.Property(x => x.ItemName).HasMaxLength(250);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.HandoverNote).HasMaxLength(500);
+            e.Property(x => x.Note).HasMaxLength(500);
+        });
+        b.Entity<OffboardingTemplateSetting>(e =>
+        {
+            e.ToTable("OffboardingTemplateSettings");
+            e.HasKey(x => x.CompanyId);
+            e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<OffboardingChecklistTemplateItem>(e =>
+        {
+            e.ToTable("OffboardingChecklistTemplateItems");
+            e.Property(x => x.Category).HasMaxLength(50);
+            e.Property(x => x.CategoryLabel).HasMaxLength(120);
+            e.Property(x => x.ItemName).HasMaxLength(250);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.HasIndex(x => new { x.CompanyId, x.SortOrder });
+            e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<OffboardingChecklistAttachment>(e =>
+        {
+            e.ToTable("OffboardingChecklistAttachments");
+            e.Property(x => x.AttachmentType).HasMaxLength(10);
+            e.Property(x => x.FileName).HasMaxLength(260);
+            e.Property(x => x.AttachmentUrl).HasMaxLength(1000);
+            e.Property(x => x.StoredFileName).HasMaxLength(260);
+            e.Property(x => x.MimeType).HasMaxLength(120);
+            e.HasIndex(x => x.ChecklistItemId);
+            e.HasIndex(x => x.OffboardingId);
+            e.HasOne<OffboardingChecklist>().WithMany().HasForeignKey(x => x.ChecklistItemId).OnDelete(DeleteBehavior.Cascade);
+        });
         b.Entity<DailyWorkLog>(e =>
         {
             e.ToTable("DailyWorkLogs");
@@ -406,6 +474,14 @@ public class AppDbContext : DbContext
             e.Property(x => x.DueDate).HasColumnType("date");
             e.Property(x => x.ProgressPercent).HasColumnType("decimal(5,2)");
             e.Property(x => x.DirectorApprovedAt).HasColumnType("datetime2(7)");
+            e.Property(x => x.Objectives).HasMaxLength(2000);
+            e.Property(x => x.ExpectedBenefits).HasMaxLength(2000);
+            e.Property(x => x.ActualOutcomes).HasMaxLength(2000);
+            e.Property(x => x.CompletionRating).HasMaxLength(30);
+            e.Property(x => x.EvaluationNotes).HasMaxLength(2000);
+            e.Property(x => x.EvaluatedAtUtc).HasColumnType("datetime2(0)");
+            e.Property(x => x.CompletedAtUtc).HasColumnType("datetime2(0)");
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.EvaluatedByUserId).OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<ProjectDepartment>(e =>
@@ -474,10 +550,179 @@ public class AppDbContext : DbContext
             e.Property(x => x.ActionType).HasMaxLength(30);
             e.Property(x => x.ConditionNote).HasMaxLength(500);
             e.Property(x => x.HandoverFileUrl).HasMaxLength(500);
+            e.Property(x => x.RepairCost).HasColumnType("decimal(18,2)");
+            e.Property(x => x.RepairVendor).HasMaxLength(200);
             e.HasOne<Asset>().WithMany().HasForeignKey(x => x.AssetId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Employee>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Department>().WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<User>().WithMany().HasForeignKey(x => x.PerformedByUserId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<TrainingDocument>(e =>
+        {
+            e.ToTable("TrainingDocuments");
+            e.Property(x => x.Title).HasMaxLength(250);
+            e.Property(x => x.Description).HasMaxLength(1000);
+            e.Property(x => x.Category).HasMaxLength(50).HasDefaultValue("SOP");
+            e.Property(x => x.FileUrl).HasMaxLength(500);
+            e.Property(x => x.FileType).HasMaxLength(20).HasDefaultValue("PDF");
+            e.Property(x => x.CreatedAt).HasColumnType("datetime2(7)");
+            e.Property(x => x.UpdatedAt).HasColumnType("datetime2(7)");
+            e.HasIndex(x => x.CompanyId);
+            e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<TrainingDocumentTarget>(e =>
+        {
+            e.ToTable("TrainingDocumentTargets");
+            e.HasIndex(x => x.DocumentId);
+            e.HasIndex(x => new { x.DepartmentId, x.PositionId });
+            e.HasOne<TrainingDocument>().WithMany(d => d.Targets).HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Department>().WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<JobPosition>().WithMany().HasForeignKey(x => x.PositionId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<TrainingQuestion>(e =>
+        {
+            e.ToTable("TrainingQuestions");
+            e.Property(x => x.QuestionText).HasMaxLength(1000);
+            e.Property(x => x.CorrectOptionKey).HasMaxLength(10);
+            e.Property(x => x.Explanation).HasMaxLength(500);
+            e.Property(x => x.CreatedAt).HasColumnType("datetime2(7)");
+            e.HasIndex(x => new { x.CompanyId, x.IsActive });
+            e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<TrainingDocument>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        b.Entity<TrainingQuestionTarget>(e =>
+        {
+            e.ToTable("TrainingQuestionTargets");
+            e.HasIndex(x => x.QuestionId);
+            e.HasIndex(x => new { x.DepartmentId, x.PositionId });
+            e.HasOne<TrainingQuestion>().WithMany(q => q.Targets).HasForeignKey(x => x.QuestionId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Department>().WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<JobPosition>().WithMany().HasForeignKey(x => x.PositionId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<TrainingDocumentView>(e =>
+        {
+            e.ToTable("TrainingDocumentViews");
+            e.Property(x => x.FirstViewedAt).HasColumnType("datetime2(7)");
+            e.Property(x => x.LastViewedAt).HasColumnType("datetime2(7)");
+            e.HasIndex(x => new { x.DocumentId, x.EmployeeId }).IsUnique();
+            e.HasOne<TrainingDocument>().WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Employee>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<TrainingQuizResult>(e =>
+        {
+            e.ToTable("TrainingQuizResults");
+            e.Property(x => x.ScorePercent).HasColumnType("decimal(5,2)");
+            e.Property(x => x.SubmittedAt).HasColumnType("datetime2(7)");
+            e.HasIndex(x => x.EmployeeId).IsUnique();
+            e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Employee>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<FormTemplate>(e =>
+        {
+            e.ToTable("FormTemplates");
+            e.HasIndex(x => new { x.CompanyId, x.FormCode }).IsUnique();
+            e.HasIndex(x => new { x.CompanyId, x.IsActive });
+            e.Property(x => x.FormCode).HasMaxLength(30);
+            e.Property(x => x.Title).HasMaxLength(200);
+            e.Property(x => x.Category).HasMaxLength(50);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.PaperSize).HasMaxLength(10).HasDefaultValue("A4");
+            e.Property(x => x.Orientation).HasMaxLength(15).HasDefaultValue("PORTRAIT");
+            e.Property(x => x.AttachmentGuide).HasMaxLength(300);
+            e.Property(x => x.AllowedDepartmentIds).HasMaxLength(500);
+            e.Property(x => x.CreatedAt).HasColumnType("datetime2(7)");
+            e.Property(x => x.UpdatedAt).HasColumnType("datetime2(7)");
+            e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<FormSubmission>(e =>
+        {
+            e.ToTable("FormSubmissions");
+            e.HasIndex(x => x.SubmissionCode).IsUnique();
+            e.HasIndex(x => new { x.CompanyId, x.CreatedAt });
+            e.HasIndex(x => new { x.EmployeeId, x.CreatedAt });
+            e.HasIndex(x => new { x.TemplateId, x.Status });
+            e.Property(x => x.SubmissionCode).HasMaxLength(50);
+            e.Property(x => x.Title).HasMaxLength(250);
+            e.Property(x => x.TotalAmount).HasColumnType("decimal(18,2)");
+            e.Property(x => x.Status).HasMaxLength(30).HasDefaultValue("PRINTED_PENDING");
+            e.Property(x => x.SignedPhotoUrl).HasMaxLength(500);
+            e.Property(x => x.Note).HasMaxLength(500);
+            e.Property(x => x.ConfirmedAt).HasColumnType("datetime2(7)");
+            e.Property(x => x.CreatedAt).HasColumnType("datetime2(7)");
+            e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<FormTemplate>().WithMany().HasForeignKey(x => x.TemplateId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Employee>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Department>().WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<FormSubmissionAttachment>(e =>
+        {
+            e.ToTable("FormSubmissionAttachments");
+            e.HasIndex(x => x.SubmissionId);
+            e.Property(x => x.FileName).HasMaxLength(250);
+            e.Property(x => x.FileUrl).HasMaxLength(500);
+            e.Property(x => x.FileType).HasMaxLength(20);
+            e.Property(x => x.UploadedAt).HasColumnType("datetime2(7)");
+            e.HasOne<FormSubmission>().WithMany(s => s.Attachments).HasForeignKey(x => x.SubmissionId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<RecurringService>(e =>
+        {
+            e.ToTable("RecurringServices");
+            e.HasIndex(x => new { x.CompanyId, x.Status, x.NextDueDate });
+            e.HasIndex(x => new { x.OwnerEmployeeId, x.CompanyId });
+            e.Property(x => x.ServiceCode).HasMaxLength(30);
+            e.Property(x => x.Name).HasMaxLength(200);
+            e.Property(x => x.EntryType).HasMaxLength(20).HasDefaultValue("EXPENSE");
+            e.Property(x => x.Category).HasMaxLength(40).HasDefaultValue("OTHER");
+            e.Property(x => x.ProviderName).HasMaxLength(200);
+            e.Property(x => x.ProviderContact).HasMaxLength(200);
+            e.Property(x => x.AccountIdentifier).HasMaxLength(150);
+            e.Property(x => x.Amount).HasColumnType("decimal(18,2)");
+            e.Property(x => x.Currency).HasMaxLength(10).HasDefaultValue("VND");
+            e.Property(x => x.BillingCycle).HasMaxLength(20).HasDefaultValue("MONTHLY");
+            e.Property(x => x.NextDueDate).HasColumnType("date");
+            e.Property(x => x.LastPaidDate).HasColumnType("date");
+            e.Property(x => x.Status).HasMaxLength(20).HasDefaultValue("ACTIVE");
+            e.Property(x => x.RecommendedFormCode).HasMaxLength(30).HasDefaultValue("DNTT");
+            e.Property(x => x.Notes).HasMaxLength(1000);
+            e.Property(x => x.CreatedAt).HasColumnType("datetime2(7)");
+            e.Property(x => x.UpdatedAt).HasColumnType("datetime2(7)");
+            e.HasOne<Company>().WithMany().HasForeignKey(x => x.CompanyId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Employee>().WithMany().HasForeignKey(x => x.OwnerEmployeeId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<RecurringServiceManager>(e =>
+        {
+            e.ToTable("RecurringServiceManagers");
+            e.HasIndex(x => new { x.ServiceId, x.EmployeeId }).IsUnique();
+            e.HasIndex(x => x.EmployeeId);
+            e.Property(x => x.ManagerRole).HasMaxLength(25).HasDefaultValue("CO_MANAGER");
+            e.Property(x => x.CreatedAt).HasColumnType("datetime2(7)");
+            e.HasOne<RecurringService>().WithMany(s => s.Managers).HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Employee>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<RecurringServicePaymentLog>(e =>
+        {
+            e.ToTable("RecurringServicePaymentLogs");
+            e.HasIndex(x => new { x.ServiceId, x.DueDate });
+            e.Property(x => x.DueDate).HasColumnType("date");
+            e.Property(x => x.PaidDate).HasColumnType("date");
+            e.Property(x => x.Amount).HasColumnType("decimal(18,2)");
+            e.Property(x => x.Status).HasMaxLength(25).HasDefaultValue("PAID");
+            e.Property(x => x.Note).HasMaxLength(500);
+            e.Property(x => x.CreatedAt).HasColumnType("datetime2(7)");
+            e.HasOne<RecurringService>().WithMany(s => s.PaymentLogs).HasForeignKey(x => x.ServiceId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<FormSubmission>().WithMany().HasForeignKey(x => x.FormSubmissionId).OnDelete(DeleteBehavior.SetNull);
         });
 
         foreach (var entity in b.Model.GetEntityTypes())

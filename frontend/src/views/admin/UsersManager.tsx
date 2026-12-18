@@ -3,8 +3,10 @@ import { User, Company } from '../../types';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { Users, Plus, Edit2, Trash2, Lock, Unlock, KeyRound, ArrowLeft, Shield, AlertCircle, Building2, Filter, Search, RotateCcw } from 'lucide-react';
+import { Users, Plus, Lock, Unlock, KeyRound, Shield, AlertCircle, Building2, Filter, Search, RotateCcw } from 'lucide-react';
 import { PageHeader } from '../../components/PageHeader';
+import { DataTable, DataTableColumn } from '../../components/DataTable';
+import { TableActionButtons } from '../../components/TableActionButtons';
 
 interface UsersManagerProps {
   onBack?: () => void;
@@ -270,152 +272,158 @@ export const UsersManager: React.FC<UsersManagerProps> = ({ onBack }) => {
         </div>
       </div>
 
-      <div className="card">
-        <div className="card-body" style={{ padding: 0 }}>
-          {loading ? (
-            <div style={{ padding: '40px', textAlign: 'center', color: 'var(--neutral-500)' }}>
-              Đang tải danh sách tài khoản...
-            </div>
-          ) : (
-            <div className="table-container" style={{ border: 'none' }}>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th style={{ width: '50px', textAlign: 'center' }}>STT</th>
-                    <th>Tên đăng nhập</th>
-                    <th>Họ và tên</th>
-                    <th style={{ textAlign: 'center' }}>Vai trò</th>
-                    <th>Hội sở được gán</th>
-                    <th style={{ textAlign: 'center' }}>Trạng thái</th>
-                    <th style={{ textAlign: 'center' }}>Đăng nhập cuối</th>
-                    <th style={{ textAlign: 'center', width: '220px' }}>Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredUsers.length > 0 ? (
-                    filteredUsers.map((u, idx) => (
-                      <tr key={u.id}>
-                        <td style={{ textAlign: 'center' }}>{idx + 1}</td>
-                        <td style={{ fontWeight: 700 }}>{u.username}</td>
-                        <td style={{ fontWeight: 600 }}>{u.fullName}</td>
-                        <td style={{ textAlign: 'center' }}>
-                          <span className={`badge ${
-                            u.role === 'Admin' ? 'badge-primary' :
-                            u.role === 'Director' ? 'badge-warning' :
-                            u.role === 'HR' ? 'badge-info' : 'badge-neutral'
-                          }`}>
-                            {u.role === 'Admin' ? 'Quản trị viên (Admin)' :
-                             u.role === 'Director' ? 'Ban Giám Đốc (Director)' :
-                             u.role === 'HR' ? 'Nhân sự & Chấm công (HCNS)' : 'NV Tự chấm công (Employee)'}
+      <DataTable<User>
+        data={filteredUsers}
+        loading={loading}
+        loadingText="Đang tải danh sách tài khoản..."
+        emptyMessage="Không tìm thấy tài khoản nào phù hợp bộ lọc"
+        emptySubMessage="Thử đổi hội sở làm việc ở trên hoặc xóa từ khóa tìm kiếm."
+        rowKey={(u) => u.id}
+        itemLabel="tài khoản"
+        columns={[
+          {
+            key: 'stt',
+            header: 'STT',
+            width: 56,
+            align: 'center',
+            render: (_u, idx) => idx + 1,
+          },
+          {
+            key: 'username',
+            header: 'Tên đăng nhập',
+            nowrap: true,
+            render: (u) => <span style={{ fontWeight: 700 }}>{u.username}</span>,
+          },
+          {
+            key: 'fullName',
+            header: 'Họ và tên',
+            render: (u) => <span style={{ fontWeight: 600 }}>{u.fullName}</span>,
+          },
+          {
+            key: 'role',
+            header: 'Vai trò',
+            align: 'center',
+            nowrap: true,
+            render: (u) => (
+              <span className={`badge ${
+                u.role === 'Admin' ? 'badge-primary' :
+                u.role === 'Director' ? 'badge-warning' :
+                u.role === 'HR' ? 'badge-info' : 'badge-neutral'
+              }`}>
+                {u.role === 'Admin' ? 'Quản trị viên (Admin)' :
+                 u.role === 'Director' ? 'Ban Giám Đốc (Director)' :
+                 u.role === 'HR' ? 'Nhân sự & Chấm công (HCNS)' : 'NV Tự chấm công (Employee)'}
+              </span>
+            ),
+          },
+          {
+            key: 'companies',
+            header: 'Hội sở được gán',
+            render: (u) =>
+              u.role === 'Admin' ? (
+                u.assignedCompanyIds && u.assignedCompanyIds.length > 0 ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                      {u.assignedCompanyIds.map((cid) => {
+                        const c = compMap.get(cid);
+                        return c ? (
+                          <span key={cid} className="badge badge-primary" style={{ fontSize: '11px' }}>
+                            {c.code}
                           </span>
-                        </td>
-                        <td>
-                          {u.role === 'Admin' ? (
-                            u.assignedCompanyIds && u.assignedCompanyIds.length > 0 ? (
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                                  {u.assignedCompanyIds.map((cid) => {
-                                    const c = compMap.get(cid);
-                                    return c ? (
-                                      <span key={cid} className="badge badge-primary" style={{ fontSize: '11px' }}>
-                                        {c.code}
-                                      </span>
-                                    ) : null;
-                                  })}
-                                </div>
-                                <span style={{ fontSize: '11px', color: 'var(--neutral-500)' }}>
-                                  (Chỉ nhận thông báo {u.assignedCompanyIds.length} cơ sở được gán)
-                                </span>
-                              </div>
-                            ) : (
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                                <span style={{ fontSize: '12px', color: 'var(--primary-text)', fontWeight: 600 }}>
-                                  Toàn quyền tất cả hội sở
-                                </span>
-                                <span style={{ fontSize: '11px', color: 'var(--neutral-500)' }}>
-                                  (Nhận thông báo mọi hội sở)
-                                </span>
-                              </div>
-                            )
-                          ) : u.assignedCompanyIds && u.assignedCompanyIds.length > 0 ? (
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                              {u.assignedCompanyIds.map((cid) => {
-                                const c = compMap.get(cid);
-                                return c ? (
-                                  <span key={cid} className="badge badge-neutral" style={{ fontSize: '11px' }}>
-                                    {c.code}
-                                  </span>
-                                ) : null;
-                              })}
-                            </div>
-                          ) : (
-                            <span style={{ fontSize: '12px', color: 'var(--danger-text)' }}>Chưa gán hội sở</span>
-                          )}
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          {u.isLocked ? (
-                            <span className="badge badge-danger">Bị khóa (sai pass)</span>
-                          ) : !u.isActive ? (
-                            <span className="badge badge-neutral">Vô hiệu hóa</span>
-                          ) : (
-                            <span className="badge badge-success">Đang hoạt động</span>
-                          )}
-                        </td>
-                        <td style={{ textAlign: 'center', fontSize: '12px', color: 'var(--neutral-500)' }}>
-                          {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString('vi-VN') : 'Chưa đăng nhập'}
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
-                            <button className="btn btn-secondary btn-sm" onClick={() => handleOpenEdit(u)} title="Sửa thông tin">
-                              <Edit2 size={13} />
-                            </button>
-
-                            <button className="btn btn-secondary btn-sm" onClick={() => { setResettingUser(u); setNewPassword('Admin@123'); }} title="Đặt lại mật khẩu">
-                              <KeyRound size={13} />
-                            </button>
-
-                            <button
-                              className={`btn btn-sm ${u.isLocked ? 'btn-danger' : 'btn-secondary'}`}
-                              onClick={() => handleToggleLock(u)}
-                              title={u.isLocked ? 'Mở khóa' : 'Khóa tài khoản'}
-                            >
-                              {u.isLocked ? <Unlock size={13} /> : <Lock size={13} />}
-                            </button>
-
-                            {isCurrentUserAdmin && (
-                              <button
-                                className="btn btn-secondary btn-sm"
-                                onClick={() => handleDeleteUser(u)}
-                                disabled={currentUser?.id === u.id}
-                                title={currentUser?.id === u.id ? 'Không thể tự xóa tài khoản của mình' : 'Xóa tài khoản vĩnh viễn'}
-                                style={{
-                                  color: currentUser?.id === u.id ? '#94a3b8' : '#dc2626',
-                                  borderColor: currentUser?.id === u.id ? '#e2e8f0' : '#fecaca',
-                                  backgroundColor: currentUser?.id === u.id ? '#f8fafc' : '#fef2f2',
-                                  cursor: currentUser?.id === u.id ? 'not-allowed' : 'pointer'
-                                }}
-                              >
-                                <Trash2 size={13} />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))
-                  ) : (
-                    <tr>
-                      <td colSpan={8} style={{ textAlign: 'center', padding: '36px', color: 'var(--neutral-400)' }}>
-                        <div style={{ fontSize: '14px', fontWeight: 600 }}>Không tìm thấy tài khoản nào phù hợp bộ lọc</div>
-                        <div style={{ fontSize: '12px', marginTop: '4px' }}>Thử đổi hội sở làm việc ở trên hoặc xóa từ khóa tìm kiếm.</div>
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      </div>
+                        ) : null;
+                      })}
+                    </div>
+                    <span style={{ fontSize: '11px', color: 'var(--neutral-500)' }}>
+                      (Chỉ nhận thông báo {u.assignedCompanyIds.length} cơ sở được gán)
+                    </span>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                    <span style={{ fontSize: '12px', color: 'var(--primary-text)', fontWeight: 600 }}>
+                      Toàn quyền tất cả hội sở
+                    </span>
+                    <span style={{ fontSize: '11px', color: 'var(--neutral-500)' }}>
+                      (Nhận thông báo mọi hội sở)
+                    </span>
+                  </div>
+                )
+              ) : u.assignedCompanyIds && u.assignedCompanyIds.length > 0 ? (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                  {u.assignedCompanyIds.map((cid) => {
+                    const c = compMap.get(cid);
+                    return c ? (
+                      <span key={cid} className="badge badge-neutral" style={{ fontSize: '11px' }}>
+                        {c.code}
+                      </span>
+                    ) : null;
+                  })}
+                </div>
+              ) : (
+                <span style={{ fontSize: '12px', color: 'var(--danger-text)' }}>Chưa gán hội sở</span>
+              ),
+          },
+          {
+            key: 'status',
+            header: 'Trạng thái',
+            align: 'center',
+            nowrap: true,
+            render: (u) =>
+              u.isLocked ? (
+                <span className="badge badge-danger">Bị khóa (sai pass)</span>
+              ) : !u.isActive ? (
+                <span className="badge badge-neutral">Vô hiệu hóa</span>
+              ) : (
+                <span className="badge badge-success">Đang hoạt động</span>
+              ),
+          },
+          {
+            key: 'lastLogin',
+            header: 'Đăng nhập cuối',
+            align: 'center',
+            nowrap: true,
+            render: (u) => (
+              <span style={{ fontSize: '12px', color: 'var(--neutral-500)' }}>
+                {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString('vi-VN') : 'Chưa đăng nhập'}
+              </span>
+            ),
+          },
+          {
+            key: 'actions',
+            header: 'Thao tác',
+            width: 130,
+            align: 'right',
+            nowrap: true,
+            render: (u) => (
+              <TableActionButtons
+                onEdit={() => handleOpenEdit(u)}
+                editTitle="Sửa thông tin tài khoản"
+                onDelete={isCurrentUserAdmin ? () => handleDeleteUser(u) : undefined}
+                deleteDisabled={currentUser?.id === u.id}
+                deleteTitle={currentUser?.id === u.id ? 'Không thể tự xóa tài khoản của mình' : 'Xóa tài khoản vĩnh viễn'}
+                extraActions={[
+                  {
+                    key: 'reset-pwd',
+                    label: 'Đặt lại mật khẩu',
+                    icon: <KeyRound size={14} />,
+                    variant: 'primary',
+                    onClick: () => {
+                      setResettingUser(u);
+                      setNewPassword('Admin@123');
+                    },
+                  },
+                  {
+                    key: 'toggle-lock',
+                    label: u.isLocked ? 'Mở khóa tài khoản' : 'Khóa tài khoản',
+                    icon: u.isLocked ? <Unlock size={14} /> : <Lock size={14} />,
+                    variant: u.isLocked ? 'success' : 'warning',
+                    onClick: () => handleToggleLock(u),
+                  },
+                ]}
+              />
+            ),
+          },
+        ] as DataTableColumn<User>[]}
+      />
 
       {/* Modal Thêm/Sửa Tài khoản */}
       {showModal && (

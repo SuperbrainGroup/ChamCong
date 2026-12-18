@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { usePlatform } from '../../context/PlatformContext';
+import { getSidebarTheme } from '../../utils/sidebarTheme';
 import { Building2, ChevronsUpDown, Check, Building } from 'lucide-react';
 
 interface TeamSwitcherProps {
@@ -10,6 +11,7 @@ interface TeamSwitcherProps {
 export const TeamSwitcher: React.FC<TeamSwitcherProps> = ({ isCollapsed }) => {
   const { companies, selectedCompany, setSelectedCompany, user } = useAuth();
   const { settings } = usePlatform();
+  const theme = getSidebarTheme(settings.sidebarColor, settings.brandColor);
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const isAdmin = user?.role === 'Admin';
@@ -48,8 +50,8 @@ export const TeamSwitcher: React.FC<TeamSwitcherProps> = ({ isCollapsed }) => {
           justifyContent: isCollapsed ? 'center' : 'flex-start',
           padding: isCollapsed ? '8px 4px' : '8px 10px',
           borderRadius: '10px',
-          border: '1px solid var(--neutral-200)',
-          backgroundColor: isOpen ? '#EFF6FF' : '#FFFFFF',
+          border: `1px solid ${theme.cardBorder}`,
+          backgroundColor: isOpen ? theme.cardOpenBg : theme.cardBg,
           cursor: 'pointer',
           transition: 'all 0.2s ease',
           outline: 'none',
@@ -108,7 +110,7 @@ export const TeamSwitcher: React.FC<TeamSwitcherProps> = ({ isCollapsed }) => {
               style={{
                 fontSize: '13px',
                 fontWeight: 700,
-                color: 'var(--neutral-900)',
+                color: theme.titleColor,
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
@@ -124,8 +126,8 @@ export const TeamSwitcher: React.FC<TeamSwitcherProps> = ({ isCollapsed }) => {
                 style={{
                   fontSize: '10px',
                   fontWeight: 700,
-                  backgroundColor: '#EFF6FF',
-                  color: '#1D4ED8',
+                  backgroundColor: theme.badgeBg,
+                  color: theme.badgeColor,
                   padding: '1px 6px',
                   borderRadius: '4px',
                   textTransform: 'uppercase',
@@ -140,7 +142,7 @@ export const TeamSwitcher: React.FC<TeamSwitcherProps> = ({ isCollapsed }) => {
 
         {/* Chevrons Up/Down Icon (Expanded only) */}
         {!isCollapsed && (
-          <ChevronsUpDown size={15} color="var(--neutral-400)" style={{ flexShrink: 0 }} />
+          <ChevronsUpDown size={15} color={theme.mutedIconColor} style={{ flexShrink: 0 }} />
         )}
       </button>
 

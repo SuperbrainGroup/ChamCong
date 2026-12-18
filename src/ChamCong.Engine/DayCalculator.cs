@@ -308,19 +308,34 @@ public static class SummaryCalculator
     public static MonthSummary Summarize(IEnumerable<(string? Code, int LateEarly, int Ot)> days,
         IReadOnlyDictionary<string, CodeDef> codes, decimal standardDays)
     {
+        return Summarize(days.Select(d => (d.Code, 0m, 0, d.LateEarly, d.Ot)), codes, standardDays);
+    }
+
+    public static MonthSummary Summarize(IEnumerable<(string? Code, decimal PaidValue, int WorkedMinutes, int LateEarly, int Ot)> days,
+        IReadOnlyDictionary<string, CodeDef> codes, decimal standardDays)
+    {
         var s = new MonthSummary();
         foreach (var d in days)
         {
             s.LateEarlyMinutes += d.LateEarly;
             s.OtMinutes += d.Ot;
-            if (d.Code == null || !codes.TryGetValue(d.Code, out var c)) continue;
-            s.WorkDays += c.WorkValue;
-            s.HolidayDays += c.HolidayValue;
-            s.AnnualLeaveDays += c.AnnualLeaveValue;
-            s.PaidLeaveDays += c.PaidLeaveValue;
+            s.TotalWorkedMinutes += Math.Max(0, d.WorkedMinutes);
+            if (d.Code == null) continue;
+            if (codes.TryGetValue(d.Code, out var c))
+            {
+                s.WorkDays += c.WorkValue;
+                s.HolidayDays += c.HolidayValue;
+                s.AnnualLeaveDays += c.AnnualLeaveValue;
+                s.PaidLeaveDays += c.PaidLeaveValue;
+            }
+            else if (d.Code.EndsWith("h", StringComparison.OrdinalIgnoreCase) && d.PaidValue > 0m)
+            {
+                s.WorkDays += d.PaidValue;
+            }
         }
         s.PaidDays = s.WorkDays + s.HolidayDays + s.AnnualLeaveDays + s.PaidLeaveDays;
         s.UnpaidDays = Math.Max(0, standardDays - s.PaidDays);
+        s.TotalWorkedHours = Math.Round(s.TotalWorkedMinutes / 60m, 2, MidpointRounding.AwayFromZero);
         s.LateEarlyHours = Math.Round(s.LateEarlyMinutes / 60m, 1, MidpointRounding.AwayFromZero);
         return s;
     }

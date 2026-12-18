@@ -9,7 +9,9 @@ export interface User {
   departmentId?: number;
   positionId?: number;
   isDepartmentManager?: boolean;
-  employeeType?: 'STANDARD' | 'PARTTIME' | 'REMOTE' | string;
+  isManagementDepartment?: boolean;
+  workScopeLevel?: 'GLOBAL' | 'MANAGEMENT_DEPARTMENT' | 'POSITION_MANAGER' | 'SELF';
+  employeeType?: 'STANDARD' | 'PARTTIME' | 'PARTTIME_HOURLY' | 'REMOTE' | string;
   privacyConsentAtUtc?: string;
   isActive: boolean;
   isLocked: boolean;
@@ -226,6 +228,7 @@ export interface PublishedTimesheetData {
     id: number;
     employeeCode: string;
     fullName: string;
+    employeeType?: 'STANDARD' | 'REMOTE' | 'PARTTIME' | 'PARTTIME_HOURLY' | string;
     departmentName?: string;
     startDate?: string;
     tenureYears?: number;
@@ -258,6 +261,8 @@ export interface PublishedTimesheetData {
     unpaidLeaveDays: number;
     totalLeaveDays?: number;
     paidDays: number;
+    totalWorkedMinutes?: number;
+    totalWorkedHours?: number;
     lateArrivalCount: number;
     earlyDepartureCount?: number;
     totalLateEarlyOccurrences?: number;
@@ -319,6 +324,8 @@ export interface Company {
   id: number;
   code: string;
   name: string;
+  address?: string | null;
+  hotline?: string | null;
   isActive: boolean;
   hasLogo: boolean;
 }
@@ -328,6 +335,7 @@ export interface Department {
   companyId: number;
   name: string;
   sortOrder: number;
+  isManagementDepartment?: boolean;
 }
 
 export interface EmployeeGroup {
@@ -370,6 +378,21 @@ export interface PositionRequirementItem {
   source?: 'DEPARTMENT_COMMON' | 'POSITION_SPECIFIC';
 }
 
+export interface EmployeeSeniority {
+  years: number;
+  months: number;
+  days: number;
+  totalMonths: number;
+  totalDays: number;
+  totalYearsDecimal: number;
+  displayText: string;
+  fullDisplayText: string;
+  bonusAnnualLeaveDays: number;
+  tierCode: 'NOT_STARTED' | 'UNDER_3M' | 'M3_TO_1Y' | 'Y1_TO_3Y' | 'Y3_TO_5Y' | 'Y5_PLUS' | string;
+  tierLabel: string;
+  referenceDate: string;
+}
+
 export interface Employee {
   id: number;
   companyId: number;
@@ -382,7 +405,7 @@ export interface Employee {
   startDate: string;
   endDate?: string;
   exemptPunch: boolean;
-  employeeType?: 'STANDARD' | 'REMOTE' | 'PARTTIME';
+  employeeType?: 'STANDARD' | 'REMOTE' | 'PARTTIME' | 'PARTTIME_HOURLY';
   defaultNote?: string;
   sortOrder: number;
   hasAccount?: boolean;
@@ -394,6 +417,7 @@ export interface Employee {
   backupEmployeeId?: number;
   backupEmployeeName?: string;
   employmentStatus?: 'PROBATION' | 'OFFICIAL' | 'MATERNITY' | 'SUSPENDED' | 'RESIGNED';
+  seniority?: EmployeeSeniority;
 }
 
 export interface AttendanceCode {
@@ -469,6 +493,8 @@ export interface MonthSummary {
   paidLeaveDays: number;
   unpaidDays: number;
   paidDays: number;
+  totalWorkedMinutes?: number;
+  totalWorkedHours?: number;
   lateEarlyMinutes: number;
   lateEarlyHours: number;
   otMinutes: number;
@@ -483,7 +509,7 @@ export interface GridEmployeeRow {
     departmentName: string;
     groupName: string;
     exemptPunch: boolean;
-    employeeType?: 'STANDARD' | 'REMOTE' | 'PARTTIME' | string;
+    employeeType?: 'STANDARD' | 'REMOTE' | 'PARTTIME' | 'PARTTIME_HOURLY' | string;
     defaultNote?: string;
     startDate?: string;
     endDate?: string;
@@ -661,6 +687,21 @@ export interface AuditLogPaged {
   pageSize: number;
 }
 
+export interface WorkShiftOption {
+  code: string;
+  label: string;
+  startTime: string;
+  endTime: string;
+}
+
+export interface CompanyShiftConfig {
+  shiftStart: string;
+  shiftEnd: string;
+  lunchStart: string;
+  lunchMinutes: number;
+  availableShifts: WorkShiftOption[];
+}
+
 export interface WorkSchedule {
   id?: number;
   scheduleId: number;
@@ -668,13 +709,27 @@ export interface WorkSchedule {
   employeeId?: number;
   employeeCode: string;
   employeeName?: string;
-  employeeType?: 'STANDARD' | 'REMOTE' | 'PARTTIME' | string;
+  employeeType?: 'STANDARD' | 'REMOTE' | 'PARTTIME' | 'PARTTIME_HOURLY' | string;
   workDate: string;
-  shiftCode: 'FULL' | 'MORNING' | 'AFTERNOON' | string;
+  shiftCode: 'FULL' | 'MORNING' | 'AFTERNOON' | 'EVENING' | 'CUSTOM' | string;
+  startTime?: string | null;
+  endTime?: string | null;
   note?: string;
   status: 'REGISTERED' | 'CANCELLED' | string;
   registeredAtUtc: string;
   registeredBy?: string;
+  departmentName?: string | null;
+  positionTitle?: string | null;
+}
+
+export interface EligibleScheduleEmployee {
+  id: number;
+  employeeCode: string;
+  fullName: string;
+  employeeType: string;
+  departmentId?: number | null;
+  departmentName?: string | null;
+  positionTitle?: string | null;
 }
 
 export type CandidatePipelineStage =
@@ -793,8 +848,9 @@ export interface LaborContract {
   signDate: string;
   effectiveDate: string;
   expiryDate?: string;
-  baseSalary: number;
-  allowanceTotal: number;
+  insuranceSalary?: number;
+  baseSalary?: number;
+  allowanceTotal?: number;
   allowancesJson?: string;
   scanFileUrl?: string;
   status: 'DRAFT' | 'ACTIVE' | 'EXPIRED' | 'TERMINATED';
@@ -853,37 +909,118 @@ export interface CareerHistory {
   createdAt: string;
 }
 
+export interface OffboardingChecklistAttachment {
+  id: number;
+  checklistItemId: number;
+  attachmentType: 'FILE' | 'LINK';
+  fileName: string;
+  attachmentUrl?: string;
+  fileSizeBytes?: number;
+  mimeType?: string;
+  uploadedByUserId: number;
+  uploadedByName?: string;
+  uploadedAt: string;
+}
+
+export interface OffboardingLinkedTask {
+  id: number;
+  title: string;
+  status: string;
+  progressPercent: number;
+  dueDate: string;
+  attachmentType?: 'FILE' | 'LINK' | null;
+  attachmentName?: string | null;
+  attachmentUrl?: string | null;
+  hasAttachment: boolean;
+}
+
+export interface OffboardingLinkedAsset {
+  id: number;
+  assetCode: string;
+  assetName: string;
+  category: string;
+  status: string;
+}
+
+export interface OffboardingTemplateItem {
+  id?: number;
+  companyId?: number;
+  category: string;
+  categoryLabel?: string | null;
+  itemName: string;
+  description?: string | null;
+  sortOrder: number;
+  requireAttachment: boolean;
+  requireHandoverConfirm: boolean;
+  isActive: boolean;
+}
+
+export interface OffboardingCompanyTemplate {
+  companyId: number;
+  isCustomized: boolean;
+  settings: {
+    autoIncludeOngoingTasks: boolean;
+    autoIncludeAssignedAssets: boolean;
+    updatedAt?: string | null;
+  };
+  items: OffboardingTemplateItem[];
+}
+
 export interface OffboardingRequest {
   id: number;
   employeeId: number;
   employeeCode: string;
   employeeName: string;
+  positionTitle?: string;
   companyId: number;
   companyName: string;
   resignType: 'VOLUNTARY' | 'TERMINATED' | 'CONTRACT_EXPIRED';
   expectedLastWorkingDate: string;
   handoverToEmployeeId?: number;
   handoverEmployeeName?: string;
+  reason?: string;
   status: 'IN_PROGRESS' | 'READY_FOR_DIRECTOR' | 'COMPLETED' | 'CANCELLED';
   directorApprovedBy?: number;
   directorName?: string;
   directorApprovedAt?: string;
   totalChecklistItems?: number;
   confirmedChecklistItems?: number;
+  handoverConfirmedItems?: number;
+  handoverRequiredItems?: number;
+  pendingHandoverItems?: number;
+  attachmentCount?: number;
   isReadyForDirector?: boolean;
+  isLeavingSelf?: boolean;
+  isHandoverRecipient?: boolean;
   createdAt: string;
 }
 
 export interface OffboardingChecklist {
   id: number;
   offboardingId: number;
-  category: 'PHYSICAL_ASSET' | 'DIGITAL_DATA' | 'ONGOING_TASKS' | 'INSURANCE_PAYROLL';
+  category: string;
+  categoryLabel?: string | null;
   itemName: string;
+  description?: string | null;
+  sortOrder?: number;
+  requireAttachment?: boolean;
+  requireHandoverConfirm?: boolean;
+  handoverConfirmed?: boolean;
+  handoverConfirmedByUserId?: number;
+  handoverConfirmedByName?: string;
+  handoverConfirmedAt?: string;
+  handoverNote?: string;
+  linkedTaskId?: number;
+  linkedTask?: OffboardingLinkedTask | null;
+  linkedAssetId?: number;
+  linkedAsset?: OffboardingLinkedAsset | null;
   isConfirmed: boolean;
   confirmedByUserId?: number;
   confirmedByName?: string;
   confirmedAt?: string;
   note?: string;
+  attachments?: OffboardingChecklistAttachment[];
+  hasRequiredEvidence?: boolean;
 }
 
 export interface DailyWorkLog {
@@ -906,6 +1043,8 @@ export interface EmployeeProfile360 {
     isUserActive?: boolean;
     createdAt?: string;
   };
+  seniority?: EmployeeSeniority;
+  canViewDetailedSalary?: boolean;
   profile: EmployeeProfileDetail;
   dependents: EmployeeDependent[];
   contracts: LaborContract[];
@@ -939,6 +1078,16 @@ export interface Project {
   code: string;
   name: string;
   description?: string;
+  objectives?: string;
+  expectedBenefits?: string;
+  actualOutcomes?: string;
+  completionScore?: number;
+  completionRating?: 'EXCEEDED' | 'ACHIEVED' | 'PARTIAL' | 'NOT_ACHIEVED' | string;
+  evaluationNotes?: string;
+  evaluatedByUserId?: number;
+  evaluatedByName?: string;
+  evaluatedAtUtc?: string;
+  completedAtUtc?: string;
   ownerEmployeeId: number;
   ownerName?: string;
   ownerCode?: string;
@@ -954,6 +1103,10 @@ export interface Project {
   totalTasks?: number;
   completedTasks?: number;
   blockedTasks?: number;
+  onTimeTasksCount?: number;
+  overdueTasksCount?: number;
+  doneRatePercent?: number;
+  scheduleStatus?: 'ON_TIME' | 'ON_TRACK' | 'DELAYED' | string;
   isOverdue?: boolean;
 }
 
@@ -1028,4 +1181,462 @@ export interface TaskItem {
   completedChecklists?: number;
   isOverdue?: boolean;
 }
+
+// =========================================================================
+// TRAINING & QUIZ SYSTEM
+// =========================================================================
+
+export type TrainingCategory = 'POLICY' | 'SOP' | 'SKILL' | 'ONBOARDING';
+export type TrainingFileType = 'PDF' | 'VIDEO' | 'LINK' | 'DOCX';
+
+export interface TrainingTarget {
+  id?: number;
+  departmentId: number | null;
+  departmentName?: string | null;
+  positionId: number | null;
+  positionTitle?: string | null;
+}
+
+export interface TrainingDocument {
+  id: number;
+  companyId: number;
+  title: string;
+  description?: string | null;
+  category: TrainingCategory;
+  fileUrl: string;
+  fileType: TrainingFileType;
+  isMandatory: boolean;
+  createdByUserId: number;
+  createdAt: string;
+  updatedAt: string;
+  assignedEmployeeCount: number;
+  viewedEmployeeCount: number;
+  canEdit: boolean;
+  targets: TrainingTarget[];
+}
+
+export interface TrainingOption {
+  key: string;
+  text: string;
+}
+
+export interface TrainingQuestion {
+  id: number;
+  companyId: number;
+  documentId?: number | null;
+  documentTitle?: string | null;
+  questionText: string;
+  options: TrainingOption[];
+  correctOptionKey: string;
+  explanation?: string | null;
+  isActive: boolean;
+  createdByUserId: number;
+  createdAt: string;
+  canEdit: boolean;
+  targets: TrainingTarget[];
+}
+
+export interface TrainingReportRow {
+  employeeId: number;
+  employeeCode: string;
+  fullName: string;
+  departmentId?: number | null;
+  departmentName?: string | null;
+  positionId?: number | null;
+  positionTitle?: string | null;
+  totalDocuments: number;
+  viewedDocuments: number;
+  totalQuestions: number;
+  hasTakenQuiz: boolean;
+  quizTotalQuestions: number;
+  correctCount: number;
+  scorePercent?: number | null;
+  attemptCount: number;
+  submittedAt?: string | null;
+}
+
+export interface EssTrainingDocument {
+  id: number;
+  companyId: number;
+  title: string;
+  description?: string | null;
+  category: TrainingCategory;
+  fileUrl: string;
+  fileType: TrainingFileType;
+  isMandatory: boolean;
+  createdAt: string;
+  updatedAt: string;
+  isViewed: boolean;
+  firstViewedAt?: string | null;
+  lastViewedAt?: string | null;
+}
+
+export interface EssQuizQuestion {
+  id: number;
+  documentId?: number | null;
+  documentTitle?: string | null;
+  questionText: string;
+  options: TrainingOption[];
+}
+
+export interface EssQuizLastResult {
+  totalQuestions: number;
+  correctCount: number;
+  scorePercent: number;
+  attemptCount: number;
+  submittedAt: string;
+}
+
+export interface EssQuizSubmitDetail {
+  questionId: number;
+  questionText: string;
+  options: TrainingOption[];
+  selectedOptionKey: string;
+  correctOptionKey: string;
+  isCorrect: boolean;
+  explanation?: string | null;
+}
+
+export interface EssQuizSubmitResponse {
+  message: string;
+  totalQuestions: number;
+  correctCount: number;
+  scorePercent: number;
+  attemptCount: number;
+  submittedAt: string;
+  details: EssQuizSubmitDetail[];
+}
+
+// =========================================================================
+// DYNAMIC FORM TEMPLATES, PRINT DESIGNER & SUBMISSIONS
+// =========================================================================
+
+export type FormFieldType =
+  | 'TEXT'
+  | 'TEXTAREA'
+  | 'NUMBER'
+  | 'CURRENCY'
+  | 'DATE'
+  | 'SELECT'
+  | 'LINE_ITEMS';
+
+export type FormCategory = 'FINANCE' | 'WAREHOUSE' | 'HR' | 'ACADEMIC';
+export type FormPaperSize = 'A4' | 'A5';
+export type FormOrientation = 'PORTRAIT' | 'LANDSCAPE';
+export type FormSubmissionStatus =
+  | 'PRINTED_PENDING'
+  | 'SIGNED_APPROVED'
+  | 'REJECTED'
+  | 'CANCELLED';
+
+export interface FormFieldSchema {
+  key: string;
+  label: string;
+  type: FormFieldType;
+  required?: boolean;
+  placeholder?: string;
+  options?: string[];
+  columns?: string[];
+  showAmount?: boolean;
+  isAmountSource?: boolean;
+}
+
+export interface FormTemplate {
+  id: number;
+  companyId: number;
+  formCode: string;
+  title: string;
+  category: FormCategory;
+  description?: string | null;
+  paperSize: FormPaperSize;
+  orientation: FormOrientation;
+  requireAttachment: boolean;
+  attachmentGuide?: string | null;
+  hasAmountField: boolean;
+  fieldsSchemaJson: string;
+  printTemplateHtml: string;
+  allowedDepartmentIds?: number[];
+  isActive: boolean;
+  createdByUserId?: number;
+  createdAt?: string;
+  updatedAt?: string;
+  submissionCount?: number;
+}
+
+export interface FormSubmissionAttachment {
+  id?: number;
+  fileName: string;
+  fileUrl: string;
+  fileType: string;
+  uploadedAt?: string;
+}
+
+export interface FormSubmission {
+  id: number;
+  companyId: number;
+  companyName?: string;
+  templateId: number;
+  formCode?: string;
+  templateTitle?: string;
+  category?: FormCategory;
+  paperSize?: FormPaperSize;
+  orientation?: FormOrientation;
+  submissionCode: string;
+  employeeId?: number;
+  employeeCode?: string;
+  employeeName?: string;
+  departmentId?: number | null;
+  departmentName?: string;
+  title: string;
+  formDataJson: string;
+  totalAmount?: number | null;
+  printCount: number;
+  status: FormSubmissionStatus;
+  signedPhotoUrl?: string | null;
+  confirmedByUserId?: number | null;
+  confirmedByName?: string | null;
+  confirmedAt?: string | null;
+  note?: string | null;
+  createdAt: string;
+  attachments: FormSubmissionAttachment[];
+}
+
+export interface FormAutoFillProfile {
+  employeeId: number;
+  fullName: string;
+  employeeCode: string;
+  departmentId?: number | null;
+  departmentName: string;
+  positionTitle: string;
+  companyId: number;
+  companyName: string;
+  companyCode: string;
+  todayDate: string;
+}
+
+export interface FormStatisticsByTemplate {
+  templateId: number;
+  formCode: string;
+  templateTitle: string;
+  category: FormCategory;
+  totalCount: number;
+  signedApprovedCount: number;
+  printedPendingCount: number;
+  rejectedCount: number;
+  totalAmount: number;
+  approvedAmount: number;
+}
+
+export interface FormStatisticsByDepartment {
+  departmentId?: number | null;
+  departmentName: string;
+  totalCount: number;
+  signedApprovedCount: number;
+  printedPendingCount: number;
+  totalAmount: number;
+}
+
+export interface FormStatisticsResponse {
+  month: number;
+  year: number;
+  totalCount: number;
+  signedApprovedCount: number;
+  printedPendingCount: number;
+  rejectedCount: number;
+  cancelledCount: number;
+  totalPrintCount: number;
+  totalRequestedAmount: number;
+  approvedAmount: number;
+  pendingAmount: number;
+  byTemplate: FormStatisticsByTemplate[];
+  byDepartment: FormStatisticsByDepartment[];
+}
+
+// =========================================================================
+// RECURRING SERVICES & FIXED EXPENSES (DỊCH VỤ BÊN NGOÀI & KHOẢN CỐ ĐỊNH)
+// =========================================================================
+
+export type RecurringServiceCategory =
+  | 'HOSTING_SERVER'
+  | 'DOMAIN_SSL'
+  | 'INTERNET_TELECOM'
+  | 'SOFTWARE_SAAS'
+  | 'OFFICE_UTILITY'
+  | 'RENTAL'
+  | 'OTHER';
+
+export type RecurringServiceEntryType = 'EXPENSE' | 'INCOME';
+export type RecurringBillingCycle = 'MONTHLY' | 'QUARTERLY' | 'SEMI_ANNUAL' | 'YEARLY' | 'ONE_TIME';
+export type RecurringServiceStatus = 'ACTIVE' | 'PAUSED' | 'CANCELLED' | 'COMPLETED';
+
+export interface RecurringServiceManagerInfo {
+  employeeId: number;
+  employeeCode: string;
+  fullName: string;
+  departmentName?: string | null;
+  positionTitle?: string | null;
+  managerRole: string;
+}
+
+export interface RecurringServiceItem {
+  id: number;
+  companyId: number;
+  companyName: string;
+  serviceCode: string;
+  name: string;
+  entryType: RecurringServiceEntryType;
+  category: RecurringServiceCategory;
+  providerName?: string | null;
+  providerContact?: string | null;
+  accountIdentifier?: string | null;
+  amount: number;
+  currency: string;
+  billingCycle: RecurringBillingCycle;
+  dueDay: number;
+  nextDueDate: string;
+  reminderDaysBefore: number;
+  autoRenew: boolean;
+  status: RecurringServiceStatus;
+  lastPaidDate?: string | null;
+  recommendedFormCode: string;
+  notes?: string | null;
+  createdByUserId: number;
+  ownerEmployeeId?: number | null;
+  ownerName?: string | null;
+  ownerCode?: string | null;
+  daysUntilDue: number;
+  urgencyState: 'OVERDUE' | 'DUE_SOON' | 'UPCOMING' | string;
+  managers: RecurringServiceManagerInfo[];
+  managerEmployeeIds: number[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RecurringServicePaymentLog {
+  id: number;
+  dueDate: string;
+  paidDate?: string | null;
+  amount: number;
+  status: 'FORM_CREATED' | 'PAID' | string;
+  formSubmissionId?: number | null;
+  formSubmission?: {
+    id: number;
+    submissionCode: string;
+    title: string;
+    status: string;
+    totalAmount?: number | null;
+    createdAt: string;
+  } | null;
+  note?: string | null;
+  createdAt: string;
+}
+
+export interface RecurringServiceCalendarEvent {
+  serviceId: number;
+  date: string;
+  day: number;
+  serviceCode: string;
+  name: string;
+  entryType: RecurringServiceEntryType;
+  category: RecurringServiceCategory;
+  providerName?: string | null;
+  amount: number;
+  currency: string;
+  billingCycle: RecurringBillingCycle;
+  recommendedFormCode: string;
+  daysUntilDue: number;
+  urgencyState: string;
+  ownerName?: string | null;
+  managers: RecurringServiceManagerInfo[];
+}
+
+export interface FormPrefillDraft {
+  templateCode: string;
+  title: string;
+  recurringServiceId?: number;
+  recurringServiceName?: string;
+  recurringServiceCode?: string;
+  amount?: number;
+  providerName?: string | null;
+  dueDate?: string;
+  notes?: string | null;
+}
+
+export interface ExecutiveCalendarData {
+  month: number;
+  year: number;
+  today: string;
+  summary: {
+    birthdaysCount: number;
+    servicesDueCount: number;
+    overdueServicesCount: number;
+    totalMonthServicesAmount: number;
+    contractsExpiringCount: number;
+    projectDeadlinesCount: number;
+    scheduleDaysCount: number;
+  };
+  birthdays: Array<{
+    type: 'BIRTHDAY';
+    date: string;
+    day: number;
+    employeeId: number;
+    employeeCode: string;
+    title: string;
+    subtitle: string;
+    turningAge: number;
+    daysUntil: number;
+  }>;
+  servicesDue: Array<{
+    type: 'SERVICE_DUE';
+    date: string;
+    day: number;
+    serviceId: number;
+    serviceCode: string;
+    title: string;
+    subtitle: string;
+    amount: number;
+    entryType: string;
+    category: string;
+    ownerName?: string | null;
+    recommendedFormCode: string;
+    isOverdue: boolean;
+    daysUntil: number;
+  }>;
+  contractsExpiring: Array<{
+    type: 'CONTRACT_EXPIRY';
+    date: string;
+    day: number;
+    contractId: number;
+    contractNumber: string;
+    contractType: string;
+    employeeId: number;
+    employeeCode: string;
+    title: string;
+    subtitle: string;
+    isOverdue: boolean;
+    daysUntil: number;
+  }>;
+  projectDeadlines: Array<{
+    type: 'PROJECT_DUE';
+    date: string;
+    day: number;
+    projectId: number;
+    projectCode: string;
+    title: string;
+    subtitle: string;
+    progressPercent: number;
+    isOverdue: boolean;
+    daysUntil: number;
+  }>;
+  scheduleSummaryByDay: Array<{
+    type: 'SCHEDULE_SUMMARY';
+    date: string;
+    day: number;
+    totalCount: number;
+    partTimeCount: number;
+    remoteCount: number;
+  }>;
+  upcoming14Days: Array<any>;
+}
+
 

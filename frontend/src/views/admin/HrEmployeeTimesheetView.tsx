@@ -32,6 +32,7 @@ import { api, requestsApi, timesheetApi } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader } from '../../components/PageHeader';
+import { DataTable, DataTableColumn } from '../../components/DataTable';
 import type {
   PublishedTimesheetData,
   TimesheetDayItem,
@@ -208,9 +209,13 @@ export const HrEmployeeTimesheetView: React.FC<HrEmployeeTimesheetViewProps> = (
     let earlyOcc = 0;
     let lateMin = 0;
     let earlyMin = 0;
+    let totalWorkedMin = 0;
 
     for (const d of ds) {
       if (d.isOutOfEmployment) continue;
+      if (d.workedMinutes && d.workedMinutes > 0) {
+        totalWorkedMin += d.workedMinutes;
+      }
       if (d.leaveCategory === 'ANNUAL_LEAVE') {
         const val = d.paidValue > 0 ? d.paidValue : (d.code === 'P/2' || d.code === 'P/2K' ? 0.5 : 1);
         pAnnual += val;
@@ -238,6 +243,8 @@ export const HrEmployeeTimesheetView: React.FC<HrEmployeeTimesheetViewProps> = (
     const paid = s?.paidDays ?? (work + hol + pAnnual + pPaid);
     const totalLeave = s?.totalLeaveDays ?? ((s?.annualLeaveDays ?? pAnnual) + (s?.paidLeaveDays ?? pPaid));
     const totalLateEarly = s?.totalLateEarlyOccurrences ?? ((s?.lateArrivalCount ?? lateOcc) + (s?.earlyDepartureCount ?? earlyOcc));
+    const totalWorkedMinutes = s?.totalWorkedMinutes ?? totalWorkedMin;
+    const totalWorkedHours = s?.totalWorkedHours ?? Math.round((totalWorkedMinutes / 60) * 100) / 100;
 
     return {
       workDays: s?.workDays ?? work,
@@ -247,6 +254,8 @@ export const HrEmployeeTimesheetView: React.FC<HrEmployeeTimesheetViewProps> = (
       unpaidLeaveDays: s?.unpaidLeaveDays ?? pUnpaid,
       totalLeaveDays: totalLeave,
       paidDays: paid,
+      totalWorkedMinutes,
+      totalWorkedHours,
       lateArrivalCount: s?.lateArrivalCount ?? lateOcc,
       earlyDepartureCount: s?.earlyDepartureCount ?? earlyOcc,
       totalLateEarlyOccurrences: totalLateEarly,
@@ -648,17 +657,33 @@ export const HrEmployeeTimesheetView: React.FC<HrEmployeeTimesheetViewProps> = (
             <Clock size={22} />
           </div>
           <div>
-            <div style={{ fontSize: '12px', fontWeight: 600, color: '#64748B' }}>Công Tính Lương</div>
-            <div style={{ fontSize: '24px', fontWeight: 800, color: '#0056B3', marginTop: '2px' }}>
-              {calculatedSummary.paidDays}
-              <span style={{ fontSize: '13px', fontWeight: 600, color: '#94A3B8' }}>
-                {' '}
-                / {currentPeriod?.standardDays ?? 26}
-              </span>
+            <div style={{ fontSize: '12px', fontWeight: 600, color: '#64748B' }}>
+              {currentEmp?.employeeType === 'PARTTIME_HOURLY' ? 'Tổng Giờ Công Tính Lương' : 'Công Tính Lương'}
             </div>
-            <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px' }}>
-              Làm: <b>{calculatedSummary.workDays}</b> · Lễ: <b>{calculatedSummary.holidayDays}</b>
-            </div>
+            {currentEmp?.employeeType === 'PARTTIME_HOURLY' ? (
+              <>
+                <div style={{ fontSize: '24px', fontWeight: 800, color: '#6B21A8', marginTop: '2px' }}>
+                  {calculatedSummary.totalWorkedHours}
+                  <span style={{ fontSize: '13px', fontWeight: 600, color: '#94A3B8' }}> giờ</span>
+                </div>
+                <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px' }}>
+                  Quy đổi: <b>{calculatedSummary.paidDays}</b> công ({calculatedSummary.totalWorkedMinutes} phút)
+                </div>
+              </>
+            ) : (
+              <>
+                <div style={{ fontSize: '24px', fontWeight: 800, color: '#0056B3', marginTop: '2px' }}>
+                  {calculatedSummary.paidDays}
+                  <span style={{ fontSize: '13px', fontWeight: 600, color: '#94A3B8' }}>
+                    {' '}
+                    / {currentPeriod?.standardDays ?? 26}
+                  </span>
+                </div>
+                <div style={{ fontSize: '11.5px', color: '#64748B', marginTop: '2px' }}>
+                  Làm: <b>{calculatedSummary.workDays}</b> · Lễ: <b>{calculatedSummary.holidayDays}</b>
+                </div>
+              </>
+            )}
           </div>
         </div>
 
@@ -1035,136 +1060,175 @@ export const HrEmployeeTimesheetView: React.FC<HrEmployeeTimesheetViewProps> = (
         </div>
 
         {/* Bảng dữ liệu */}
-        <div className="table-container" style={{ border: 'none' }}>
-          <table className="table" style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead>
-              <tr style={{ backgroundColor: '#F8FAFC' }}>
-                <th style={{ width: '110px', textAlign: 'center' }}>Ngày</th>
-                <th style={{ width: '100px' }}>Thứ</th>
-                <th style={{ width: '80px', textAlign: 'center' }}>Mã công</th>
-                <th style={{ minWidth: '150px' }}>Tên mã / Trạng thái</th>
-                <th style={{ width: '90px', textAlign: 'center' }}>Giờ vào</th>
-                <th style={{ width: '90px', textAlign: 'center' }}>Giờ ra</th>
-                <th style={{ width: '90px', textAlign: 'center' }}>Phút trễ</th>
-                <th style={{ width: '90px', textAlign: 'center' }}>Phút sớm</th>
-                <th style={{ width: '90px', textAlign: 'center' }}>Công hưởng</th>
-                <th style={{ minWidth: '180px' }}>Ghi chú / Điều chỉnh</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredDays.length > 0 ? (
-                filteredDays.map((d: TimesheetDayItem) => {
-                  const isSunday = d.dayOfWeek === 'Chủ Nhật';
-                  const isLate = d.isLate;
-                  const isHoliday = d.leaveCategory === 'HOLIDAY';
-                  const isAnnualLeave = d.leaveCategory === 'ANNUAL_LEAVE';
-                  const isUnpaid = d.code === 'KP' || d.code === '?' || d.leaveCategory === 'UNPAID_LEAVE';
-
-                  let rowBg = '#FFFFFF';
-                  if (isSunday) rowBg = '#F8FAFC';
-                  else if (isHoliday) rowBg = '#FEF9C3';
-                  else if (isAnnualLeave) rowBg = '#FEF3C7';
-                  else if (isUnpaid) rowBg = '#FEF2F2';
-                  else if (isLate) rowBg = '#FFF1F2';
-
-                  return (
-                    <tr key={d.date} style={{ backgroundColor: rowBg }}>
-                      <td style={{ textAlign: 'center', fontWeight: 700, color: '#0F172A' }}>
-                        {d.dateDisplay}
-                      </td>
-                      <td style={{ fontWeight: 600, color: isSunday ? '#DC2626' : '#475569' }}>
-                        {d.dayOfWeek}
-                      </td>
-                      <td style={{ textAlign: 'center' }}>
-                        <span
-                          style={{
-                            display: 'inline-block',
-                            padding: '2px 8px',
-                            borderRadius: '6px',
-                            fontWeight: 800,
-                            fontSize: '12px',
-                            color: '#FFFFFF',
-                            backgroundColor: d.color || '#64748B'
-                          }}
-                        >
-                          {d.code}
-                        </span>
-                      </td>
-                      <td>
-                        <div style={{ fontWeight: 600, color: '#0F172A', fontSize: '13px' }}>
-                          {d.codeName}
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <span style={{ fontSize: '11px', color: '#64748B' }}>
-                            {d.categoryLabel}
-                          </span>
-                          {d.attachmentCount && d.attachmentCount > 0 ? (
-                            <button
-                              type="button"
-                              onClick={() => handleViewLeaveEvidence(d.requestId, d.dateDisplay)}
-                              style={{
-                                backgroundColor: '#EFF6FF',
-                                color: '#1D4ED8',
-                                border: '1px solid #BFDBFE',
-                                padding: '1px 6px',
-                                borderRadius: '4px',
-                                fontSize: '10px',
-                                fontWeight: 700,
-                                cursor: 'pointer',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '3px'
-                              }}
-                              title="Xem ảnh minh chứng đơn phép"
-                            >
-                              <Paperclip size={10} /> {d.attachmentCount} ảnh
-                            </button>
-                          ) : null}
-                        </div>
-                      </td>
-                      <td style={{ textAlign: 'center', fontWeight: 700, color: isLate ? '#DC2626' : '#16A34A' }}>
-                        {d.inTime || '-'}
-                      </td>
-                      <td style={{ textAlign: 'center', fontWeight: 700, color: '#334155' }}>
-                        {d.outTime || '-'}
-                      </td>
-                      <td style={{ textAlign: 'center', fontWeight: 700, color: d.lateMinutes > 0 ? '#DC2626' : '#94A3B8' }}>
-                        {d.lateMinutes > 0 ? `${d.lateMinutes}p` : '-'}
-                      </td>
-                      <td style={{ textAlign: 'center', fontWeight: 700, color: d.earlyMinutes > 0 ? '#D97706' : '#94A3B8' }}>
-                        {d.earlyMinutes > 0 ? `${d.earlyMinutes}p` : '-'}
-                      </td>
-                      <td style={{ textAlign: 'center', fontWeight: 800, color: d.paidValue > 0 ? '#0056B3' : '#94A3B8' }}>
-                        {d.paidValue}
-                      </td>
-                      <td>
-                        {d.isManual && (
-                          <div style={{ fontSize: '11.5px', color: '#D97706', fontWeight: 600 }}>
-                            ⚡ Điều chỉnh tay {d.manualReason ? `: ${d.manualReason}` : ''}
-                          </div>
-                        )}
-                        {d.hasDispute && (
-                          <div style={{ fontSize: '11.5px', color: '#0056B3', fontWeight: 600, marginTop: '2px' }}>
-                            💬 Có khiếu nại ({d.disputeStatus === 'ACCEPTED' ? 'Đã duyệt' : d.disputeStatus === 'REJECTED' ? 'Từ chối' : 'Chờ xử lý'})
-                          </div>
-                        )}
-                        {!d.isManual && !d.hasDispute && (
-                          <span style={{ fontSize: '12px', color: '#94A3B8' }}>-</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })
-              ) : (
-                <tr>
-                  <td colSpan={10} style={{ textAlign: 'center', padding: '32px', color: '#64748B' }}>
-                    {loading ? 'Đang tải dữ liệu chấm công...' : 'Không có bản ghi nào phù hợp bộ lọc.'}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <DataTable<TimesheetDayItem>
+          flat
+          data={filteredDays}
+          loading={loading}
+          loadingText="Đang tải dữ liệu chấm công..."
+          emptyMessage="Không có bản ghi nào phù hợp bộ lọc."
+          rowKey={(d) => d.date}
+          defaultPageSize={15}
+          itemLabel="ngày công"
+          rowClassName={(d) => {
+            if (d.dayOfWeek === 'Chủ Nhật') return 'bg-slate-50/80';
+            if (d.leaveCategory === 'HOLIDAY') return 'bg-yellow-50/70';
+            if (d.leaveCategory === 'ANNUAL_LEAVE') return 'bg-amber-50/60';
+            if (d.code === 'KP' || d.code === '?' || d.leaveCategory === 'UNPAID_LEAVE') return 'bg-red-50/60';
+            if (d.isLate) return 'bg-rose-50/50';
+            return '';
+          }}
+          columns={[
+            {
+              key: 'date',
+              header: 'Ngày',
+              width: 110,
+              align: 'center',
+              nowrap: true,
+              render: (d) => <span style={{ fontWeight: 700, color: '#0F172A' }}>{d.dateDisplay}</span>,
+            },
+            {
+              key: 'dow',
+              header: 'Thứ',
+              width: 100,
+              nowrap: true,
+              render: (d) => (
+                <span style={{ fontWeight: 600, color: d.dayOfWeek === 'Chủ Nhật' ? '#DC2626' : '#475569' }}>
+                  {d.dayOfWeek}
+                </span>
+              ),
+            },
+            {
+              key: 'code',
+              header: 'Mã công',
+              width: 85,
+              align: 'center',
+              nowrap: true,
+              render: (d) => (
+                <span
+                  style={{
+                    display: 'inline-block',
+                    padding: '2px 8px',
+                    borderRadius: '6px',
+                    fontWeight: 800,
+                    fontSize: '12px',
+                    color: '#FFFFFF',
+                    backgroundColor: d.color || '#64748B',
+                  }}
+                >
+                  {d.code}
+                </span>
+              ),
+            },
+            {
+              key: 'codeName',
+              header: 'Tên mã / Trạng thái',
+              minWidth: 150,
+              render: (d) => (
+                <div>
+                  <div style={{ fontWeight: 600, color: '#0F172A', fontSize: '13px' }}>{d.codeName}</div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span style={{ fontSize: '11px', color: '#64748B' }}>{d.categoryLabel}</span>
+                    {d.attachmentCount && d.attachmentCount > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => handleViewLeaveEvidence(d.requestId, d.dateDisplay)}
+                        style={{
+                          backgroundColor: '#EFF6FF',
+                          color: '#1D4ED8',
+                          border: '1px solid #BFDBFE',
+                          padding: '1px 6px',
+                          borderRadius: '4px',
+                          fontSize: '10px',
+                          fontWeight: 700,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '3px',
+                          minHeight: '22px',
+                        }}
+                        title="Xem ảnh minh chứng đơn phép"
+                      >
+                        <Paperclip size={10} /> {d.attachmentCount} ảnh
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+              ),
+            },
+            {
+              key: 'inTime',
+              header: 'Giờ vào',
+              width: 90,
+              align: 'center',
+              nowrap: true,
+              render: (d) => (
+                <span style={{ fontWeight: 700, color: d.isLate ? '#DC2626' : '#16A34A' }}>{d.inTime || '-'}</span>
+              ),
+            },
+            {
+              key: 'outTime',
+              header: 'Giờ ra',
+              width: 90,
+              align: 'center',
+              nowrap: true,
+              render: (d) => <span style={{ fontWeight: 700, color: '#334155' }}>{d.outTime || '-'}</span>,
+            },
+            {
+              key: 'late',
+              header: 'Phút trễ',
+              width: 90,
+              align: 'center',
+              nowrap: true,
+              render: (d) => (
+                <span style={{ fontWeight: 700, color: d.lateMinutes > 0 ? '#DC2626' : '#94A3B8' }}>
+                  {d.lateMinutes > 0 ? `${d.lateMinutes}p` : '-'}
+                </span>
+              ),
+            },
+            {
+              key: 'early',
+              header: 'Phút sớm',
+              width: 90,
+              align: 'center',
+              nowrap: true,
+              render: (d) => (
+                <span style={{ fontWeight: 700, color: d.earlyMinutes > 0 ? '#D97706' : '#94A3B8' }}>
+                  {d.earlyMinutes > 0 ? `${d.earlyMinutes}p` : '-'}
+                </span>
+              ),
+            },
+            {
+              key: 'paid',
+              header: 'Công hưởng',
+              width: 95,
+              align: 'center',
+              nowrap: true,
+              render: (d) => (
+                <span style={{ fontWeight: 800, color: d.paidValue > 0 ? '#0056B3' : '#94A3B8' }}>{d.paidValue}</span>
+              ),
+            },
+            {
+              key: 'note',
+              header: 'Ghi chú / Điều chỉnh',
+              minWidth: 180,
+              render: (d) => (
+                <div>
+                  {d.isManual && (
+                    <div style={{ fontSize: '11.5px', color: '#D97706', fontWeight: 600 }}>
+                      ⚡ Điều chỉnh tay {d.manualReason ? `: ${d.manualReason}` : ''}
+                    </div>
+                  )}
+                  {d.hasDispute && (
+                    <div style={{ fontSize: '11.5px', color: '#0056B3', fontWeight: 600, marginTop: '2px' }}>
+                      💬 Có khiếu nại ({d.disputeStatus === 'ACCEPTED' ? 'Đã duyệt' : d.disputeStatus === 'REJECTED' ? 'Từ chối' : 'Chờ xử lý'})
+                    </div>
+                  )}
+                  {!d.isManual && !d.hasDispute && <span style={{ fontSize: '12px', color: '#94A3B8' }}>-</span>}
+                </div>
+              ),
+            },
+          ] as DataTableColumn<TimesheetDayItem>[]}
+        />
       </div>
 
       {/* FOOTER CHỮ KÝ DÀNH CHO BẢN IN */}

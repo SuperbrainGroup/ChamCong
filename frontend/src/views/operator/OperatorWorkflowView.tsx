@@ -125,9 +125,10 @@ Sau khi xóa hoàn toàn, bạn có thể tạo lại kỳ công mới cho ${per
   ];
 
   return (
-    <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+    <div className="admin-page-shell" style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
       {/* Tiêu đề chức năng chuẩn hóa */}
       <PageHeader
+        className="admin-page-header"
         icon={Clock}
         title="Quy Trình Chấm Công & Tính Lương"
         subtitle="Quy trình 4 bước: Tổng hợp dữ liệu chấm công, kiểm tra giải trình, tính công và chốt kỳ công"
@@ -212,7 +213,7 @@ Sau khi xóa hoàn toàn, bạn có thể tạo lại kỳ công mới cho ${per
       {selectedPeriod && (
         <div style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(4, 1fr)',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
           gap: '12px',
           backgroundColor: '#ffffff',
           padding: '8px',

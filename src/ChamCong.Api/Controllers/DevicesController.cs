@@ -18,19 +18,22 @@ public class DevicesController : ControllerBase
     private readonly AppDbContext _db;
     private readonly AccessService _access;
     private readonly AuditService _audit;
+    private readonly INotificationService _notifications;
 
     public DevicesController(
         IDeviceService deviceService,
         IGeofenceService geofenceService,
         AppDbContext db,
         AccessService access,
-        AuditService audit)
+        AuditService audit,
+        INotificationService? notifications = null)
     {
         _deviceService = deviceService;
         _geofenceService = geofenceService;
         _db = db;
         _access = access;
         _audit = audit;
+        _notifications = notifications ?? new NotificationService(_db);
     }
 
     public record RegisterDeviceDto(
@@ -77,6 +80,20 @@ public class DevicesController : ControllerBase
             ct);
 
         _audit.Log("Device", device.DeviceBindingId, "RegisterDevice", $"Đăng ký thiết bị {device.DeviceType} cho {empCode}");
+
+        if (string.Equals(device.ApprovalStatus, "PENDING", StringComparison.OrdinalIgnoreCase))
+        {
+            await _notifications.NotifyManagersAsync(
+                companyId,
+                null,
+                "📱 Thiết bị chấm công mới chờ duyệt",
+                $"Nhân viên {user.FullName} ({empCode}) vừa đăng ký thiết bị {device.DeviceType} ({device.DeviceName ?? "Không rõ tên"}) chờ phê duyệt.",
+                "DEVICE",
+                device.DeviceBindingId,
+                excludeUserId: uid,
+                saveChanges: true,
+                ct: ct);
+        }
 
         return Ok(new
         {
@@ -279,17 +296,20 @@ public class HrDevicesController : ControllerBase
     private readonly AppDbContext _db;
     private readonly AccessService _access;
     private readonly AuditService _audit;
+    private readonly INotificationService _notifications;
 
     public HrDevicesController(
         IDeviceService deviceService,
         AppDbContext db,
         AccessService access,
-        AuditService audit)
+        AuditService audit,
+        INotificationService? notifications = null)
     {
         _deviceService = deviceService;
         _db = db;
         _access = access;
         _audit = audit;
+        _notifications = notifications ?? new NotificationService(db);
     }
 
     /// <summary>HCNS xem danh sách thiết bị chờ duyệt hoặc đã duyệt của hội sở.</summary>
@@ -336,7 +356,7 @@ public class HrDevicesController : ControllerBase
     [HttpPost("{id}/decision")]
     public async Task<IActionResult> DecideDevice(int id, [FromBody] DevicesController.DeviceDecisionDto dto, CancellationToken ct)
     {
-        if (!User.IsHR()) return StatusCode(403, new { message = "Bạn không có quyền HCNS." });
+        _access.EnsureAttendanceOpsAccess();
 
         var devTarget = await _db.EmployeeDevices.FirstOrDefaultAsync(d => d.DeviceBindingId == id, ct);
         if (devTarget == null) return NotFound(new { message = "Không tìm thấy thiết bị." });
@@ -347,6 +367,19 @@ public class HrDevicesController : ControllerBase
         var dev = await _deviceService.DecideDeviceAsync(id, User.UserId(), approve, dto.Note, ct);
 
         _audit.Log("Device", dev.DeviceBindingId, approve ? "ApproveDevice" : "RejectDevice", dto.Note);
+
+        var devActionText = approve ? "đã được phê duyệt" : "đã bị từ chối";
+        await _notifications.NotifyEmployeeAsync(
+            dev.CompanyId,
+            dev.EmployeeCode,
+            null,
+            $"Thiết bị {dev.DeviceType} {devActionText}",
+            $"Thiết bị {dev.DeviceType} ({dev.DeviceName ?? "đã đăng ký"}) của bạn {devActionText}." + (string.IsNullOrWhiteSpace(dto.Note) ? "" : $" Ghi chú: {dto.Note}"),
+            "DEVICE",
+            dev.DeviceBindingId,
+            saveChanges: true,
+            ct: ct);
+
         return Ok(new { message = approve ? "Đã phê duyệt thiết bị thành công." : "Đã từ chối thiết bị." });
     }
 
@@ -356,7 +389,7 @@ public class HrDevicesController : ControllerBase
     [HttpPut("{id}/mac")]
     public async Task<IActionResult> UpdateDeviceMac(int id, [FromBody] UpdateMacDto dto, CancellationToken ct)
     {
-        if (!User.IsHR()) return StatusCode(403, new { message = "Bạn không có quyền HCNS." });
+        _access.EnsureAttendanceOpsAccess();
 
         var devTarget = await _db.EmployeeDevices.FirstOrDefaultAsync(d => d.DeviceBindingId == id, ct);
         if (devTarget == null) return NotFound(new { message = "Không tìm thấy thiết bị." });
@@ -402,7 +435,7 @@ public class HrDevicesController : ControllerBase
     [HttpDelete("{id}/mac")]
     public async Task<IActionResult> DeleteDeviceMac(int id, CancellationToken ct)
     {
-        if (!User.IsHR()) return StatusCode(403, new { message = "Bạn không có quyền HCNS." });
+        _access.EnsureAttendanceOpsAccess();
 
         var devTarget = await _db.EmployeeDevices.FirstOrDefaultAsync(d => d.DeviceBindingId == id, ct);
         if (devTarget == null) return NotFound(new { message = "Không tìm thấy thiết bị." });
@@ -421,7 +454,7 @@ public class HrDevicesController : ControllerBase
     [HttpDelete("{id}")]
     public async Task<IActionResult> DeleteDevice(int id, CancellationToken ct)
     {
-        if (!User.IsHR()) return StatusCode(403, new { message = "Bạn không có quyền HCNS." });
+        _access.EnsureAttendanceOpsAccess();
 
         var devTarget = await _db.EmployeeDevices.FirstOrDefaultAsync(d => d.DeviceBindingId == id, ct);
         if (devTarget == null) return NotFound(new { message = "Không tìm thấy thiết bị." });
@@ -441,7 +474,7 @@ public class HrDevicesController : ControllerBase
     [HttpPost("{id}/revoke")]
     public async Task<IActionResult> RevokeDevice(int id, [FromBody] DevicesController.DeviceRevokeDto dto, CancellationToken ct)
     {
-        if (!User.IsHR()) return StatusCode(403, new { message = "Bạn không có quyền HCNS." });
+        _access.EnsureAttendanceOpsAccess();
 
         var devTarget = await _db.EmployeeDevices.FirstOrDefaultAsync(d => d.DeviceBindingId == id, ct);
         if (devTarget == null) return NotFound(new { message = "Không tìm thấy thiết bị." });

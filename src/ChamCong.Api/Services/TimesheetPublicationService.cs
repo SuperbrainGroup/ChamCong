@@ -32,11 +32,16 @@ public class TimesheetPublicationService : ITimesheetPublicationService
 {
     private readonly AppDbContext _db;
     private readonly ILogger<TimesheetPublicationService> _logger;
+    private readonly INotificationService _notifications;
 
-    public TimesheetPublicationService(AppDbContext db, ILogger<TimesheetPublicationService> logger)
+    public TimesheetPublicationService(
+        AppDbContext db,
+        ILogger<TimesheetPublicationService> logger,
+        INotificationService? notifications = null)
     {
         _db = db;
         _logger = logger;
+        _notifications = notifications ?? new NotificationService(_db);
     }
 
     public async Task<TimesheetPublication> PublishTimesheetAsync(int periodId, string branchCode, string? note, int hrUserId, CancellationToken ct = default)
@@ -61,7 +66,8 @@ public class TimesheetPublicationService : ITimesheetPublicationService
         var empCodes = employees.Select(e => e.EmployeeCode).ToList();
 
         var pendingFlags = await _db.WebAttendanceLogs
-            .AnyAsync(l => empCodes.Contains(l.EmployeeCode) &&
+            .AnyAsync(l => (l.CompanyId == comp.Id || l.CompanyId == null) &&
+                           empCodes.Contains(l.EmployeeCode) &&
                            l.WorkDate >= period.FromDate &&
                            l.WorkDate <= period.ToDate &&
                            l.ReviewState == "PENDING", ct);
@@ -137,6 +143,10 @@ public class TimesheetPublicationService : ITimesheetPublicationService
                         unpaidLeaveDays += 1m;
                     }
                 }
+                else if (!string.IsNullOrEmpty(c) && c.EndsWith("h", StringComparison.OrdinalIgnoreCase) && r.PaidValue > 0m)
+                {
+                    workDays += r.PaidValue;
+                }
                 lateEarlyMin += r.LateMinutes + r.EarlyMinutes;
             }
 
@@ -157,25 +167,30 @@ public class TimesheetPublicationService : ITimesheetPublicationService
                 LeaveBalanceAfter = null,
                 Note = null
             });
-
-            // Gửi thông báo cho nhân viên
-            var user = await _db.Users.FirstOrDefaultAsync(u => u.EmployeeCode == emp.EmployeeCode, ct);
-            if (user != null)
-            {
-                _db.Notifications.Add(new Notification
-                {
-                    UserId = user.Id,
-                    CompanyId = comp.Id,
-                    BranchCode = branchCode,
-                    Title = $"Bảng chấm công Tháng {period.Month:00}/{period.Year} đã được chốt",
-                    Body = $"HCNS đã hoàn tất chốt kỳ công Tháng {period.Month:00}/{period.Year}. Bạn có thể vào xem chi tiết chấm công, ngày phép, ngày trễ và phép năm còn lại.",
-                    LinkType = "TIMESHEET",
-                    LinkId = period.Id,
-                    IsRead = false,
-                    CreatedAtUtc = DateTime.UtcNow
-                });
-            }
         }
+
+        // Gửi thông báo hàng loạt cho nhân viên thuộc hội sở và thông báo Admin/HR/Giám đốc
+        await _notifications.NotifyEmployeesAsync(
+            comp.Id,
+            branchCode,
+            empCodes,
+            $"Bảng chấm công Tháng {period.Month:00}/{period.Year} đã được chốt",
+            $"HCNS đã hoàn tất chốt kỳ công Tháng {period.Month:00}/{period.Year}. Bạn có thể vào xem chi tiết chấm công, ngày phép, ngày trễ và phép năm còn lại.",
+            "TIMESHEET",
+            period.Id,
+            saveChanges: false,
+            ct: ct);
+
+        await _notifications.NotifyManagersAsync(
+            comp.Id,
+            branchCode,
+            $"Đã công bố bảng chấm công Tháng {period.Month:00}/{period.Year}",
+            $"Kỳ công Tháng {period.Month:00}/{period.Year} tại hội sở {comp.Name} ({branchCode}) đã được công bố phiên bản v{nextVer} cho {employees.Count} nhân viên.",
+            "TIMESHEET",
+            period.Id,
+            excludeUserId: hrUserId,
+            saveChanges: false,
+            ct: ct);
 
         await _db.SaveChangesAsync(ct);
         return pub;
@@ -263,28 +278,15 @@ public class TimesheetPublicationService : ITimesheetPublicationService
             companyId = comp?.Id;
         }
 
-        var hrQuery = _db.Users.Where(u => u.Role == "HR" || u.Role == "Admin");
-        if (companyId.HasValue)
-        {
-            hrQuery = hrQuery.Where(u => u.Companies.Any(c => c.CompanyId == companyId.Value) || (u.Role == "Admin" && !u.Companies.Any()));
-        }
-        var hrUsers = await hrQuery.ToListAsync(ct);
-        foreach (var hr in hrUsers)
-        {
-            _db.Notifications.Add(new Notification
-            {
-                UserId = hr.Id,
-                CompanyId = companyId,
-                BranchCode = branchCode,
-                Title = "Khiếu nại bảng chấm công mới",
-                Body = $"Nhân viên {employeeCode} vừa gửi khiếu nại bảng công kỳ Tháng {period?.Month:00}/{period?.Year}.",
-                LinkType = "DISPUTE",
-                LinkId = dispute.DisputeId,
-                IsRead = false,
-                CreatedAtUtc = DateTime.UtcNow
-            });
-        }
-        await _db.SaveChangesAsync(ct);
+        await _notifications.NotifyManagersAsync(
+            companyId,
+            branchCode,
+            "Khiếu nại bảng chấm công mới",
+            $"Nhân viên {employeeCode} vừa gửi khiếu nại bảng công kỳ Tháng {period?.Month:00}/{period?.Year}.",
+            "DISPUTE",
+            dispute.DisputeId,
+            saveChanges: true,
+            ct: ct);
 
         return dispute;
     }
@@ -309,24 +311,18 @@ public class TimesheetPublicationService : ITimesheetPublicationService
             companyId = comp?.Id;
         }
 
-        // Gửi thông báo cho nhân viên
-        var user = await _db.Users.FirstOrDefaultAsync(u => u.EmployeeCode == dispute.EmployeeCode, ct);
-        if (user != null)
-        {
-            var actionText = accept ? "chấp thuận" : "từ chối";
-            _db.Notifications.Add(new Notification
-            {
-                UserId = user.Id,
-                CompanyId = companyId,
-                BranchCode = branchCode,
-                Title = $"Khiếu nại bảng công đã được {actionText}",
-                Body = $"Phản hồi từ HCNS: {response}",
-                LinkType = "DISPUTE",
-                LinkId = dispute.DisputeId,
-                IsRead = false,
-                CreatedAtUtc = DateTime.UtcNow
-            });
-        }
+        // Gửi thông báo cho nhân viên đúng hội sở
+        var actionText = accept ? "chấp thuận" : "từ chối";
+        await _notifications.NotifyEmployeeAsync(
+            companyId,
+            dispute.EmployeeCode,
+            branchCode,
+            $"Khiếu nại bảng công đã được {actionText}",
+            $"Phản hồi từ HCNS: {response}",
+            "DISPUTE",
+            dispute.DisputeId,
+            saveChanges: false,
+            ct: ct);
 
         await _db.SaveChangesAsync(ct);
         return dispute;

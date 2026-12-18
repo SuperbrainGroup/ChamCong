@@ -43,8 +43,6 @@ public class JobPositionsController : ControllerBase
         [FromQuery] bool? activeOnly,
         CancellationToken ct)
     {
-        _access.EnsureStaffOrAbove();
-
         var query =
             from position in _db.JobPositions.AsNoTracking()
             join company in _db.Companies.AsNoTracking() on position.CompanyId equals company.Id
@@ -59,16 +57,25 @@ public class JobPositionsController : ControllerBase
                 ParentPositionTitle = parentPosition != null ? parentPosition.Title : null
             };
 
-        if (companyId.HasValue)
+        if (_access.User.IsStaffOrAbove())
         {
-            await _access.EnsureCompanyAsync(companyId.Value, ct);
-            query = query.Where(x => x.Position.CompanyId == companyId.Value);
+            if (companyId.HasValue)
+            {
+                await _access.EnsureCompanyAsync(companyId.Value, ct);
+                query = query.Where(x => x.Position.CompanyId == companyId.Value);
+            }
+            else
+            {
+                var allowedCompanies = await _access.AllowedCompanyIdsAsync(ct);
+                if (allowedCompanies != null)
+                    query = query.Where(x => allowedCompanies.Contains(x.Position.CompanyId));
+            }
         }
         else
         {
-            var allowedCompanies = await _access.AllowedCompanyIdsAsync(ct);
-            if (allowedCompanies != null)
-                query = query.Where(x => allowedCompanies.Contains(x.Position.CompanyId));
+            var emp = await _access.GetCurrentEmployeeAsync(companyId, false, ct);
+            if (emp == null) return Ok(Array.Empty<object>());
+            query = query.Where(x => x.Position.CompanyId == emp.CompanyId);
         }
 
         if (departmentId.HasValue)

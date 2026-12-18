@@ -166,6 +166,14 @@ public static class ParamCatalog
             [OtEnabled] = "false",
             [CheckinPolicy] = "OFFICE_GPS_ONLY",
         },
+        "PARTTIME_HOURLY" => new()
+        {
+            [LunchBreakMinutes] = "0",
+            [FlexitimeMode] = "OFF",
+            [GracePeriodMinutes] = "10",
+            [OtEnabled] = "false",
+            [CheckinPolicy] = "OFFICE_GPS_ONLY",
+        },
         "REMOTE" => new()
         {
             [LunchBreakMinutes] = "0",

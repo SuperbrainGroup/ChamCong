@@ -4,6 +4,8 @@ import { useToast } from '../../context/ToastContext';
 import { requestsApi } from '../../api/client';
 import { UserRequestItem } from '../../types';
 import { PageHeader } from '../../components/PageHeader';
+import { DataTable, DataTableColumn } from '../../components/DataTable';
+import { TableActionButtons } from '../../components/TableActionButtons';
 import {
   ClipboardCheck,
   CheckCircle2,
@@ -517,250 +519,277 @@ export const HrRegularizationView: React.FC = () => {
       {/* 4. DATA TABLE */}
       <div className="card">
         <div className="card-body" style={{ padding: 0 }}>
-          {loading ? (
-            <div style={{ padding: '60px', textAlign: 'center', color: 'var(--neutral-500)' }}>
-              <div className="spinner" style={{ margin: '0 auto 12px' }} />
-              <div>Đang tải danh sách giải trình chấm công...</div>
-            </div>
-          ) : filteredRequests.length === 0 ? (
-            <div style={{ padding: '60px', textAlign: 'center', color: 'var(--neutral-500)' }}>
-              <ClipboardCheck size={40} style={{ margin: '0 auto 12px', opacity: 0.3 }} />
-              <div style={{ fontWeight: 600, fontSize: '15px' }}>Không có đơn giải trình nào phù hợp.</div>
-              <div style={{ fontSize: '13px', marginTop: '4px' }}>
-                {statusFilter === 'PENDING_HR' ? 'Tuyệt vời! Hiện không có đơn nào đang chờ duyệt.' : 'Thử điều chỉnh lại bộ lọc để xem các đơn khác.'}
-              </div>
-            </div>
-          ) : (
-            <div className="table-container" style={{ border: 'none' }}>
-              <table className="table" style={{ verticalAlign: 'middle' }}>
-                <thead>
-                  <tr>
-                    <th style={{ width: '40px', textAlign: 'center' }}>
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.length > 0 && selectedIds.length === (statusFilter === 'PENDING_HR' ? pendingRequestsInView.length : filteredRequests.length)}
-                        onChange={(e) => handleSelectAll(e.target.checked)}
-                        title="Chọn tất cả đơn"
-                      />
-                    </th>
-                    <th style={{ width: '50px', textAlign: 'center' }}>STT</th>
-                    <th style={{ width: '220px' }}>Nhân sự</th>
-                    <th style={{ width: '130px' }}>Ngày công</th>
-                    <th style={{ width: '180px' }}>Giờ đề xuất</th>
-                    <th style={{ width: '180px' }}>Loại lý do</th>
-                    <th>Nội dung giải trình</th>
-                    <th style={{ width: '80px', textAlign: 'center' }}>Minh chứng</th>
-                    <th style={{ width: '130px', textAlign: 'center' }}>Trạng thái</th>
-                    <th style={{ width: '160px', textAlign: 'center' }}>Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredRequests.map((r, idx) => {
-                    const isPending = r.status === 'PENDING_HR';
-                    const isSelected = selectedIds.includes(r.requestId);
-                    const reasonMeta = (r.reasonCode && REASON_LABELS[r.reasonCode]) || REASON_LABELS.OTHER;
-
-                    return (
-                      <tr key={r.requestId} style={{ backgroundColor: isSelected ? '#f0f9ff' : undefined }}>
-                        <td style={{ textAlign: 'center' }}>
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => handleToggleSelect(r.requestId)}
-                          />
-                        </td>
-
-                        <td style={{ textAlign: 'center', fontSize: '12px', color: 'var(--neutral-500)' }}>
-                          {idx + 1}
-                        </td>
-
-                        <td>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <div
-                              style={{
-                                width: '32px',
-                                height: '32px',
-                                borderRadius: '50%',
-                                backgroundColor: 'var(--primary-light, #e0f2fe)',
-                                color: 'var(--primary, #0284c7)',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                fontWeight: 700,
-                                fontSize: '12px'
-                              }}
-                            >
-                              {(r.fullName || r.employeeCode || '?').charAt(0).toUpperCase()}
-                            </div>
-                            <div>
-                              <div style={{ fontWeight: 700, fontSize: '13px', color: 'var(--neutral-900)' }}>
-                                {r.fullName || r.employeeCode}
-                              </div>
-                              <div style={{ fontSize: '11px', color: 'var(--neutral-500)', display: 'flex', gap: '6px' }}>
-                                <span style={{ fontWeight: 600 }}>{r.employeeCode}</span>
-                                {r.departmentName && <span>• {r.departmentName}</span>}
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-
-                        <td>
-                          <div style={{ fontWeight: 700, fontSize: '13px' }}>
-                            {r.fromDate}
-                          </div>
-                          <div style={{ fontSize: '11px', color: 'var(--neutral-400)' }}>
-                            Gửi lúc {new Date(r.createdAt).toLocaleDateString('vi-VN')}
-                          </div>
-                        </td>
-
-                        <td>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                            {r.actualTimeIn && (
-                              <div style={{ fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                <span style={{ fontSize: '10px', padding: '1px 4px', backgroundColor: '#dcfce7', color: '#15803d', borderRadius: '4px', fontWeight: 700 }}>VÀO</span>
-                                <strong>{r.actualTimeIn}</strong>
-                              </div>
-                            )}
-                            {r.actualTimeOut && (
-                              <div style={{ fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                                <span style={{ fontSize: '10px', padding: '1px 4px', backgroundColor: '#fef3c7', color: '#b45309', borderRadius: '4px', fontWeight: 700 }}>RA</span>
-                                <strong>{r.actualTimeOut}</strong>
-                              </div>
-                            )}
-                            {!r.actualTimeIn && !r.actualTimeOut && (
-                              <span style={{ fontSize: '12px', color: 'var(--neutral-400)', fontStyle: 'italic' }}>Không kèm giờ</span>
-                            )}
-                          </div>
-                        </td>
-
-                        <td>
-                          <span
-                            style={{
-                              fontSize: '11px',
-                              fontWeight: 700,
-                              padding: '3px 8px',
-                              borderRadius: '6px',
-                              backgroundColor: reasonMeta.bg,
-                              color: reasonMeta.color,
-                              display: 'inline-block'
-                            }}
-                          >
-                            {reasonMeta.label}
-                          </span>
-                        </td>
-
-                        <td>
-                          <div
-                            style={{
-                              fontSize: '13px',
-                              lineHeight: 1.4,
-                              color: 'var(--neutral-800)',
-                              maxWidth: '300px',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap'
-                            }}
-                            title={r.reason}
-                          >
-                            {r.reason || '—'}
-                          </div>
-                          {r.hrNote && (
-                            <div style={{ fontSize: '11px', color: 'var(--neutral-500)', marginTop: '2px', fontStyle: 'italic' }}>
-                              Phản hồi: {r.hrNote}
-                            </div>
-                          )}
-                        </td>
-
-                        <td style={{ textAlign: 'center' }}>
-                          {r.attachmentCount > 0 ? (
-                            <button
-                              className="btn btn-secondary btn-sm"
-                              style={{ padding: '3px 8px', fontSize: '11px', color: 'var(--primary)' }}
-                              onClick={() => handleOpenDetail(r)}
-                              title="Xem tệp minh chứng đính kèm"
-                            >
-                              <Paperclip size={12} />
-                              <span>{r.attachmentCount}</span>
-                            </button>
-                          ) : (
-                            <span style={{ fontSize: '11px', color: 'var(--neutral-300)' }}>—</span>
-                          )}
-                        </td>
-
-                        <td style={{ textAlign: 'center' }}>
-                          {r.status === 'PENDING_HR' && (
-                            <span className="badge badge-warning" style={{ backgroundColor: '#fef3c7', color: '#b45309', border: '1px solid #fde68a' }}>
-                              Chờ duyệt
-                            </span>
-                          )}
-                          {r.status === 'APPROVED' && (
-                            <span className="badge badge-success" style={{ backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #bbf7d0' }}>
-                              Đã duyệt
-                            </span>
-                          )}
-                          {r.status === 'REJECTED' && (
-                            <span className="badge badge-danger" style={{ backgroundColor: '#fee2e2', color: '#b91c1c', border: '1px solid #fecaca' }}>
-                              Từ chối
-                            </span>
-                          )}
-                          {r.status === 'CANCELLED' && (
-                            <span className="badge badge-neutral">Đã hủy</span>
-                          )}
-                        </td>
-
-                        <td style={{ textAlign: 'center' }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
-                            <button
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => handleOpenDetail(r)}
-                              title="Xem chi tiết đơn"
-                              style={{ padding: '4px 8px' }}
-                            >
-                              <Eye size={13} />
-                            </button>
-
-                            {isPending && (
-                              <>
-                                <button
-                                  className="btn btn-secondary btn-sm"
-                                  style={{ color: '#15803d', borderColor: 'rgba(34, 197, 94, 0.4)', padding: '4px 8px' }}
-                                  onClick={() => handleOpenDecision(r, 'APPROVE')}
-                                  title="Phê duyệt giải trình này"
-                                >
-                                  <Check size={13} />
-                                  <span>Duyệt</span>
-                                </button>
-
-                                <button
-                                  className="btn btn-secondary btn-sm"
-                                  style={{ color: '#b91c1c', borderColor: 'rgba(239, 68, 68, 0.4)', padding: '4px 8px' }}
-                                  onClick={() => handleOpenDecision(r, 'REJECT')}
-                                  title="Từ chối giải trình này"
-                                >
-                                  <X size={13} />
-                                  <span>Từ chối</span>
-                                </button>
-                              </>
-                            )}
-
-                            <button
-                              className="btn btn-secondary btn-sm"
-                              style={{ color: '#dc2626', borderColor: 'rgba(239, 68, 68, 0.4)', padding: '4px 8px', backgroundColor: '#fef2f2' }}
-                              onClick={() => handleDeleteRequest(r)}
-                              title={r.status === 'APPROVED' ? 'Xóa giải trình đã duyệt (Thu hồi điều chỉnh giờ và tính lại công)' : 'Xóa giải trình này'}
-                            >
-                              <Trash2 size={13} />
-                              <span>Xóa</span>
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
+          <DataTable<UserRequestItem>
+            flat
+            data={filteredRequests}
+            loading={loading}
+            loadingText="Đang tải danh sách đơn giải trình..."
+            emptyMessage="Không có đơn giải trình nào phù hợp."
+            emptySubMessage={
+              statusFilter === 'PENDING_HR'
+                ? 'Tuyệt vời! Hiện không có đơn nào đang chờ duyệt.'
+                : 'Thử điều chỉnh lại bộ lọc để xem các đơn khác.'
+            }
+            rowKey={(r) => r.requestId}
+            itemLabel="đơn giải trình"
+            rowClassName={(r) => (selectedIds.includes(r.requestId) ? 'bg-sky-50/70' : '')}
+            columns={[
+              {
+                key: 'select',
+                header: (
+                  <input
+                    type="checkbox"
+                    checked={
+                      selectedIds.length > 0 &&
+                      selectedIds.length ===
+                        (statusFilter === 'PENDING_HR' ? pendingRequestsInView.length : filteredRequests.length)
+                    }
+                    onChange={(e) => handleSelectAll(e.target.checked)}
+                    title="Chọn tất cả đơn"
+                  />
+                ),
+                width: 44,
+                align: 'center',
+                render: (r) => (
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.includes(r.requestId)}
+                    onChange={() => handleToggleSelect(r.requestId)}
+                  />
+                ),
+              },
+              {
+                key: 'stt',
+                header: 'STT',
+                width: 52,
+                align: 'center',
+                render: (_r, idx) => <span style={{ fontSize: '12px', color: 'var(--neutral-500)' }}>{idx + 1}</span>,
+              },
+              {
+                key: 'employee',
+                header: 'Nhân sự',
+                width: 220,
+                render: (r) => (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <div
+                      style={{
+                        width: '32px',
+                        height: '32px',
+                        borderRadius: '50%',
+                        backgroundColor: 'var(--primary-light, #e0f2fe)',
+                        color: 'var(--primary, #0284c7)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontWeight: 700,
+                        fontSize: '12px',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {(r.fullName || r.employeeCode || '?').charAt(0).toUpperCase()}
+                    </div>
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: '13px', color: 'var(--neutral-900)' }}>
+                        {r.fullName || r.employeeCode}
+                      </div>
+                      <div style={{ fontSize: '11px', color: 'var(--neutral-500)', display: 'flex', gap: '6px' }}>
+                        <span style={{ fontWeight: 600 }}>{r.employeeCode}</span>
+                        {r.departmentName && <span>• {r.departmentName}</span>}
+                      </div>
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                key: 'fromDate',
+                header: 'Ngày công',
+                width: 130,
+                nowrap: true,
+                render: (r) => (
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: '13px' }}>{r.fromDate}</div>
+                    <div style={{ fontSize: '11px', color: 'var(--neutral-400)' }}>
+                      Gửi lúc {new Date(r.createdAt).toLocaleDateString('vi-VN')}
+                    </div>
+                  </div>
+                ),
+              },
+              {
+                key: 'time',
+                header: 'Giờ đề xuất',
+                width: 165,
+                nowrap: true,
+                render: (r) => (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                    {r.actualTimeIn && (
+                      <div style={{ fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <span style={{ fontSize: '10px', padding: '1px 4px', backgroundColor: '#dcfce7', color: '#15803d', borderRadius: '4px', fontWeight: 700 }}>
+                          VÀO
+                        </span>
+                        <strong>{r.actualTimeIn}</strong>
+                      </div>
+                    )}
+                    {r.actualTimeOut && (
+                      <div style={{ fontSize: '12px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                        <span style={{ fontSize: '10px', padding: '1px 4px', backgroundColor: '#fef3c7', color: '#b45309', borderRadius: '4px', fontWeight: 700 }}>
+                          RA
+                        </span>
+                        <strong>{r.actualTimeOut}</strong>
+                      </div>
+                    )}
+                    {!r.actualTimeIn && !r.actualTimeOut && (
+                      <span style={{ fontSize: '12px', color: 'var(--neutral-400)', fontStyle: 'italic' }}>Không kèm giờ</span>
+                    )}
+                  </div>
+                ),
+              },
+              {
+                key: 'reasonCode',
+                header: 'Loại lý do',
+                width: 160,
+                nowrap: true,
+                render: (r) => {
+                  const reasonMeta = (r.reasonCode && REASON_LABELS[r.reasonCode]) || REASON_LABELS.OTHER;
+                  return (
+                    <span
+                      style={{
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        padding: '3px 8px',
+                        borderRadius: '6px',
+                        backgroundColor: reasonMeta.bg,
+                        color: reasonMeta.color,
+                        display: 'inline-block',
+                      }}
+                    >
+                      {reasonMeta.label}
+                    </span>
+                  );
+                },
+              },
+              {
+                key: 'reason',
+                header: 'Nội dung giải trình',
+                render: (r) => (
+                  <div>
+                    <div
+                      style={{
+                        fontSize: '13px',
+                        lineHeight: 1.4,
+                        color: 'var(--neutral-800)',
+                        maxWidth: '280px',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                      title={r.reason}
+                    >
+                      {r.reason || '—'}
+                    </div>
+                    {r.hrNote && (
+                      <div style={{ fontSize: '11px', color: 'var(--neutral-500)', marginTop: '2px', fontStyle: 'italic' }}>
+                        Phản hồi: {r.hrNote}
+                      </div>
+                    )}
+                  </div>
+                ),
+              },
+              {
+                key: 'attachments',
+                header: 'Minh chứng',
+                width: 90,
+                align: 'center',
+                nowrap: true,
+                render: (r) =>
+                  r.attachmentCount > 0 ? (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      style={{ padding: '2px 8px', fontSize: '11px', color: 'var(--primary)', minHeight: '26px', height: '26px' }}
+                      onClick={() => handleOpenDetail(r)}
+                      title="Xem tệp minh chứng đính kèm"
+                    >
+                      <Paperclip size={12} />
+                      <span>{r.attachmentCount}</span>
+                    </button>
+                  ) : (
+                    <span style={{ fontSize: '11px', color: 'var(--neutral-300)' }}>—</span>
+                  ),
+              },
+              {
+                key: 'status',
+                header: 'Trạng thái',
+                width: 120,
+                align: 'center',
+                nowrap: true,
+                render: (r) => (
+                  <>
+                    {r.status === 'PENDING_HR' && (
+                      <span className="badge badge-warning" style={{ backgroundColor: '#fef3c7', color: '#b45309', border: '1px solid #fde68a' }}>
+                        Chờ duyệt
+                      </span>
+                    )}
+                    {r.status === 'APPROVED' && (
+                      <span className="badge badge-success" style={{ backgroundColor: '#dcfce7', color: '#15803d', border: '1px solid #bbf7d0' }}>
+                        Đã duyệt
+                      </span>
+                    )}
+                    {r.status === 'REJECTED' && (
+                      <span className="badge badge-danger" style={{ backgroundColor: '#fee2e2', color: '#b91c1c', border: '1px solid #fecaca' }}>
+                        Từ chối
+                      </span>
+                    )}
+                    {r.status === 'CANCELLED' && <span className="badge badge-neutral">Đã hủy</span>}
+                  </>
+                ),
+              },
+              {
+                key: 'actions',
+                header: 'Thao tác',
+                width: 100,
+                align: 'right',
+                nowrap: true,
+                render: (r) => {
+                  const isPending = r.status === 'PENDING_HR';
+                  return (
+                    <TableActionButtons
+                      onDelete={() => handleDeleteRequest(r)}
+                      deleteTitle={
+                        r.status === 'APPROVED'
+                          ? 'Xóa giải trình đã duyệt (Thu hồi điều chỉnh giờ và tính lại công)'
+                          : 'Xóa giải trình này'
+                      }
+                      extraActions={[
+                        {
+                          key: 'detail',
+                          label: 'Xem chi tiết đơn',
+                          icon: <Eye size={14} />,
+                          variant: 'primary',
+                          onClick: () => handleOpenDetail(r),
+                        },
+                        {
+                          key: 'approve',
+                          label: 'Phê duyệt giải trình',
+                          icon: <Check size={14} />,
+                          variant: 'success',
+                          hidden: !isPending,
+                          onClick: () => handleOpenDecision(r, 'APPROVE'),
+                        },
+                        {
+                          key: 'reject',
+                          label: 'Từ chối giải trình',
+                          icon: <X size={14} />,
+                          variant: 'danger',
+                          hidden: !isPending,
+                          onClick: () => handleOpenDecision(r, 'REJECT'),
+                        },
+                      ]}
+                    />
+                  );
+                },
+              },
+            ] as DataTableColumn<UserRequestItem>[]}
+          />
         </div>
       </div>
 

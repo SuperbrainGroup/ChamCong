@@ -72,6 +72,8 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 // 2. Services Registration
 // ==============================================================================
 builder.Services.AddHttpContextAccessor();
+builder.Services.AddHttpClient();
+builder.Services.AddScoped<IAiProviderService, AiProviderService>();
 builder.Services.AddScoped<IPasswordService, PasswordService>();
 builder.Services.AddScoped<ITokenService, TokenService>();
 builder.Services.AddScoped<AccessService>();
@@ -87,6 +89,7 @@ builder.Services.AddScoped<IAttendancePunchService, AttendancePunchService>();
 builder.Services.AddScoped<IEmployeeRequestService, EmployeeRequestService>();
 builder.Services.AddScoped<ITimesheetPublicationService, TimesheetPublicationService>();
 builder.Services.AddScoped<ILeaveService, LeaveService>();
+builder.Services.AddScoped<INotificationService, NotificationService>();
 
 // Cấu hình giới hạn dung lượng upload file (50MB)
 builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(options =>

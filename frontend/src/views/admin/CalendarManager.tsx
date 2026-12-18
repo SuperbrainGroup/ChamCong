@@ -5,10 +5,13 @@ import { CalendarDay, AttendanceCode } from '../../types';
 import { api } from '../../api/client';
 import { DateInput } from '../../components/DateInput';
 import { PageHeader } from '../../components/PageHeader';
+import { DataTable, DataTableColumn } from '../../components/DataTable';
+import { TableActionButtons } from '../../components/TableActionButtons';
+import { EmptyState, Skeleton, TabsSwitcher } from '../../components/ui/DesignPrimitives';
+import { PartTimeRemoteCalendarTab } from '../../components/calendar/PartTimeRemoteCalendarTab';
 import {
   Calendar as CalendarIcon,
   RefreshCw,
-  Edit2,
   ChevronLeft,
   ChevronRight,
   Sparkles,
@@ -18,7 +21,8 @@ import {
   LayoutGrid,
   ListFilter,
   CheckCircle2,
-  Clock
+  Clock,
+  Users
 } from 'lucide-react';
 
 interface CalendarManagerProps {
@@ -39,6 +43,14 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
   const today = new Date();
   const [currentYear, setCurrentYear] = useState<number>(today.getFullYear());
   const [currentMonth, setCurrentMonth] = useState<number>(today.getMonth() + 1);
+  const [activeTab, setActiveTab] = useState<'company-calendar' | 'parttime-remote'>(() => {
+    const preselect = sessionStorage.getItem('spb_calendar_tab');
+    if (preselect === 'parttime-remote') {
+      sessionStorage.removeItem('spb_calendar_tab');
+      return 'parttime-remote';
+    }
+    return 'company-calendar';
+  });
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   const [days, setDays] = useState<CalendarDay[]>([]);
   const [codes, setCodes] = useState<AttendanceCode[]>([]);
@@ -290,8 +302,9 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
         className="admin-page-header"
         icon={CalendarIcon}
         title="Quản Lý Lịch Làm Việc & Nghỉ Lễ"
-        subtitle="Cấu hình mô hình làm việc (T2-T7, T3-CN, Thứ 7 cách tuần), ngày lễ và số công chuẩn"
+        subtitle="Cấu hình mô hình làm việc chuẩn, ngày lễ và theo dõi lịch đăng ký của nhân sự Part-time / Remote"
         actions={
+          activeTab === 'company-calendar' ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             {/* View Mode Switcher */}
             <div style={{ display: 'flex', backgroundColor: '#f1f5f9', padding: '3px', borderRadius: '8px', marginRight: '6px' }}>
@@ -346,8 +359,24 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
               <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
             </button>
           </div>
+          ) : undefined
         }
       />
+
+      <TabsSwitcher<'company-calendar' | 'parttime-remote'>
+        ariaLabel="Chuyển đổi phân mục lịch làm việc"
+        activeId={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { id: 'company-calendar', label: 'Lịch Công Chuẩn & Nghỉ Lễ', icon: CalendarIcon },
+          { id: 'parttime-remote', label: 'Lịch Nhân Sự Part-time & Remote', icon: Users },
+        ]}
+      />
+
+      {activeTab === 'parttime-remote' ? (
+        <PartTimeRemoteCalendarTab companyId={selectedCompany.id} companyName={selectedCompany.name} />
+      ) : (
+        <>
 
       {message && (
         <div
@@ -413,7 +442,8 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
 
       {/* VIEW 1: DẠNG LỊCH THÁNG (CALENDAR GRID VIEW) */}
       {viewMode === 'grid' && (
-        <div className="card" style={{ padding: '16px' }}>
+        <div className="card" style={{ padding: '16px', overflowX: 'auto' }}>
+          <div style={{ minWidth: '720px' }}>
           {/* Header 7 thứ trong tuần */}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '8px', marginBottom: '8px', textAlign: 'center' }}>
             {['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật'].map((dayName, idx) => (
@@ -436,14 +466,17 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
 
           {/* Grid Cells */}
           {loading ? (
-            <div style={{ padding: '60px', textAlign: 'center', color: '#64748b' }}>
-              <RefreshCw size={28} className="animate-spin" style={{ margin: '0 auto 10px auto', display: 'block', color: '#2563eb' }} />
-              Đang tải lịch tháng {currentMonth}/{currentYear}...
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '8px' }} role="status" aria-label={`Đang tải lịch tháng ${currentMonth}/${currentYear}`}>
+              {Array.from({ length: 28 }).map((_, i) => (
+                <Skeleton key={i} height={88} />
+              ))}
             </div>
           ) : days.length === 0 ? (
-            <div style={{ padding: '60px', textAlign: 'center', color: '#64748b' }}>
-              Chưa có lịch cho tháng {currentMonth}/{currentYear}. Nhấn <strong>"Khởi tạo lịch năm tự động"</strong> để tạo nhanh theo mô hình của hội sở bạn.
-            </div>
+            <EmptyState
+              icon={CalendarIcon}
+              title={`Chưa có lịch làm việc tháng ${currentMonth}/${currentYear}`}
+              description='Nhấn "Khởi tạo lịch năm tự động" ở thanh tiêu đề để tạo nhanh theo mô hình của hội sở bạn.'
+            />
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '8px' }}>
               {calendarGrid.map((cell, idx) => {
@@ -583,119 +616,141 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
               })}
             </div>
           )}
+          </div>
         </div>
       )}
 
       {/* VIEW 2: DẠNG BẢNG CHI TIẾT (TABLE VIEW) */}
       {viewMode === 'table' && (
-        <div className="table-container">
-          <table className="table">
-            <thead>
-              <tr>
-                <th style={{ width: '120px' }}>Ngày</th>
-                <th style={{ width: '110px' }}>Thứ</th>
-                <th style={{ width: '190px' }}>Chế độ làm việc</th>
-                <th style={{ width: '100px' }}>Buổi làm</th>
-                <th style={{ width: '150px' }}>Khung giờ ca</th>
-                <th style={{ width: '120px' }}>Mã công quy đổi</th>
-                <th>Ghi chú</th>
-                <th style={{ textAlign: 'center', width: '80px' }}>Sửa</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading ? (
-                <tr>
-                  <td colSpan={8} style={{ padding: '40px', textAlign: 'center', color: '#64748b' }}>
-                    <RefreshCw size={24} className="animate-spin" style={{ margin: '0 auto 8px auto', display: 'block', color: '#2563eb' }} />
-                    Đang tải lịch làm việc tháng {currentMonth}/{currentYear}...
-                  </td>
-                </tr>
-              ) : days.length === 0 ? (
-                <tr>
-                  <td colSpan={8} style={{ padding: '40px', textAlign: 'center', color: '#64748b' }}>
-                    Chưa có lịch cho tháng {currentMonth}/{currentYear}. Nhấn <strong>"Khởi tạo lịch năm tự động"</strong> ở trên để tạo nhanh.
-                  </td>
-                </tr>
-              ) : (
-                days.map((d) => {
-                  const dateObj = new Date(d.date);
-                  const dayOfWeek = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'][dateObj.getDay()];
-                  const isSunday = dateObj.getDay() === 0;
-                  const isSaturday = dateObj.getDay() === 6;
-                  const isHoliday = d.dayType === 4 || d.dayType === 5;
-                  const isCompanyOff = d.dayType === 6;
-
-                  let rowBg = 'transparent';
-                  if (isHoliday) rowBg = '#fff1f2';
-                  else if (isCompanyOff) rowBg = '#eff6ff';
-                  else if (isSunday) rowBg = '#f8fafc';
-                  else if (isSaturday) rowBg = '#fffbeb';
-
+        <DataTable<CalendarDay>
+          data={days}
+          loading={loading}
+          loadingText={`Đang tải lịch làm việc tháng ${currentMonth}/${currentYear}...`}
+          emptyMessage={`Chưa có lịch cho tháng ${currentMonth}/${currentYear}.`}
+          emptySubMessage='Nhấn "Khởi tạo lịch năm tự động" ở trên để tạo nhanh.'
+          rowKey={(d) => d.id}
+          defaultPageSize={15}
+          itemLabel="ngày"
+          onRowClick={(d) => handleOpenEdit(d)}
+          columns={[
+            {
+              key: 'date',
+              header: 'Ngày',
+              width: 120,
+              nowrap: true,
+              render: (d) => {
+                const dateObj = new Date(d.date);
+                const isHoliday = d.dayType === 4 || d.dayType === 5;
+                return (
+                  <span style={{ fontWeight: 700, color: isHoliday ? '#e11d48' : '#0f172a' }}>
+                    {dateObj.toLocaleDateString('vi-VN')}
+                  </span>
+                );
+              },
+            },
+            {
+              key: 'dow',
+              header: 'Thứ',
+              width: 110,
+              nowrap: true,
+              render: (d) => {
+                const dateObj = new Date(d.date);
+                const dayOfWeek = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy'][dateObj.getDay()];
+                const isSunday = dateObj.getDay() === 0;
+                const isSaturday = dateObj.getDay() === 6;
+                const isHoliday = d.dayType === 4 || d.dayType === 5;
+                return (
+                  <span style={{ fontWeight: 600, color: isHoliday ? '#e11d48' : isSunday ? '#dc2626' : isSaturday ? '#d97706' : '#334155' }}>
+                    {dayOfWeek}
+                  </span>
+                );
+              },
+            },
+            {
+              key: 'dayType',
+              header: 'Chế độ làm việc',
+              width: 190,
+              nowrap: true,
+              render: (d) => (
+                <span className={`badge ${getDayTypeBadge(d.dayType)}`} style={{ fontWeight: 700 }}>
+                  {getDayTypeName(d.dayType)}
+                </span>
+              ),
+            },
+            {
+              key: 'session',
+              header: 'Buổi làm',
+              width: 115,
+              nowrap: true,
+              render: (d) => (
+                <span style={{ color: '#475569' }}>
+                  {d.dayType === 2 ? (d.halfSession === 'PM' ? 'Chiều (0.5)' : 'Sáng (0.5)') : d.dayType === 1 ? 'Cả ngày (1.0)' : '-'}
+                </span>
+              ),
+            },
+            {
+              key: 'shift',
+              header: 'Khung giờ ca',
+              width: 150,
+              nowrap: true,
+              render: (d) => (
+                <span style={{ fontSize: '12px', fontFamily: 'monospace' }}>
+                  {d.shiftStartText && d.shiftEndText
+                    ? `${d.shiftStartText} - ${d.shiftEndText}`
+                    : <span style={{ color: '#94a3b8', fontStyle: 'italic' }}>Theo khối NV</span>}
+                </span>
+              ),
+            },
+            {
+              key: 'code',
+              header: 'Mã công quy đổi',
+              width: 135,
+              nowrap: true,
+              render: (d) => {
+                const isHoliday = d.dayType === 4 || d.dayType === 5;
+                const isCompanyOff = d.dayType === 6;
+                if (isHoliday) {
+                  return <span className="badge badge-danger" style={{ fontWeight: 800 }}>L (Lễ 1.0 công)</span>;
+                }
+                if (isCompanyOff) {
+                  const found = codes.find((c) => c.code === d.companyOffCode);
+                  const paid = found ? getCodeTotalPaid(found) : 1.0;
                   return (
-                    <tr
-                      key={d.id}
-                      style={{ backgroundColor: rowBg, cursor: 'pointer' }}
-                      onClick={() => handleOpenEdit(d)}
-                    >
-                      <td style={{ fontWeight: 700, color: isHoliday ? '#e11d48' : '#0f172a' }}>
-                        {dateObj.toLocaleDateString('vi-VN')}
-                      </td>
-                      <td style={{ fontWeight: 600, color: isHoliday ? '#e11d48' : (isSunday ? '#dc2626' : (isSaturday ? '#d97706' : '#334155')) }}>
-                        {dayOfWeek}
-                      </td>
-                      <td>
-                        <span className={`badge ${getDayTypeBadge(d.dayType)}`} style={{ fontWeight: 700 }}>
-                          {getDayTypeName(d.dayType)}
-                        </span>
-                      </td>
-                      <td style={{ color: '#475569' }}>
-                        {d.dayType === 2 ? (d.halfSession === 'PM' ? 'Chiều (0.5)' : 'Sáng (0.5)') : (d.dayType === 1 ? 'Cả ngày (1.0)' : '-')}
-                      </td>
-                      <td style={{ fontSize: '12px', fontFamily: 'monospace' }}>
-                        {d.shiftStartText && d.shiftEndText
-                          ? `${d.shiftStartText} - ${d.shiftEndText}`
-                          : <span style={{ color: '#94a3b8', fontStyle: 'italic' }}>Theo khối NV</span>}
-                      </td>
-                      <td>
-                        {isHoliday ? (
-                          <span className="badge badge-danger" style={{ fontWeight: 800 }}>L (Lễ 1.0 công)</span>
-                        ) : isCompanyOff ? (
-                          (() => {
-                            const found = codes.find(c => c.code === d.companyOffCode);
-                            const paid = found ? getCodeTotalPaid(found) : 1.0;
-                            return (
-                              <span className="badge badge-primary" style={{ fontWeight: 800 }}>
-                                {d.companyOffCode || 'CT'} ({paid.toFixed(1)} công)
-                              </span>
-                            );
-                          })()
-                        ) : (
-                          <span style={{ color: '#94a3b8' }}>-</span>
-                        )}
-                      </td>
-                      <td style={{ color: isHoliday ? '#be123c' : '#475569', fontWeight: isHoliday ? 600 : 400 }}>
-                        {d.note || '-'}
-                      </td>
-                      <td style={{ textAlign: 'center' }}>
-                        <button
-                          className="btn btn-secondary btn-sm"
-                          style={{ padding: '4px 8px' }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleOpenEdit(d);
-                          }}
-                          title="Hiệu chỉnh ngày này"
-                        >
-                          <Edit2 size={13} />
-                        </button>
-                      </td>
-                    </tr>
+                    <span className="badge badge-primary" style={{ fontWeight: 800 }}>
+                      {d.companyOffCode || 'CT'} ({paid.toFixed(1)} công)
+                    </span>
                   );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+                }
+                return <span style={{ color: '#94a3b8' }}>-</span>;
+              },
+            },
+            {
+              key: 'note',
+              header: 'Ghi chú',
+              render: (d) => {
+                const isHoliday = d.dayType === 4 || d.dayType === 5;
+                return (
+                  <span style={{ color: isHoliday ? '#be123c' : '#475569', fontWeight: isHoliday ? 600 : 400 }}>
+                    {d.note || '-'}
+                  </span>
+                );
+              },
+            },
+            {
+              key: 'actions',
+              header: 'Thao tác',
+              width: 80,
+              align: 'right',
+              nowrap: true,
+              render: (d) => (
+                <TableActionButtons
+                  onEdit={() => handleOpenEdit(d)}
+                  editTitle="Hiệu chỉnh ngày này"
+                />
+              ),
+            },
+          ] as DataTableColumn<CalendarDay>[]}
+        />
       )}
 
       {/* Modal 1: Hiệu chỉnh / Thêm ngày Nghỉ Lễ */}
@@ -1197,6 +1252,8 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

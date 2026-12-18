@@ -49,7 +49,7 @@ public class BranchSettingsController : ControllerBase
     [HttpPost("locations")]
     public async Task<IActionResult> AddLocation(string branchCode, [FromBody] CreateLocationDto dto, CancellationToken ct)
     {
-        if (!User.IsHR()) return StatusCode(403, new { message = "Bạn không có quyền HCNS." });
+        _access.EnsureAttendanceOpsAccess();
         await _access.EnsureBranchAsync(branchCode, ct);
 
         int radius = dto.RadiusMeters ?? 50;
@@ -78,7 +78,7 @@ public class BranchSettingsController : ControllerBase
     [HttpDelete("locations/{id}")]
     public async Task<IActionResult> DeleteLocation(string branchCode, int id, CancellationToken ct)
     {
-        if (!User.IsHR()) return StatusCode(403, new { message = "Bạn không có quyền HCNS." });
+        _access.EnsureAttendanceOpsAccess();
         await _access.EnsureBranchAsync(branchCode, ct);
 
         var loc = await _db.BranchLocations.FirstOrDefaultAsync(l => l.LocationId == id && l.BranchCode == branchCode, ct);
@@ -111,7 +111,7 @@ public class BranchSettingsController : ControllerBase
     [HttpPost("networks")]
     public async Task<IActionResult> AddNetwork(string branchCode, [FromBody] CreateNetworkDto dto, CancellationToken ct)
     {
-        if (!User.IsHR()) return StatusCode(403, new { message = "Bạn không có quyền HCNS." });
+        _access.EnsureAttendanceOpsAccess();
         await _access.EnsureBranchAsync(branchCode, ct);
 
         var cidr = dto.Cidr?.Trim() ?? "";
@@ -166,7 +166,7 @@ public class BranchSettingsController : ControllerBase
     [HttpPost("networks/use-my-ip")]
     public async Task<IActionResult> UseMyCurrentIp(string branchCode, [FromBody] UseMyIpDto? dto, CancellationToken ct)
     {
-        if (!User.IsHR()) return StatusCode(403, new { message = "Bạn không có quyền HCNS." });
+        _access.EnsureAttendanceOpsAccess();
         await _access.EnsureBranchAsync(branchCode, ct);
 
         string clientIp;
@@ -223,7 +223,7 @@ public class BranchSettingsController : ControllerBase
     [HttpDelete("networks/{id}")]
     public async Task<IActionResult> DeleteNetwork(string branchCode, int id, CancellationToken ct)
     {
-        if (!User.IsHR()) return StatusCode(403, new { message = "Bạn không có quyền HCNS." });
+        _access.EnsureAttendanceOpsAccess();
         await _access.EnsureBranchAsync(branchCode, ct);
 
         var net = await _db.BranchNetworks.FirstOrDefaultAsync(n => n.NetworkId == id && n.BranchCode == branchCode, ct);
@@ -388,7 +388,7 @@ public class HrDashboardController : ControllerBase
     [HttpPost("alerts/{id}/ack")]
     public async Task<IActionResult> AckAlert(int id, CancellationToken ct)
     {
-        if (!User.IsHR()) return StatusCode(403, new { message = "Bạn không có quyền HCNS." });
+        _access.EnsureAttendanceOpsAccess();
 
         var alert = await _db.HrAlerts.FirstOrDefaultAsync(a => a.AlertId == id, ct);
         if (alert == null) return NotFound();

@@ -5,14 +5,20 @@ import { Employee, Department, EmployeeGroup, JobPosition, LeaveFund, LeaveLedge
 import { api, requestsApi } from '../../api/client';
 import { DateInput } from '../../components/DateInput';
 import { PageHeader } from '../../components/PageHeader';
+import { DataTable, DataTableColumn } from '../../components/DataTable';
+import { TableActionButtons } from '../../components/TableActionButtons';
 import { EmployeeProfile360Modal } from './EmployeeProfile360Modal';
 import { JobPositionsManager } from './JobPositionsManager';
+import {
+  calculateSeniorityLocal,
+  formatDateDdMmYyyy,
+  getLocalTodayIso,
+  getSeniorityBadgeStyle,
+} from '../../utils/seniority';
 import {
   UserCheck,
   Briefcase,
   Plus,
-  Edit2,
-  Trash2,
   Upload,
   Download,
   Search,
@@ -30,10 +36,11 @@ import {
   Eye,
   UserX,
   Paperclip,
-  RefreshCw
+  RefreshCw,
+  Pencil
 } from 'lucide-react';
 
-type EmployeeType = 'STANDARD' | 'REMOTE' | 'PARTTIME';
+type EmployeeType = 'STANDARD' | 'REMOTE' | 'PARTTIME' | 'PARTTIME_HOURLY';
 type EmployeeManagerTab = 'employees' | 'positions' | 'departments' | 'groups';
 
 const getApiErrorMessage = (error: any, fallback: string) => {
@@ -53,6 +60,8 @@ const employeeTypeFromGroupCode = (code: string): EmployeeType | undefined => {
       return 'REMOTE';
     case 'PARTTIME':
       return 'PARTTIME';
+    case 'PARTTIME_HOURLY':
+      return 'PARTTIME_HOURLY';
     default:
       return undefined;
   }
@@ -64,6 +73,8 @@ const normalizeEmployeeType = (value?: string): EmployeeType => {
       return 'REMOTE';
     case 'PARTTIME':
       return 'PARTTIME';
+    case 'PARTTIME_HOURLY':
+      return 'PARTTIME_HOURLY';
     default:
       return 'STANDARD';
   }
@@ -120,6 +131,8 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
   const [editingDeptId, setEditingDeptId] = useState<number | null>(null);
   const [deptName, setDeptName] = useState('');
   const [deptSort, setDeptSort] = useState(0);
+  const [deptIsManagement, setDeptIsManagement] = useState(false);
+  const canToggleManagementDept = user?.role === 'Admin' || user?.role === 'Director';
 
   // Modal Import Excel
   const [showImportModal, setShowImportModal] = useState(false);
@@ -189,15 +202,19 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
   const [terminateReason, setTerminateReason] = useState('');
   const [savingTerminate, setSavingTerminate] = useState(false);
 
-  // Bộ lọc hiện/ẩn nhân viên nghỉ việc
+  // Bộ lọc hiện/ẩn nhân viên nghỉ việc & thâm niên
   const [showTerminated, setShowTerminated] = useState(false);
+  const [seniorityAsOfDate, setSeniorityAsOfDate] = useState<string>(getLocalTodayIso());
+  const [filterSeniorityTier, setFilterSeniorityTier] = useState<string>('ALL');
+  const [sortOrderMode, setSortOrderMode] = useState<'DEFAULT' | 'SENIORITY_DESC' | 'SENIORITY_ASC'>('DEFAULT');
 
   const fetchData = async () => {
     if (!selectedCompany) return;
     setLoading(true);
     try {
+      const asOfParam = seniorityAsOfDate ? `?asOfDate=${encodeURIComponent(seniorityAsOfDate)}` : '';
       const [eRes, dRes, pRes, gRes, fRes] = await Promise.all([
-        api.get<Employee[]>(`/companies/${selectedCompany.id}/employees`),
+        api.get<Employee[]>(`/companies/${selectedCompany.id}/employees${asOfParam}`),
         api.get<Department[]>(`/companies/${selectedCompany.id}/departments`),
         api.get<JobPosition[]>(`/job-positions?companyId=${selectedCompany.id}`),
         api.get<EmployeeGroup[]>(`/companies/${selectedCompany.id}/groups`),
@@ -228,7 +245,7 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
 
   useEffect(() => {
     fetchData();
-  }, [selectedCompany?.id]);
+  }, [selectedCompany?.id, seniorityAsOfDate]);
 
   const handleOpenCreateEmp = () => {
     setEditingEmpId(null);
@@ -270,7 +287,7 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
   };
 
   const handleEmployeeTypeChange = (value: string) => {
-    if (value !== 'STANDARD' && value !== 'REMOTE' && value !== 'PARTTIME') return;
+    if (value !== 'STANDARD' && value !== 'REMOTE' && value !== 'PARTTIME' && value !== 'PARTTIME_HOURLY') return;
 
     setEmployeeType(value);
     const matchingGroup = groups.find(group => employeeTypeFromGroupCode(group.code) === value);
@@ -437,16 +454,17 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
     if (!selectedCompany) return;
 
     try {
+      const payload: { name: string; sortOrder: number; isManagementDepartment?: boolean } = {
+        name: deptName.trim(),
+        sortOrder: deptSort,
+      };
+      if (canToggleManagementDept) {
+        payload.isManagementDepartment = deptIsManagement;
+      }
       if (editingDeptId) {
-        await api.put(`/companies/${selectedCompany.id}/departments/${editingDeptId}`, {
-          name: deptName.trim(),
-          sortOrder: deptSort,
-        });
+        await api.put(`/companies/${selectedCompany.id}/departments/${editingDeptId}`, payload);
       } else {
-        await api.post(`/companies/${selectedCompany.id}/departments`, {
-          name: deptName.trim(),
-          sortOrder: deptSort,
-        });
+        await api.post(`/companies/${selectedCompany.id}/departments`, payload);
       }
       setShowDeptModal(false);
       toast.success(editingDeptId ? 'Đã cập nhật bộ phận thành công.' : 'Đã thêm bộ phận mới thành công.');
@@ -494,6 +512,30 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
       .catch(err => {
         console.error(err);
         toast.error('Không thể tải file mẫu Excel.');
+      });
+  };
+
+  const handleExportSeniority = () => {
+    if (!selectedCompany) return;
+    const params = new URLSearchParams({
+      asOfDate: seniorityAsOfDate || getLocalTodayIso(),
+      includeTerminated: String(showTerminated),
+    });
+    api.get(`/companies/${selectedCompany.id}/employees/export-seniority?${params.toString()}`, { responseType: 'blob' })
+      .then(res => {
+        const blob = new Blob([res.data], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `Bao_Cao_Tham_Nien_${(seniorityAsOfDate || getLocalTodayIso()).replace(/-/g, '')}.xlsx`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+      })
+      .catch(err => {
+        console.error(err);
+        toast.error('Không thể xuất file báo cáo thâm niên.');
       });
   };
 
@@ -575,16 +617,40 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
 
   const today = new Date().toISOString().split('T')[0];
   const searchTerm = search.trim().toLocaleLowerCase();
-  const filteredEmployees = employees.filter((e) => {
-    const isTerminated = e.endDate && e.endDate.split('T')[0] <= today;
-    if (!showTerminated && isTerminated) return false;
-    if (filterType !== 'ALL' && getEmployeeTypeForEmployee(e) !== filterType) return false;
-    return (
-      e.fullName.toLocaleLowerCase().includes(searchTerm) ||
-      (e.positionTitle && e.positionTitle.toLocaleLowerCase().includes(searchTerm)) ||
-      (e.departmentName && e.departmentName.toLocaleLowerCase().includes(searchTerm))
-    );
-  });
+  const getEmpSeniority = (e: Employee) =>
+    e.seniority ?? calculateSeniorityLocal(e.startDate, e.endDate, seniorityAsOfDate);
+
+  const filteredEmployees = employees
+    .filter((e) => {
+      const isTerminated = e.endDate && e.endDate.split('T')[0] <= today;
+      if (!showTerminated && isTerminated) return false;
+      if (filterType !== 'ALL' && getEmployeeTypeForEmployee(e) !== filterType) return false;
+      const sen = getEmpSeniority(e);
+      if (filterSeniorityTier !== 'ALL' && sen.tierCode !== filterSeniorityTier) return false;
+      return (
+        e.fullName.toLocaleLowerCase().includes(searchTerm) ||
+        e.employeeCode.toLocaleLowerCase().includes(searchTerm) ||
+        (e.positionTitle && e.positionTitle.toLocaleLowerCase().includes(searchTerm)) ||
+        (e.departmentName && e.departmentName.toLocaleLowerCase().includes(searchTerm))
+      );
+    })
+    .sort((a, b) => {
+      if (sortOrderMode === 'SENIORITY_DESC') {
+        return getEmpSeniority(b).totalDays - getEmpSeniority(a).totalDays;
+      }
+      if (sortOrderMode === 'SENIORITY_ASC') {
+        return getEmpSeniority(a).totalDays - getEmpSeniority(b).totalDays;
+      }
+      return 0;
+    });
+
+  const activeForSeniorityStats = employees.filter(e => !(e.endDate && e.endDate.split('T')[0] <= today));
+  const avgSeniorityYears = activeForSeniorityStats.length > 0
+    ? (activeForSeniorityStats.reduce((sum, e) => sum + getEmpSeniority(e).totalYearsDecimal, 0) / activeForSeniorityStats.length).toFixed(1)
+    : '0.0';
+  const countOneYearPlus = activeForSeniorityStats.filter(e => getEmpSeniority(e).years >= 1).length;
+  const countFiveYearPlus = activeForSeniorityStats.filter(e => getEmpSeniority(e).years >= 5).length;
+  const modalSeniorityPreview = calculateSeniorityLocal(startDate, endDate || null, seniorityAsOfDate);
   const selectedGroup = groups.find(group => group.id === groupId);
   const hasMappedSelectedGroup = Boolean(
     selectedGroup && employeeTypeFromGroupCode(selectedGroup.code)
@@ -609,6 +675,16 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
         subtitle="Hồ sơ nhân viên, chức danh, sơ đồ bộ phận và khối nhân viên"
         actions={activeTab === 'employees' ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={handleExportSeniority}
+              style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+              title="Xuất báo cáo thâm niên nhân sự ra Excel"
+            >
+              <FileSpreadsheet size={14} color="#16A34A" />
+              <span>Xuất Excel Thâm Niên</span>
+            </button>
+
             <button
               className="btn btn-secondary btn-sm"
               onClick={handleDownloadTemplate}
@@ -702,8 +778,45 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
                 <option value="ALL">Tất cả hình thức</option>
                 <option value="STANDARD">Nhân sự Chuẩn</option>
                 <option value="REMOTE">Nhân sự Remote</option>
-                <option value="PARTTIME">Nhân sự Part-time</option>
+                <option value="PARTTIME">Nhân sự Part-time (Theo ngày)</option>
+                <option value="PARTTIME_HOURLY">Nhân sự Part-time (Theo giờ)</option>
               </select>
+
+              <select
+                className="form-control form-control-sm"
+                style={{ width: '155px' }}
+                value={filterSeniorityTier}
+                onChange={(e) => setFilterSeniorityTier(e.target.value)}
+                title="Lọc theo mốc thâm niên"
+              >
+                <option value="ALL">Tất cả thâm niên</option>
+                <option value="UNDER_3M">Dưới 3 tháng</option>
+                <option value="M3_TO_1Y">3 – 12 tháng</option>
+                <option value="Y1_TO_3Y">1 – 3 năm</option>
+                <option value="Y3_TO_5Y">3 – 5 năm</option>
+                <option value="Y5_PLUS">Từ 5 năm trở lên</option>
+              </select>
+
+              <select
+                className="form-control form-control-sm"
+                style={{ width: '165px' }}
+                value={sortOrderMode}
+                onChange={(e) => setSortOrderMode(e.target.value as any)}
+                title="Sắp xếp theo thâm niên"
+              >
+                <option value="DEFAULT">Sắp xếp mặc định</option>
+                <option value="SENIORITY_DESC">Thâm niên cao → thấp</option>
+                <option value="SENIORITY_ASC">Thâm niên thấp → cao</option>
+              </select>
+
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <span style={{ fontSize: '12px', fontWeight: 600, color: '#475569', whiteSpace: 'nowrap' }}>Tính đến:</span>
+                <DateInput
+                  value={seniorityAsOfDate}
+                  onChange={(val) => setSeniorityAsOfDate(val || getLocalTodayIso())}
+                  className="form-control form-control-sm"
+                />
+              </div>
 
               <button
                 type="button"
@@ -720,174 +833,268 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
             </div>
           </div>
 
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '12px',
+              flexWrap: 'wrap',
+              padding: '8px 16px',
+              backgroundColor: '#F8FAFC',
+              borderBottom: '1px solid #E2E8F0',
+              fontSize: '12px',
+              color: '#475569'
+            }}
+          >
+            <span>
+              <strong style={{ color: '#0056B3' }}>Thâm niên TB:</strong> {avgSeniorityYears} năm
+            </span>
+            <span>•</span>
+            <span>
+              <strong style={{ color: '#0369A1' }}>Từ 1 năm trở lên:</strong> {countOneYearPlus} NV
+            </span>
+            <span>•</span>
+            <span>
+              <strong style={{ color: '#047857' }}>Từ 5 năm trở lên:</strong> {countFiveYearPlus} NV
+            </span>
+          </div>
+
           <div className="card-body" style={{ padding: 0 }}>
-            {loading ? (
-              <div style={{ padding: '40px', textAlign: 'center', color: 'var(--neutral-500)' }}>Đang tải danh sách nhân sự...</div>
-            ) : (
-              <div className="table-container" style={{ border: 'none' }}>
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th>Họ và tên</th>
-                      <th>Vị trí</th>
-                      <th>Trạng thái</th>
-                      <th>Bộ phận</th>
-                      <th>Dự phòng</th>
-                      <th style={{ textAlign: 'center', width: '110px' }}>Phép còn</th>
-                      <th style={{ textAlign: 'center', width: '130px' }}>Tài khoản ESS</th>
-                      <th style={{ textAlign: 'center', width: '140px' }}>Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredEmployees.map((e) => {
-                      const fund = funds[e.id];
-                      const remaining = fund ? (fund.availableBalance ?? fund.totalRemaining ?? 0) : 0;
-                      const employeeTypeForRow = getEmployeeTypeForEmployee(e);
-                      return (
-                        <tr key={e.id}>
-                          <td style={{ fontWeight: 600 }}>
-                            <button
-                              type="button"
-                              onClick={() => setProfile360EmpId(e.id)}
-                              className="text-left font-semibold text-gray-900 hover:text-red-600 transition"
-                              title="Xem Hồ sơ 360°"
-                            >
-                              {e.fullName}
-                            </button>
-                            {employeeTypeForRow === 'REMOTE' && (
-                              <span className="badge" style={{ backgroundColor: '#e0f2fe', color: '#0369a1', fontSize: '10px', marginLeft: '6px' }}>
-                                Remote
-                              </span>
-                            )}
-                            {employeeTypeForRow === 'PARTTIME' && (
-                              <span className="badge" style={{ backgroundColor: '#fef3c7', color: '#92400e', fontSize: '10px', marginLeft: '6px' }}>
-                                Part-time
-                              </span>
-                            )}
-                          </td>
-                          <td style={{ fontSize: '12px', fontWeight: 600, color: '#374151' }}>
-                            {e.positionTitle || '-'}
-                          </td>
-                          <td>
-                            <span className={`badge ${
-                              e.employmentStatus === 'OFFICIAL' ? 'badge-success' :
-                              e.employmentStatus === 'PROBATION' ? 'badge-warning' :
-                              e.employmentStatus === 'RESIGNED' ? 'badge-danger' : 'badge-neutral'
-                            }`} style={{ fontSize: '10px', fontWeight: 700 }}>
-                              {e.employmentStatus || 'PROBATION'}
-                            </span>
-                          </td>
-                          <td>{e.departmentName || '-'}</td>
-                          <td style={{ fontSize: '11px', color: '#6b7280' }}>
-                            {e.backupEmployeeName || '-'}
-                          </td>
-                          <td style={{ textAlign: 'center' }}>
-                            <button
-                              type="button"
-                              onClick={() => handleOpenLeaveLedger(e)}
-                              className={`badge ${remaining > 0 ? 'badge-success' : 'badge-neutral'}`}
-                              style={{
-                                cursor: 'pointer',
-                                border: 'none',
-                                fontWeight: 700,
-                                padding: '3px 8px',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px'
-                              }}
-                              title="Nhấn để xem chi tiết Sổ cái và Lịch sử phép"
-                            >
-                              <Wallet size={12} />
-                              <span>{remaining.toFixed(1)} ngày</span>
-                            </button>
-                          </td>
-                          <td style={{ textAlign: 'center' }}>
-                            {e.hasAccount ? (
-                              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
-                                <span className="badge badge-success" style={{ fontSize: '11px', fontWeight: 700 }}>
-                                  @{e.username}
-                                </span>
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-sm"
-                                  style={{ padding: '2px 6px', fontSize: '10px' }}
-                                  title="Đặt lại mật khẩu về 123456"
-                                  onClick={() => handleQuickCreateAccount(e)}
-                                >
-                                  Reset
-                                </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                className="btn btn-sm"
-                                style={{
-                                  padding: '3px 8px',
-                                  fontSize: '11px',
-                                  fontWeight: 700,
-                                  backgroundColor: '#0056B3',
-                                  color: '#fff',
-                                  border: 'none',
-                                  borderRadius: '6px'
-                                }}
-                                title="Cấp tài khoản đăng nhập cho nhân viên này"
-                                onClick={() => handleQuickCreateAccount(e)}
-                              >
-                                + Cấp TK
-                              </button>
-                            )}
-                          </td>
-                          <td style={{ textAlign: 'center' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
-                              <button
-                                className="btn btn-secondary btn-sm"
-                                style={{ padding: '4px 6px', color: '#dc2626' }}
-                                title="Xem Hồ sơ Nhân sự Toàn diện 360°"
-                                onClick={() => setProfile360EmpId(e.id)}
-                              >
-                                <UserCheck size={13} />
-                              </button>
-                              <button
-                                className="btn btn-secondary btn-sm"
-                                style={{ padding: '4px 6px', color: '#ea580c' }}
-                                title={e.endDate ? `Đã nghỉ việc từ ${new Date(e.endDate).toLocaleDateString('vi-VN')} - Bấm để cập nhật` : "Cho nhân viên nghỉ việc"}
-                                onClick={() => handleOpenTerminate(e)}
-                              >
-                                <UserMinus size={13} />
-                              </button>
-                              <button
-                                className="btn btn-secondary btn-sm"
-                                style={{ padding: '4px 6px', color: '#d97706' }}
-                                title="Xem Sổ Cái & Lịch sử nghỉ phép"
-                                onClick={() => handleOpenLeaveLedger(e)}
-                              >
-                                <History size={13} />
-                              </button>
-                              <button
-                                className="btn btn-secondary btn-sm"
-                                style={{ padding: '4px 6px' }}
-                                onClick={() => handleOpenEditEmp(e)}
-                                title="Chỉnh sửa nhân viên"
-                              >
-                                <Edit2 size={13} />
-                              </button>
-                              <button
-                                className="btn btn-secondary btn-sm"
-                                style={{ padding: '4px 6px', color: 'var(--danger)' }}
-                                onClick={() => handleDeleteEmp(e)}
-                                title="Xóa nhân viên (Có thể xóa cưỡng bức nếu có dữ liệu)"
-                              >
-                                <Trash2 size={13} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
+            <DataTable<Employee>
+              flat
+              data={filteredEmployees}
+              loading={loading}
+              loadingText="Đang tải danh sách nhân sự..."
+              emptyMessage="Không tìm thấy nhân sự nào phù hợp bộ lọc."
+              rowKey={(e) => e.id}
+              itemLabel="nhân sự"
+              columns={[
+                {
+                  key: 'fullName',
+                  header: 'Họ và tên',
+                  render: (e) => {
+                    const employeeTypeForRow = getEmployeeTypeForEmployee(e);
+                    return (
+                      <div style={{ fontWeight: 600 }}>
+                        <button
+                          type="button"
+                          onClick={() => setProfile360EmpId(e.id)}
+                          className="text-left font-semibold text-gray-900 hover:text-red-600 transition"
+                          title="Xem Hồ sơ 360°"
+                          style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', minHeight: 'auto' }}
+                        >
+                          {e.fullName}
+                        </button>
+                        {employeeTypeForRow === 'REMOTE' && (
+                          <span className="badge" style={{ backgroundColor: '#e0f2fe', color: '#0369a1', fontSize: '10px', marginLeft: '6px' }}>
+                            Remote
+                          </span>
+                        )}
+                        {employeeTypeForRow === 'PARTTIME' && (
+                          <span className="badge" style={{ backgroundColor: '#fef3c7', color: '#92400e', fontSize: '10px', marginLeft: '6px' }}>
+                            Part-time (Ngày)
+                          </span>
+                        )}
+                        {employeeTypeForRow === 'PARTTIME_HOURLY' && (
+                          <span className="badge" style={{ backgroundColor: '#f3e8ff', color: '#6b21a8', fontSize: '10px', marginLeft: '6px' }}>
+                            Part-time (Giờ)
+                          </span>
+                        )}
+                      </div>
+                    );
+                  },
+                },
+                {
+                  key: 'position',
+                  header: 'Vị trí',
+                  render: (e) => (
+                    <span style={{ fontSize: '12px', fontWeight: 600, color: '#374151' }}>
+                      {e.positionTitle || '-'}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'seniority',
+                  header: 'Ngày vào & Thâm niên',
+                  render: (e) => {
+                    const sen = getEmpSeniority(e);
+                    const senStyle = getSeniorityBadgeStyle(sen.tierCode);
+                    return (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                        <span style={{ fontSize: '11px', color: '#64748B', fontWeight: 600 }}>
+                          Vào: {formatDateDdMmYyyy(e.startDate)}
+                          {e.endDate ? ` · Nghỉ: ${formatDateDdMmYyyy(e.endDate)}` : ''}
+                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexWrap: 'wrap' }}>
+                          <span
+                            title={`Chi tiết: ${sen.fullDisplayText} (${sen.totalDays} ngày · tính đến ${formatDateDdMmYyyy(sen.referenceDate)})`}
+                            style={{
+                              display: 'inline-block',
+                              padding: '2px 8px',
+                              borderRadius: '999px',
+                              fontSize: '11px',
+                              fontWeight: 700,
+                              backgroundColor: senStyle.bg,
+                              color: senStyle.color,
+                              border: `1px solid ${senStyle.border}`,
+                            }}
+                          >
+                            {sen.displayText}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  },
+                },
+                {
+                  key: 'status',
+                  header: 'Trạng thái',
+                  nowrap: true,
+                  render: (e) => (
+                    <span
+                      className={`badge ${e.employmentStatus === 'OFFICIAL'
+                        ? 'badge-success'
+                        : e.employmentStatus === 'PROBATION'
+                          ? 'badge-warning'
+                          : e.employmentStatus === 'RESIGNED'
+                            ? 'badge-danger'
+                            : 'badge-neutral'
+                        }`}
+                      style={{ fontSize: '10px', fontWeight: 700 }}
+                    >
+                      {e.employmentStatus || 'PROBATION'}
+                    </span>
+                  ),
+                },
+                {
+                  key: 'department',
+                  header: 'Bộ phận',
+                  render: (e) => e.departmentName || '-',
+                },
+                {
+                  key: 'backup',
+                  header: 'Dự phòng',
+                  render: (e) => <span style={{ fontSize: '11px', color: '#6b7280' }}>{e.backupEmployeeName || '-'}</span>,
+                },
+                {
+                  key: 'leave',
+                  header: 'Phép còn',
+                  width: 110,
+                  align: 'center',
+                  nowrap: true,
+                  render: (e) => {
+                    const fund = funds[e.id];
+                    const remaining = fund ? (fund.availableBalance ?? fund.totalRemaining ?? 0) : 0;
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => handleOpenLeaveLedger(e)}
+                        className={`badge ${remaining > 0 ? 'badge-success' : 'badge-neutral'}`}
+                        style={{
+                          cursor: 'pointer',
+                          border: 'none',
+                          fontWeight: 700,
+                          padding: '3px 8px',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          minHeight: '24px',
+                        }}
+                        title="Nhấn để xem chi tiết Sổ cái và Lịch sử phép"
+                      >
+                        <Wallet size={12} />
+                        <span>{remaining.toFixed(1)} ngày</span>
+                      </button>
+                    );
+                  },
+                },
+                {
+                  key: 'account',
+                  header: 'Tài khoản ESS',
+                  width: 140,
+                  align: 'center',
+                  nowrap: true,
+                  render: (e) =>
+                    e.hasAccount ? (
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px' }}>
+                        <span className="badge badge-success" style={{ fontSize: '11px', fontWeight: 700 }}>
+                          @{e.username}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{ padding: '2px 6px', fontSize: '10px', minHeight: '24px', height: '24px' }}
+                          title="Đặt lại mật khẩu về 123456"
+                          onClick={() => handleQuickCreateAccount(e)}
+                        >
+                          Reset
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{
+                          padding: '3px 8px',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          backgroundColor: '#0056B3',
+                          color: '#fff',
+                          border: 'none',
+                          borderRadius: '6px',
+                          minHeight: '26px',
+                          height: '26px',
+                        }}
+                        title="Cấp tài khoản đăng nhập cho nhân viên này"
+                        onClick={() => handleQuickCreateAccount(e)}
+                      >
+                        + Cấp TK
+                      </button>
+                    ),
+                },
+                {
+                  key: 'actions',
+                  header: 'Thao tác',
+                  width: 130,
+                  align: 'right',
+                  nowrap: true,
+                  render: (e) => (
+                    <TableActionButtons
+                      onEdit={() => handleOpenEditEmp(e)}
+                      editTitle="Chỉnh sửa nhân viên"
+                      onDelete={() => handleDeleteEmp(e)}
+                      deleteTitle="Xóa nhân viên (Có thể xóa cưỡng bức nếu có dữ liệu)"
+                      extraActions={[
+                        {
+                          key: 'profile-360',
+                          label: 'Xem Hồ sơ 360°',
+                          icon: <UserCheck size={14} />,
+                          variant: 'primary',
+                          onClick: () => setProfile360EmpId(e.id),
+                        },
+                        {
+                          key: 'leave-ledger',
+                          label: 'Sổ cái & Lịch sử phép',
+                          icon: <History size={14} />,
+                          variant: 'warning',
+                          onClick: () => handleOpenLeaveLedger(e),
+                        },
+                        {
+                          key: 'terminate',
+                          label: e.endDate
+                            ? `Cập nhật nghỉ việc (${new Date(e.endDate).toLocaleDateString('vi-VN')})`
+                            : 'Cho nhân viên nghỉ việc',
+                          icon: <UserMinus size={14} />,
+                          variant: 'danger',
+                          dividerBefore: true,
+                          onClick: () => handleOpenTerminate(e),
+                        },
+                      ]}
+                    />
+                  ),
+                },
+              ] as DataTableColumn<Employee>[]}
+            />
           </div>
         </div>
       )}
@@ -896,85 +1103,105 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
 
       {/* Tab 2: Departments */}
       {activeTab === 'departments' && (
-        <div className="card">
-          <div className="card-header">
-            <div className="card-title">Danh mục Bộ phận</div>
-            <button className="btn btn-primary btn-sm" onClick={() => { setEditingDeptId(null); setDeptName(''); setDeptSort(departments.length + 1); setShowDeptModal(true); }}>
-              <Plus size={15} />
-              <span>Thêm bộ phận</span>
-            </button>
-          </div>
-
-          <div className="card-body" style={{ padding: 0 }}>
-            <div className="table-container" style={{ border: 'none' }}>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th style={{ width: '80px', textAlign: 'center' }}>Thứ tự</th>
-                    <th>Tên bộ phận</th>
-                    <th style={{ textAlign: 'center', width: '120px' }}>Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {departments.map((d) => (
-                    <tr key={d.id}>
-                      <td style={{ textAlign: 'center' }}>{d.sortOrder}</td>
-                      <td style={{ fontWeight: 600 }}>{d.name}</td>
-                      <td style={{ textAlign: 'center' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px' }}>
-                          <button className="btn btn-secondary btn-sm" onClick={() => { setEditingDeptId(d.id); setDeptName(d.name); setDeptSort(d.sortOrder); setShowDeptModal(true); }}>
-                            <Edit2 size={13} />
-                          </button>
-                          <button className="btn btn-secondary btn-sm" onClick={() => handleDeleteDept(d)}>
-                            <Trash2 size={13} color="var(--danger)" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        <DataTable<Department>
+          data={departments}
+          emptyMessage="Chưa có bộ phận nào."
+          rowKey={(d) => d.id}
+          itemLabel="bộ phận"
+          toolbar={
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
+              <div className="card-title" style={{ fontSize: '15px' }}>Danh mục Bộ phận</div>
+              <button
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  setEditingDeptId(null);
+                  setDeptName('');
+                  setDeptSort(departments.length + 1);
+                  setDeptIsManagement(false);
+                  setShowDeptModal(true);
+                }}
+              >
+                <Plus size={15} />
+                <span>Thêm bộ phận</span>
+              </button>
             </div>
-          </div>
-        </div>
+          }
+          columns={[
+            { key: 'sortOrder', header: 'Thứ tự', width: 85, align: 'center', render: (d) => d.sortOrder },
+            {
+              key: 'name',
+              header: 'Tên bộ phận',
+              render: (d) => (
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span style={{ fontWeight: 600 }}>{d.name}</span>
+                  {d.isManagementDepartment && (
+                    <span
+                      className="badge badge-primary"
+                      style={{
+                        backgroundColor: '#EEF2FF',
+                        color: '#3730A3',
+                        border: '1px solid #C7D2FE',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                      }}
+                      title="Nhân sự thuộc bộ phận này có quyền quản lý Dự án, Công việc, Tài liệu đào tạo và Chi phí cố định trên toàn bộ các phòng ban của hội sở."
+                    >
+                      Phòng Quản Lý
+                    </span>
+                  )}
+                </div>
+              ),
+            },
+            {
+              key: 'actions',
+              header: 'Thao tác',
+              width: 110,
+              align: 'right',
+              nowrap: true,
+              render: (d) => (
+                <TableActionButtons
+                  onEdit={() => {
+                    setEditingDeptId(d.id);
+                    setDeptName(d.name);
+                    setDeptSort(d.sortOrder);
+                    setDeptIsManagement(Boolean(d.isManagementDepartment));
+                    setShowDeptModal(true);
+                  }}
+                  editTitle={`Chỉnh sửa bộ phận ${d.name}`}
+                  onDelete={() => handleDeleteDept(d)}
+                  deleteTitle={`Xóa bộ phận ${d.name}`}
+                />
+              ),
+            },
+          ] as DataTableColumn<Department>[]}
+        />
       )}
 
       {/* Tab 3: Groups */}
       {activeTab === 'groups' && (
-        <div className="card">
-          <div className="card-header">
-            <div className="card-title">Danh mục Khối nhân viên</div>
-          </div>
-
-          <div className="card-body" style={{ padding: 0 }}>
-            <div className="table-container" style={{ border: 'none' }}>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th style={{ width: '120px' }}>Mã khối</th>
-                    <th>Tên khối nhân viên</th>
-                    <th style={{ width: '160px', textAlign: 'center' }}>Đặc tính</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {groups.map((g) => (
-                    <tr key={g.id}>
-                      <td style={{ fontWeight: 700 }}>{g.code}</td>
-                      <td style={{ fontWeight: 600 }}>{g.name}</td>
-                      <td style={{ textAlign: 'center' }}>
-                        {g.isDefault ? (
-                          <span className="badge badge-primary">Khối mặc định</span>
-                        ) : (
-                          <span className="badge badge-neutral">Khối tùy biến</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+        <DataTable<EmployeeGroup>
+          data={groups}
+          emptyMessage="Chưa có khối nhân viên nào."
+          rowKey={(g) => g.id}
+          itemLabel="khối nhân viên"
+          toolbar={<div className="card-title" style={{ fontSize: '15px' }}>Danh mục Khối nhân viên</div>}
+          columns={[
+            { key: 'code', header: 'Mã khối', width: 130, render: (g) => <span style={{ fontWeight: 700 }}>{g.code}</span> },
+            { key: 'name', header: 'Tên khối nhân viên', render: (g) => <span style={{ fontWeight: 600 }}>{g.name}</span> },
+            {
+              key: 'isDefault',
+              header: 'Đặc tính',
+              width: 160,
+              align: 'center',
+              render: (g) =>
+                g.isDefault ? (
+                  <span className="badge badge-primary">Khối mặc định</span>
+                ) : (
+                  <span className="badge badge-neutral">Khối tùy biến</span>
+                ),
+            },
+          ] as DataTableColumn<EmployeeGroup>[]}
+        />
       )}
 
       {/* Modal 1: Thêm/Sửa Employee (Tối ưu scroll hoàn toàn) */}
@@ -1070,7 +1297,7 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
                         value="STANDARD"
                         disabled={hasMappedSelectedGroup && !groups.some(group => employeeTypeFromGroupCode(group.code) === 'STANDARD')}
                       >
-                        Nhân sự Chuẩn (Toàn thời gian tại cơ sở)
+                        Nhân sự Fulltime (Toàn thời gian tại cơ sở)
                       </option>
                       <option
                         value="REMOTE"
@@ -1082,12 +1309,19 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
                         value="PARTTIME"
                         disabled={hasMappedSelectedGroup && !groups.some(group => employeeTypeFromGroupCode(group.code) === 'PARTTIME')}
                       >
-                        Nhân sự Part-time (Bán thời gian)
+                        Nhân sự Part-time (Theo ngày)
+                      </option>
+                      <option
+                        value="PARTTIME_HOURLY"
+                        disabled={hasMappedSelectedGroup && !groups.some(group => employeeTypeFromGroupCode(group.code) === 'PARTTIME_HOURLY')}
+                      >
+                        Nhân sự Part-time (Theo giờ)
                       </option>
                     </select>
                     <small style={{ fontSize: '11px', color: '#64748b', display: 'block', marginTop: '4px' }}>
                       {employeeType === 'REMOTE' && 'Check-in tại nhà, tính đủ công tháng (ví dụ 25/25 ngày). Đăng ký lịch làm việc trước.'}
                       {employeeType === 'PARTTIME' && 'Đăng ký lịch làm việc trước. Ngày ngoài lịch không cần giải trình. Làm thêm ngày vẫn tính đủ công.'}
+                      {employeeType === 'PARTTIME_HOURLY' && 'Đăng ký lịch làm việc trước và check-in trong khung giờ hợp lý; tính công theo số giờ làm thực tế.'}
                       {employeeType === 'STANDARD' && 'Chấm công tại cơ sở theo ca và quy chế chấm công chuẩn.'}
                     </small>
                   </div>
@@ -1109,6 +1343,33 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
                     />
                   </div>
 
+                  <div className="form-group" style={{ gridColumn: '1 / -1' }}>
+                    <div
+                      style={{
+                        padding: '8px 12px',
+                        borderRadius: '10px',
+                        backgroundColor: '#F0F9FF',
+                        border: '1px solid #BAE6FD',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        flexWrap: 'wrap',
+                        gap: '8px',
+                        fontSize: '12px',
+                        color: '#0369A1'
+                      }}
+                    >
+                      <span>
+                        <strong>Thâm niên công tác dự kiến:</strong> {modalSeniorityPreview.fullDisplayText} ({modalSeniorityPreview.tierLabel})
+                      </span>
+                      {modalSeniorityPreview.bonusAnnualLeaveDays > 0 && (
+                        <span style={{ fontWeight: 700, color: '#047857' }}>
+                          +{modalSeniorityPreview.bonusAnnualLeaveDays} ngày phép thâm niên
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
                   <div className="form-group">
                     <label className="form-label">Thứ tự hiển thị (STT)</label>
                     <input
@@ -1119,7 +1380,7 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
                     />
                   </div>
 
-                  <div className="form-group" style={{ display: 'flex', alignItems: 'center', marginTop: '24px' }}>
+                  <div className="form-group" style={{ display: 'flex' }}>
                     <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', fontWeight: 600 }}>
                       <input
                         type="checkbox"
@@ -1243,6 +1504,35 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
                     onChange={(e) => setDeptSort(parseInt(e.target.value) || 0)}
                   />
                 </div>
+
+                <div
+                  className="form-group"
+                  style={{
+                    padding: '12px',
+                    borderRadius: '10px',
+                    backgroundColor: deptIsManagement ? '#EEF2FF' : '#F8FAFC',
+                    border: `1px solid ${deptIsManagement ? '#C7D2FE' : '#E2E8F0'}`,
+                  }}
+                >
+                  <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: canToggleManagementDept ? 'pointer' : 'not-allowed' }}>
+                    <input
+                      type="checkbox"
+                      checked={deptIsManagement}
+                      disabled={!canToggleManagementDept}
+                      onChange={(e) => setDeptIsManagement(e.target.checked)}
+                      style={{ marginTop: '3px', width: '16px', height: '16px' }}
+                    />
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: '13px', color: '#1E293B' }}>
+                        Phòng Ban Quản Lý (VD: Ban Giám Đốc)
+                      </div>
+                      <div style={{ fontSize: '12px', color: '#64748B', marginTop: '2px', lineHeight: 1.4 }}>
+                        Nhân sự thuộc phòng ban này được xem và quản lý Dự án & Công việc, Tài liệu đào tạo và Chi phí cố định trên toàn bộ các phòng ban trong hội sở.
+                        {!canToggleManagementDept && ' (Chỉ Admin hoặc Giám đốc mới được bật/tắt tùy chọn này.)'}
+                      </div>
+                    </div>
+                  </label>
+                </div>
               </div>
 
               <div className="modal-footer">
@@ -1302,7 +1592,7 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
                     <li><strong>Cột 1:</strong> Mã nhân viên (*)</li>
                     <li><strong>Cột 2:</strong> Họ và tên (*)</li>
                     <li><strong>Cột 3:</strong> Phòng ban / Vị trí</li>
-                    <li><strong>Cột 4:</strong> Khối làm việc (STANDARD / PARTTIME / REMOTE)</li>
+                    <li><strong>Cột 4:</strong> Khối làm việc (STANDARD / PARTTIME / PARTTIME_HOURLY / REMOTE)</li>
                     <li><strong>Cột 5:</strong> Ngày vào làm (DD/MM/YYYY)</li>
                     <li><strong>Cột 6:</strong> Miễn quẹt thẻ (CÓ / KHÔNG)</li>
                     <li><strong>Cột 7:</strong> Ghi chú mặc định</li>
@@ -1403,12 +1693,12 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
                       style={{ fontSize: '12px', padding: '5px 10px', display: 'flex', alignItems: 'center', gap: '5px' }}
                       onClick={() => setShowEditFund(!showEditFund)}
                     >
-                      <Edit2 size={13} />
+                      <Pencil size={13} />
                       <span>{showEditFund ? 'Đóng thiết lập' : 'Cài đặt số ngày nghỉ phép'}</span>
                     </button>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '12px', textAlign: 'center' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '12px', textAlign: 'center' }}>
                     <div style={{ backgroundColor: '#ffffff', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
                       <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Phép năm cấp mới</div>
                       <div style={{ fontSize: '18px', fontWeight: 800, color: '#2563eb', marginTop: '4px' }}>
@@ -1473,7 +1763,7 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
                       Thiết lập số ngày phép năm cấp mới, phép tồn chuyển sang và ngày nghỉ bù
                     </div>
                   </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '12px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px' }}>
                     <div style={{ backgroundColor: '#ffffff', padding: '12px 14px', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
                       <label className="form-label" style={{ fontSize: '12.5px', fontWeight: 700, color: '#1e3a8a', display: 'block', marginBottom: '6px' }}>
                         Phép năm cấp mới
@@ -1545,44 +1835,60 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
                 <div style={{ fontSize: '13px', fontWeight: 700, color: '#0f172a', marginBottom: '6px' }}>
                   Lịch sử khấu trừ ngày nghỉ phép ({empLedger.length} lượt)
                 </div>
-                {loadingLeave ? (
-                  <div style={{ padding: '20px', textAlign: 'center', color: '#64748b' }}>Đang tải lịch sử...</div>
-                ) : empLedger.length === 0 ? (
-                  <div style={{ padding: '20px', textAlign: 'center', color: '#94a3b8', backgroundColor: '#f8fafc', borderRadius: '6px', fontSize: '13px' }}>
-                    Chưa có giao dịch khấu trừ phép nào trong năm {currentYear}.
-                  </div>
-                ) : (
-                  <div className="table-container" style={{ maxHeight: '180px', overflowY: 'auto' }}>
-                    <table className="table">
-                      <thead>
-                        <tr>
-                          <th style={{ width: '100px' }}>Ngày</th>
-                          <th style={{ width: '110px' }}>Loại quỹ trừ</th>
-                          <th style={{ width: '80px', textAlign: 'right' }}>Số lượng</th>
-                          <th style={{ width: '90px', textAlign: 'right' }}>Dư sau trừ</th>
-                          <th>Lý do</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {empLedger.map((item) => (
-                          <tr key={item.id}>
-                            <td style={{ fontWeight: 600 }}>{new Date(item.date).toLocaleDateString('vi-VN')}</td>
-                            <td>
-                              <span className={`badge ${item.fund === 'ANNUAL' ? 'badge-primary' : (item.fund === 'CARRY' ? 'badge-warning' : 'badge-neutral')}`}>
-                                {item.fund === 'ANNUAL' ? 'Phép năm' : (item.fund === 'CARRY' ? 'Phép chuyển' : 'Nghỉ bù')}
-                              </span>
-                            </td>
-                            <td style={{ textAlign: 'right', fontWeight: 700, color: item.amount < 0 ? '#e11d48' : '#16a34a' }}>
-                              {item.amount > 0 ? `+${item.amount}` : item.amount}
-                            </td>
-                            <td style={{ textAlign: 'right', fontWeight: 800 }}>{item.balanceAfter}</td>
-                            <td style={{ fontSize: '12px', color: '#64748b' }}>{item.reason || '-'}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                <DataTable<LeaveLedgerItem>
+                  flat
+                  compact
+                  data={empLedger}
+                  loading={loadingLeave}
+                  loadingText="Đang tải lịch sử..."
+                  emptyMessage={`Chưa có giao dịch khấu trừ phép nào trong năm ${currentYear}.`}
+                  rowKey={(item) => item.id}
+                  defaultPageSize={10}
+                  itemLabel="giao dịch"
+                  columns={[
+                    {
+                      key: 'date',
+                      header: 'Ngày',
+                      width: 100,
+                      nowrap: true,
+                      render: (item) => <span style={{ fontWeight: 600 }}>{new Date(item.date).toLocaleDateString('vi-VN')}</span>,
+                    },
+                    {
+                      key: 'fund',
+                      header: 'Loại quỹ trừ',
+                      width: 120,
+                      nowrap: true,
+                      render: (item) => (
+                        <span className={`badge ${item.fund === 'ANNUAL' ? 'badge-primary' : item.fund === 'CARRY' ? 'badge-warning' : 'badge-neutral'}`}>
+                          {item.fund === 'ANNUAL' ? 'Phép năm' : item.fund === 'CARRY' ? 'Phép chuyển' : 'Nghỉ bù'}
+                        </span>
+                      ),
+                    },
+                    {
+                      key: 'amount',
+                      header: 'Số lượng',
+                      width: 85,
+                      align: 'right',
+                      render: (item) => (
+                        <span style={{ fontWeight: 700, color: item.amount < 0 ? '#e11d48' : '#16a34a' }}>
+                          {item.amount > 0 ? `+${item.amount}` : item.amount}
+                        </span>
+                      ),
+                    },
+                    {
+                      key: 'balanceAfter',
+                      header: 'Dư sau trừ',
+                      width: 90,
+                      align: 'right',
+                      render: (item) => <span style={{ fontWeight: 800 }}>{item.balanceAfter}</span>,
+                    },
+                    {
+                      key: 'reason',
+                      header: 'Lý do',
+                      render: (item) => <span style={{ fontSize: '12px', color: '#64748b' }}>{item.reason || '-'}</span>,
+                    },
+                  ] as DataTableColumn<LeaveLedgerItem>[]}
+                />
               </div>
 
               {/* Bảng đơn nghỉ phép đã nạp */}
@@ -1590,61 +1896,75 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
                 <div style={{ fontSize: '13px', fontWeight: 700, color: '#0f172a', marginBottom: '6px' }}>
                   Đơn Xin Nghỉ Phép Đã Duyệt Trong Năm ({empRequests.length} đơn)
                 </div>
-                {empRequests.length === 0 ? (
-                  <div style={{ padding: '16px', textAlign: 'center', color: '#94a3b8', backgroundColor: '#f8fafc', borderRadius: '6px', fontSize: '13px' }}>
-                    Không có đơn nghỉ phép nào trong năm {currentYear}.
-                  </div>
-                ) : (
-                  <div className="table-container" style={{ maxHeight: '160px', overflowY: 'auto' }}>
-                    <table className="table">
-                      <thead>
-                        <tr>
-                          <th style={{ width: '100px' }}>Ngày nghỉ</th>
-                          <th style={{ width: '80px' }}>Mã phép</th>
-                          <th>Lý do</th>
-                          <th style={{ width: '100px', textAlign: 'center' }}>Minh chứng</th>
-                          <th style={{ width: '120px' }}>Người tạo</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {empRequests.map((r) => (
-                          <tr key={r.id}>
-                            <td style={{ fontWeight: 600 }}>{new Date(r.date).toLocaleDateString('vi-VN')}</td>
-                            <td><span className="badge badge-warning">{r.code}</span></td>
-                            <td style={{ color: '#475569' }}>{r.reason || '-'}</td>
-                            <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                              {((r.attachmentCount && r.attachmentCount > 0) || (r.attachments && r.attachments.length > 0)) ? (
-                                <button
-                                  type="button"
-                                  className="btn btn-secondary btn-sm"
-                                  style={{
-                                    padding: '2px 8px',
-                                    fontSize: '11px',
-                                    color: '#1D4ED8',
-                                    backgroundColor: '#EFF6FF',
-                                    border: '1px solid #BFDBFE',
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: '4px',
-                                    fontWeight: 700
-                                  }}
-                                  onClick={() => handleOpenEvidence(r)}
-                                  title="Xem ảnh minh chứng"
-                                >
-                                  <Paperclip size={12} />
-                                  <span>{r.attachmentCount || r.attachments?.length} ảnh</span>
-                                </button>
-                              ) : (
-                                <span style={{ color: '#94A3B8', fontSize: '11px' }}>—</span>
-                              )}
-                            </td>
-                            <td style={{ fontSize: '12px', color: '#64748b' }}>{r.createdBy}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+                <DataTable<LeaveRequest>
+                  flat
+                  compact
+                  data={empRequests}
+                  emptyMessage={`Không có đơn nghỉ phép nào trong năm ${currentYear}.`}
+                  rowKey={(r) => r.id}
+                  defaultPageSize={10}
+                  itemLabel="đơn"
+                  columns={[
+                    {
+                      key: 'date',
+                      header: 'Ngày nghỉ',
+                      width: 100,
+                      nowrap: true,
+                      render: (r) => <span style={{ fontWeight: 600 }}>{new Date(r.date).toLocaleDateString('vi-VN')}</span>,
+                    },
+                    {
+                      key: 'code',
+                      header: 'Mã phép',
+                      width: 80,
+                      render: (r) => <span className="badge badge-warning">{r.code}</span>,
+                    },
+                    {
+                      key: 'reason',
+                      header: 'Lý do',
+                      render: (r) => <span style={{ color: '#475569' }}>{r.reason || '-'}</span>,
+                    },
+                    {
+                      key: 'evidence',
+                      header: 'Minh chứng',
+                      width: 110,
+                      align: 'center',
+                      nowrap: true,
+                      render: (r) =>
+                        (r.attachmentCount && r.attachmentCount > 0) || (r.attachments && r.attachments.length > 0) ? (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            style={{
+                              padding: '2px 8px',
+                              fontSize: '11px',
+                              color: '#1D4ED8',
+                              backgroundColor: '#EFF6FF',
+                              border: '1px solid #BFDBFE',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '4px',
+                              fontWeight: 700,
+                              minHeight: '26px',
+                              height: '26px',
+                            }}
+                            onClick={() => handleOpenEvidence(r)}
+                            title="Xem ảnh minh chứng"
+                          >
+                            <Paperclip size={12} />
+                            <span>{r.attachmentCount || r.attachments?.length} ảnh</span>
+                          </button>
+                        ) : (
+                          <span style={{ color: '#94A3B8', fontSize: '11px' }}>—</span>
+                        ),
+                    },
+                    {
+                      key: 'createdBy',
+                      header: 'Người tạo',
+                      width: 120,
+                      render: (r) => <span style={{ fontSize: '12px', color: '#64748b' }}>{r.createdBy}</span>,
+                    },
+                  ] as DataTableColumn<LeaveRequest>[]}
+                />
               </div>
             </div>
 

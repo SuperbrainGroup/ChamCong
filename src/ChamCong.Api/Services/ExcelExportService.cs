@@ -190,12 +190,24 @@ public class ExcelExportService : IExcelExportService
             // Cột ngày
             int c = firstDateCol;
             string dateRangeStr = $"{ws1.Cell(row, firstDateCol).Address}:{ws1.Cell(row, lastDateCol).Address}";
+            bool isHourlyEmp = string.Equals(emp.EmployeeType, "PARTTIME_HOURLY", StringComparison.OrdinalIgnoreCase);
+            decimal empHourlyWorkDays = 0m;
+            int empWorkedMinutes = 0;
 
             foreach (var d in periodDates)
             {
                 var cell = ws1.Cell(row, c);
                 if (resultMap.TryGetValue((emp.Id, d), out var res) && !res.OutOfEmployment && !string.IsNullOrEmpty(res.Code))
                 {
+                    if (res.WorkedMinutes.HasValue && res.WorkedMinutes.Value > 0)
+                    {
+                        empWorkedMinutes += res.WorkedMinutes.Value;
+                    }
+                    if (res.Code.EndsWith("h", StringComparison.OrdinalIgnoreCase) && res.PaidValue > 0m)
+                    {
+                        empHourlyWorkDays += res.PaidValue;
+                    }
+
                     // Nếu là số 1 hoặc 0.5
                     if (decimal.TryParse(res.Code, NumberStyles.Number, CultureInfo.InvariantCulture, out var numVal))
                     {
@@ -216,6 +228,10 @@ public class ExcelExportService : IExcelExportService
                         }
                         catch { }
                     }
+                    else if (res.Code.EndsWith("h", StringComparison.OrdinalIgnoreCase) && res.PaidValue > 0m)
+                    {
+                        cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#E2EFDA");
+                    }
                 }
                 else
                 {
@@ -227,8 +243,16 @@ public class ExcelExportService : IExcelExportService
 
             // Công thức cho các cột tổng (Module 6.1.3):
             // H (col 8) = COUNTIF(dateRange, 1) + 0.5 * (COUNTIF(dateRange, 0.5) + COUNTIF(dateRange, "P/2") + COUNTIF(dateRange, "L/2") + COUNTIF(dateRange, "BL/2"))
-            ws1.Cell(row, 8).FormulaA1 = $"COUNTIF({dateRangeStr}, 1) + 0.5 * (COUNTIF({dateRangeStr}, 0.5) + COUNTIF({dateRangeStr}, \"P/2\") + COUNTIF({dateRangeStr}, \"L/2\") + COUNTIF({dateRangeStr}, \"BL/2\"))";
-            ws1.Cell(row, 8).Style.NumberFormat.Format = "0.0";
+            if (isHourlyEmp)
+            {
+                ws1.Cell(row, 8).Value = empHourlyWorkDays;
+                ws1.Cell(row, 8).Style.NumberFormat.Format = "0.00";
+            }
+            else
+            {
+                ws1.Cell(row, 8).FormulaA1 = $"COUNTIF({dateRangeStr}, 1) + 0.5 * (COUNTIF({dateRangeStr}, 0.5) + COUNTIF({dateRangeStr}, \"P/2\") + COUNTIF({dateRangeStr}, \"L/2\") + COUNTIF({dateRangeStr}, \"BL/2\"))";
+                ws1.Cell(row, 8).Style.NumberFormat.Format = "0.0";
+            }
 
             // I (col 9) Ngày lễ = COUNTIF(dateRange, "L") + 0.5 * COUNTIF(dateRange, "L/2")
             ws1.Cell(row, 9).FormulaA1 = $"COUNTIF({dateRangeStr}, \"L\") + 0.5 * COUNTIF({dateRangeStr}, \"L/2\")";
@@ -279,6 +303,11 @@ public class ExcelExportService : IExcelExportService
             var note = periodNotes.TryGetValue(emp.Id, out var pn) && !string.IsNullOrWhiteSpace(pn)
                 ? pn
                 : "";
+            if (isHourlyEmp && empWorkedMinutes > 0)
+            {
+                var totalHoursText = $"Tổng giờ làm: {Math.Round(empWorkedMinutes / 60m, 2, MidpointRounding.AwayFromZero).ToString("0.##", CultureInfo.InvariantCulture)}h";
+                note = string.IsNullOrWhiteSpace(note) ? totalHoursText : $"{totalHoursText} | {note}";
+            }
             ws1.Cell(row, noteCol).Value = note;
 
             row++;

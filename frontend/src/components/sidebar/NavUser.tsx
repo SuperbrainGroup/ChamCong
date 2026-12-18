@@ -1,5 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { usePlatform } from '../../context/PlatformContext';
+import { getSidebarTheme } from '../../utils/sidebarTheme';
 import { useToast } from '../../context/ToastContext';
 import {
   ChevronsUpDown,
@@ -19,6 +21,8 @@ interface NavUserProps {
 
 export const NavUser: React.FC<NavUserProps> = ({ isCollapsed, onNavigate, onOpenChangePassword }) => {
   const { user, logout } = useAuth();
+  const { settings } = usePlatform();
+  const theme = getSidebarTheme(settings.sidebarColor, settings.brandColor);
   const toast = useToast();
   const [isOpen, setIsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -79,13 +83,13 @@ export const NavUser: React.FC<NavUserProps> = ({ isCollapsed, onNavigate, onOpe
           padding: isCollapsed ? '6px 0' : '8px 10px',
           borderRadius: '10px',
           border: '1px solid transparent',
-          backgroundColor: isOpen ? 'var(--neutral-100)' : 'transparent',
+          backgroundColor: isOpen ? theme.itemHoverBg : 'transparent',
           cursor: 'pointer',
           transition: 'all 0.15s ease',
           outline: 'none'
         }}
         onMouseEnter={(e) => {
-          if (!isOpen) e.currentTarget.style.backgroundColor = 'var(--neutral-100)';
+          if (!isOpen) e.currentTarget.style.backgroundColor = theme.itemHoverBg;
         }}
         onMouseLeave={(e) => {
           if (!isOpen) e.currentTarget.style.backgroundColor = 'transparent';
@@ -121,7 +125,7 @@ export const NavUser: React.FC<NavUserProps> = ({ isCollapsed, onNavigate, onOpe
               height: '10px',
               borderRadius: '9999px',
               backgroundColor: '#16A34A',
-              border: '2px solid #FFFFFF'
+              border: `2px solid ${theme.avatarBorderColor}`
             }}
           />
         </div>
@@ -142,7 +146,7 @@ export const NavUser: React.FC<NavUserProps> = ({ isCollapsed, onNavigate, onOpe
               style={{
                 fontSize: '13px',
                 fontWeight: 700,
-                color: 'var(--neutral-900)',
+                color: theme.titleColor,
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
@@ -154,7 +158,7 @@ export const NavUser: React.FC<NavUserProps> = ({ isCollapsed, onNavigate, onOpe
               {user.fullName}
             </span>
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
-              <span style={{ fontSize: '11px', color: 'var(--neutral-500)', lineHeight: 1 }}>
+              <span style={{ fontSize: '11px', color: theme.subtitleColor, lineHeight: 1 }}>
                 {roleLabel}
               </span>
             </div>
@@ -163,7 +167,7 @@ export const NavUser: React.FC<NavUserProps> = ({ isCollapsed, onNavigate, onOpe
 
         {/* Chevrons Up/Down (Expanded only) */}
         {!isCollapsed && (
-          <ChevronsUpDown size={15} color="var(--neutral-400)" style={{ flexShrink: 0 }} />
+          <ChevronsUpDown size={15} color={theme.mutedIconColor} style={{ flexShrink: 0 }} />
         )}
       </button>
 

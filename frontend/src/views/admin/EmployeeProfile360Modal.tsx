@@ -3,6 +3,11 @@ import { api } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
 import { EmployeeProfile360, EmployeeDependent, CertificateItem } from '../../types';
+import { DateInput } from '../../components/DateInput';
+import { DataTable, DataTableColumn } from '../../components/DataTable';
+import { TableActionButtons } from '../../components/TableActionButtons';
+import { SkeletonCardGrid, TabsSwitcher } from '../../components/ui/DesignPrimitives';
+import { calculateSeniorityLocal, formatDateDdMmYyyy } from '../../utils/seniority';
 import {
   X,
   User,
@@ -49,6 +54,8 @@ interface EmployeeProfile360ModalProps {
   readOnly?: boolean;
 }
 
+type Profile360Tab = 'overview' | 'identity' | 'contracts' | 'certificates' | 'career' | 'assets';
+
 export const EmployeeProfile360Modal: React.FC<EmployeeProfile360ModalProps> = ({
   employeeId,
   isOpen,
@@ -58,7 +65,7 @@ export const EmployeeProfile360Modal: React.FC<EmployeeProfile360ModalProps> = (
 }) => {
   const { user } = useAuth();
   const toast = useToast();
-  const [activeTab, setActiveTab] = useState<'overview' | 'identity' | 'contracts' | 'certificates' | 'career' | 'assets'>('overview');
+  const [activeTab, setActiveTab] = useState<Profile360Tab>('overview');
   const [data, setData] = useState<EmployeeProfile360 | null>(null);
   const [loading, setLoading] = useState(true);
   const [assets, setAssets] = useState<EmployeeHeldAsset[]>([]);
@@ -314,88 +321,34 @@ export const EmployeeProfile360Modal: React.FC<EmployeeProfile360ModalProps> = (
           </button>
         </div>
 
-        {/* 5-TAB NAVIGATION */}
-        <div className="flex border-b border-gray-200 bg-gray-50/80 px-6 gap-2 overflow-x-auto text-sm font-medium">
-          <button
-            onClick={() => setActiveTab('overview')}
-            className={`py-3 px-3.5 border-b-2 flex items-center space-x-2 transition-all ${
-              activeTab === 'overview'
-                ? 'font-semibold bg-white'
-                : 'border-transparent text-gray-500 hover:text-gray-900 hover:border-gray-300'
-            }`}
-            style={activeTab === 'overview' ? { borderBottomColor: 'var(--primary)', color: 'var(--primary)' } : undefined}
-          >
-            <Briefcase className="w-4 h-4" />
-            <span>1. Tổng quan & Vị trí</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('identity')}
-            className={`py-3 px-3.5 border-b-2 flex items-center space-x-2 transition-all ${
-              activeTab === 'identity'
-                ? 'font-semibold bg-white'
-                : 'border-transparent text-gray-500 hover:text-gray-900 hover:border-gray-300'
-            }`}
-            style={activeTab === 'identity' ? { borderBottomColor: 'var(--primary)', color: 'var(--primary)' } : undefined}
-          >
-            <CreditCard className="w-4 h-4" />
-            <span>2. Định danh & Thuế ({data?.dependents?.length || 0})</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('contracts')}
-            className={`py-3 px-3.5 border-b-2 flex items-center space-x-2 transition-all ${
-              activeTab === 'contracts'
-                ? 'font-semibold bg-white'
-                : 'border-transparent text-gray-500 hover:text-gray-900 hover:border-gray-300'
-            }`}
-            style={activeTab === 'contracts' ? { borderBottomColor: 'var(--primary)', color: 'var(--primary)' } : undefined}
-          >
-            <Shield className="w-4 h-4" />
-            <span>3. Hợp đồng & BHXH</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('certificates')}
-            className={`py-3 px-3.5 border-b-2 flex items-center space-x-2 transition-all ${
-              activeTab === 'certificates'
-                ? 'font-semibold bg-white'
-                : 'border-transparent text-gray-500 hover:text-gray-900 hover:border-gray-300'
-            }`}
-            style={activeTab === 'certificates' ? { borderBottomColor: 'var(--primary)', color: 'var(--primary)' } : undefined}
-          >
-            <GraduationCap className="w-4 h-4" />
-            <span>4. Bằng cấp & Chứng chỉ ({parsedCertificates.length})</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('career')}
-            className={`py-3 px-3.5 border-b-2 flex items-center space-x-2 transition-all ${
-              activeTab === 'career'
-                ? 'font-semibold bg-white'
-                : 'border-transparent text-gray-500 hover:text-gray-900 hover:border-gray-300'
-            }`}
-            style={activeTab === 'career' ? { borderBottomColor: 'var(--primary)', color: 'var(--primary)' } : undefined}
-          >
-            <Clock className="w-4 h-4" />
-            <span>5. Công tác & Phép ({data?.careerHistories?.length || 0})</span>
-          </button>
-          <button
-            onClick={() => setActiveTab('assets')}
-            className={`py-3 px-3.5 border-b-2 flex items-center space-x-2 transition-all ${
-              activeTab === 'assets'
-                ? 'font-semibold bg-white'
-                : 'border-transparent text-gray-500 hover:text-gray-900 hover:border-gray-300'
-            }`}
-            style={activeTab === 'assets' ? { borderBottomColor: 'var(--primary)', color: 'var(--primary)' } : undefined}
-          >
-            <Package className="w-4 h-4" />
-            <span>6. Tài sản ({assets.length})</span>
-          </button>
+        {/* 6-TAB NAVIGATION (CHUẨN TABS SWITCHER DESIGN.md) */}
+        <div style={{ padding: '10px 24px 0', backgroundColor: 'var(--color-surface-card)' }}>
+          <TabsSwitcher<Profile360Tab>
+            ariaLabel="Hồ sơ nhân sự 360 độ"
+            activeId={activeTab}
+            onChange={setActiveTab}
+            tabs={[
+              { id: 'overview', label: '1. Tổng quan & Vị trí', icon: Briefcase },
+              { id: 'identity', label: `2. Định danh & Thuế (${data?.dependents?.length || 0})`, icon: CreditCard },
+              { id: 'contracts', label: '3. Hợp đồng & BHXH', icon: Shield },
+              { id: 'certificates', label: `4. Bằng cấp & Chứng chỉ (${parsedCertificates.length})`, icon: GraduationCap },
+              { id: 'career', label: `5. Công tác & Phép (${data?.careerHistories?.length || 0})`, icon: Clock },
+              { id: 'assets', label: `6. Tài sản (${assets.length})`, icon: Package },
+            ]}
+          />
         </div>
 
         {/* MODAL BODY */}
         <div className="modal-body" style={{ backgroundColor: 'var(--neutral-50)' }}>
           {loading ? (
-            <div className="flex flex-col items-center justify-center py-20 text-gray-400">
-              <div className="w-10 h-10 border-4 border-red-500 border-t-transparent rounded-full animate-spin mb-3"></div>
-              <p className="text-sm">Đang tải toàn cảnh hồ sơ nhân sự 360°...</p>
+            <div className="space-y-4 py-4">
+              <SkeletonCardGrid count={3} columnsClassName="grid grid-cols-1 sm:grid-cols-3 gap-3.5" />
+              <div className="sb-section-card p-5 space-y-3">
+                <div className="sb-skeleton" style={{ width: '38%', height: '16px' }} />
+                <div className="sb-skeleton" style={{ width: '100%', height: '14px' }} />
+                <div className="sb-skeleton" style={{ width: '82%', height: '14px' }} />
+                <div className="sb-skeleton" style={{ width: '64%', height: '14px' }} />
+              </div>
             </div>
           ) : (
             <>
@@ -441,14 +394,38 @@ export const EmployeeProfile360Modal: React.FC<EmployeeProfile360ModalProps> = (
                     <h3 className="font-bold text-gray-900 text-base pb-3 border-b border-gray-100 flex items-center gap-2">
                       <Briefcase className="w-5 h-5 text-gray-600" /> Thông tin Vận hành & Chấm công
                     </h3>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-4 text-sm">
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 mt-4 text-sm">
                       <div>
                         <span className="text-xs text-gray-500 block">Ngày bắt đầu làm việc</span>
-                        <span className="font-semibold text-gray-900">{emp?.startDate ? emp.startDate.split('T')[0] : 'N/A'}</span>
+                        <span className="font-semibold text-gray-900">{formatDateDdMmYyyy(emp?.startDate)}</span>
+                      </div>
+                      <div>
+                        <span className="text-xs text-gray-500 block">Thâm niên công tác</span>
+                        {(() => {
+                          const sen = data?.seniority ?? calculateSeniorityLocal(emp?.startDate, emp?.endDate);
+                          return (
+                            <>
+                              <span className="font-bold text-[#0056B3] block">{sen.fullDisplayText}</span>
+                              {sen.bonusAnnualLeaveDays > 0 && (
+                                <span className="text-[11px] font-semibold text-emerald-700">
+                                  +{sen.bonusAnnualLeaveDays} phép thâm niên
+                                </span>
+                              )}
+                            </>
+                          );
+                        })()}
                       </div>
                       <div>
                         <span className="text-xs text-gray-500 block">Hình thức làm việc</span>
-                        <span className="font-semibold text-gray-900">{emp?.employeeType || 'STANDARD'}</span>
+                        <span className="font-semibold text-gray-900">
+                          {emp?.employeeType === 'PARTTIME_HOURLY'
+                            ? 'Part-time (Theo giờ)'
+                            : emp?.employeeType === 'PARTTIME'
+                            ? 'Part-time (Theo ngày)'
+                            : emp?.employeeType === 'REMOTE'
+                            ? 'Remote'
+                            : (emp?.employeeType || 'STANDARD')}
+                        </span>
                       </div>
                       <div>
                         <span className="text-xs text-gray-500 block">Miễn điểm danh</span>
@@ -485,6 +462,15 @@ export const EmployeeProfile360Modal: React.FC<EmployeeProfile360ModalProps> = (
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <div>
+                        <label className="text-xs font-semibold text-gray-700 block mb-1">Ngày sinh</label>
+                        <DateInput
+                          disabled={readOnly}
+                          value={editingProfile.dateOfBirth ? editingProfile.dateOfBirth.split('T')[0] : ''}
+                          onChange={val => setEditingProfile({ ...editingProfile, dateOfBirth: val || null })}
+                          className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-red-500"
+                        />
+                      </div>
+                      <div>
                         <label className="text-xs font-semibold text-gray-700 block mb-1">Số CCCD / CMND *</label>
                         <input
                           type="text"
@@ -497,11 +483,10 @@ export const EmployeeProfile360Modal: React.FC<EmployeeProfile360ModalProps> = (
                       </div>
                       <div>
                         <label className="text-xs font-semibold text-gray-700 block mb-1">Ngày cấp</label>
-                        <input
-                          type="date"
+                        <DateInput
                           disabled={readOnly}
                           value={editingProfile.identityIssueDate ? editingProfile.identityIssueDate.split('T')[0] : ''}
-                          onChange={e => setEditingProfile({ ...editingProfile, identityIssueDate: e.target.value })}
+                          onChange={val => setEditingProfile({ ...editingProfile, identityIssueDate: val })}
                           className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-red-500"
                         />
                       </div>
@@ -655,10 +640,9 @@ export const EmployeeProfile360Modal: React.FC<EmployeeProfile360ModalProps> = (
                           </div>
                           <div>
                             <label className="text-xs font-semibold text-gray-700 block mb-1">Ngày sinh</label>
-                            <input
-                              type="date"
-                              value={depDob}
-                              onChange={e => setDepDob(e.target.value)}
+                            <DateInput
+                              value={depDob || ''}
+                              onChange={val => setDepDob(val)}
                               className="w-full px-3 py-1.5 border rounded-lg text-sm"
                             />
                           </div>
@@ -685,20 +669,18 @@ export const EmployeeProfile360Modal: React.FC<EmployeeProfile360ModalProps> = (
                           </div>
                           <div>
                             <label className="text-xs font-semibold text-gray-700 block mb-1">Hiệu lực từ *</label>
-                            <input
-                              type="date"
+                            <DateInput
                               required
-                              value={depFrom}
-                              onChange={e => setDepFrom(e.target.value)}
+                              value={depFrom || ''}
+                              onChange={val => setDepFrom(val)}
                               className="w-full px-3 py-1.5 border rounded-lg text-sm"
                             />
                           </div>
                           <div>
                             <label className="text-xs font-semibold text-gray-700 block mb-1">Đến ngày</label>
-                            <input
-                              type="date"
-                              value={depTo}
-                              onChange={e => setDepTo(e.target.value)}
+                            <DateInput
+                              value={depTo || ''}
+                              onChange={val => setDepTo(val)}
                               className="w-full px-3 py-1.5 border rounded-lg text-sm"
                             />
                           </div>
@@ -723,78 +705,90 @@ export const EmployeeProfile360Modal: React.FC<EmployeeProfile360ModalProps> = (
                       </form>
                     )}
 
-                    <div className="overflow-x-auto mt-4">
-                      <table className="w-full text-left text-xs border border-gray-200 rounded-lg overflow-hidden">
-                        <thead className="bg-gray-100 text-gray-700 uppercase font-semibold">
-                          <tr>
-                            <th className="py-2.5 px-3">Họ và tên</th>
-                            <th className="py-2.5 px-3">Quan hệ</th>
-                            <th className="py-2.5 px-3">Ngày sinh</th>
-                            <th className="py-2.5 px-3">CCCD/Khai sinh</th>
-                            <th className="py-2.5 px-3">Hiệu lực</th>
-                            <th className="py-2.5 px-3">Minh chứng</th>
-                            {!readOnly && <th className="py-2.5 px-3 text-right">Thao tác</th>}
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100">
-                          {data?.dependents && data.dependents.length > 0 ? (
-                            data.dependents.map(d => (
-                              <tr key={d.id} className="hover:bg-gray-50/70">
-                                <td className="py-2.5 px-3 font-semibold text-gray-900">{d.fullName}</td>
-                                <td className="py-2.5 px-3">{d.relationship}</td>
-                                <td className="py-2.5 px-3 text-gray-600">{d.dateOfBirth ? d.dateOfBirth.split('T')[0] : '—'}</td>
-                                <td className="py-2.5 px-3 font-mono">{d.identityOrBirthCertNo || '—'}</td>
-                                <td className="py-2.5 px-3">
-                                  {d.effectiveFrom ? d.effectiveFrom.split('T')[0] : ''} {d.effectiveTo ? `→ ${d.effectiveTo.split('T')[0]}` : '(Không thời hạn)'}
-                                </td>
-                                <td className="py-2.5 px-3">
-                                  {d.attachmentUrl ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => setLightboxUrl(d.attachmentUrl!)}
-                                      className="text-red-600 hover:text-red-800 font-semibold inline-flex items-center gap-1"
-                                    >
-                                      <FileText className="w-3.5 h-3.5" /> Xem tệp
-                                    </button>
-                                  ) : (
-                                    !readOnly && (
-                                      <label className="cursor-pointer text-gray-500 hover:text-red-600 inline-flex items-center gap-1">
-                                        <Upload className="w-3.5 h-3.5" /> Tải lên
-                                        <input
-                                          type="file"
-                                          className="hidden"
-                                          accept="image/*,.pdf"
-                                          onChange={e => {
-                                            if (e.target.files && e.target.files[0]) {
-                                              handleUploadDepAttachment(d.id, e.target.files[0]);
-                                            }
-                                          }}
-                                        />
-                                      </label>
-                                    )
-                                  )}
-                                </td>
-                                {!readOnly && (
-                                  <td className="py-2.5 px-3 text-right">
-                                    <button
-                                      onClick={() => handleDeleteDependent(d.id)}
-                                      className="text-gray-400 hover:text-red-600 transition"
-                                    >
-                                      <Trash2 className="w-4 h-4" />
-                                    </button>
-                                  </td>
-                                )}
-                              </tr>
-                            ))
-                          ) : (
-                            <tr>
-                              <td colSpan={7} className="text-center py-6 text-gray-400">
-                                Chưa đăng ký người phụ thuộc giảm trừ gia cảnh.
-                              </td>
-                            </tr>
-                          )}
-                        </tbody>
-                      </table>
+                    <div className="mt-4">
+                      <DataTable<EmployeeDependent>
+                        flat
+                        compact
+                        data={data?.dependents || []}
+                        emptyMessage="Chưa đăng ký người phụ thuộc giảm trừ gia cảnh."
+                        rowKey={(d) => d.id}
+                        defaultPageSize={10}
+                        itemLabel="người phụ thuộc"
+                        columns={[
+                          {
+                            key: 'fullName',
+                            header: 'Họ và tên',
+                            render: (d) => <span className="font-semibold text-gray-900">{d.fullName}</span>,
+                          },
+                          { key: 'relationship', header: 'Quan hệ', render: (d) => d.relationship },
+                          {
+                            key: 'dob',
+                            header: 'Ngày sinh',
+                            nowrap: true,
+                            render: (d) => <span className="text-gray-600">{d.dateOfBirth ? d.dateOfBirth.split('T')[0] : '—'}</span>,
+                          },
+                          {
+                            key: 'idNo',
+                            header: 'CCCD/Khai sinh',
+                            render: (d) => <span className="font-mono">{d.identityOrBirthCertNo || '—'}</span>,
+                          },
+                          {
+                            key: 'effective',
+                            header: 'Hiệu lực',
+                            render: (d) =>
+                              `${d.effectiveFrom ? d.effectiveFrom.split('T')[0] : ''} ${
+                                d.effectiveTo ? `→ ${d.effectiveTo.split('T')[0]}` : '(Không thời hạn)'
+                              }`,
+                          },
+                          {
+                            key: 'attachment',
+                            header: 'Minh chứng',
+                            render: (d) =>
+                              d.attachmentUrl ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setLightboxUrl(d.attachmentUrl!)}
+                                  className="text-red-600 hover:text-red-800 font-semibold inline-flex items-center gap-1"
+                                >
+                                  <FileText className="w-3.5 h-3.5" /> Xem tệp
+                                </button>
+                              ) : !readOnly ? (
+                                <label className="cursor-pointer text-gray-500 hover:text-red-600 inline-flex items-center gap-1">
+                                  <Upload className="w-3.5 h-3.5" /> Tải lên
+                                  <input
+                                    type="file"
+                                    className="hidden"
+                                    accept="image/*,.pdf"
+                                    onChange={(e) => {
+                                      if (e.target.files && e.target.files[0]) {
+                                        handleUploadDepAttachment(d.id, e.target.files[0]);
+                                      }
+                                    }}
+                                  />
+                                </label>
+                              ) : (
+                                <span className="text-gray-400">—</span>
+                              ),
+                          },
+                          ...(!readOnly
+                            ? ([
+                                {
+                                  key: 'actions',
+                                  header: 'Thao tác',
+                                  width: 80,
+                                  align: 'right',
+                                  nowrap: true,
+                                  render: (d: EmployeeDependent) => (
+                                    <TableActionButtons
+                                      onDelete={() => handleDeleteDependent(d.id)}
+                                      deleteTitle="Xóa người phụ thuộc"
+                                    />
+                                  ),
+                                },
+                              ] as DataTableColumn<EmployeeDependent>[])
+                            : []),
+                        ]}
+                      />
                     </div>
                   </div>
                 </div>
@@ -822,14 +816,12 @@ export const EmployeeProfile360Modal: React.FC<EmployeeProfile360ModalProps> = (
                             {data.activeContract.contractType}
                           </span>
                         </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-3 text-sm">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mt-3 text-sm">
                           <div>
-                            <span className="text-xs text-emerald-700 block">Lương cơ bản</span>
-                            <span className="font-bold text-emerald-950">{data.activeContract.baseSalary.toLocaleString('vi-VN')} đ</span>
-                          </div>
-                          <div>
-                            <span className="text-xs text-emerald-700 block">Phụ cấp</span>
-                            <span className="font-bold text-emerald-950">{data.activeContract.allowanceTotal.toLocaleString('vi-VN')} đ</span>
+                            <span className="text-xs text-emerald-700 block">Lương đóng bảo hiểm</span>
+                            <span className="font-bold text-emerald-950">
+                              {(data.activeContract.insuranceSalary ?? data.activeContract.baseSalary ?? 0).toLocaleString('vi-VN')} đ
+                            </span>
                           </div>
                           <div>
                             <span className="text-xs text-emerald-700 block">Ngày hiệu lực</span>
@@ -860,41 +852,57 @@ export const EmployeeProfile360Modal: React.FC<EmployeeProfile360ModalProps> = (
                     )}
 
                     {/* DANH SÁCH TẤT CẢ HỢP ĐỒNG / PHỤ LỤC */}
-                    <div className="overflow-x-auto mt-4">
-                      <table className="w-full text-left text-xs border border-gray-200 rounded-lg overflow-hidden">
-                        <thead className="bg-gray-100 text-gray-700 uppercase font-semibold">
-                          <tr>
-                            <th className="py-2.5 px-3">Số HĐ</th>
-                            <th className="py-2.5 px-3">Loại hợp đồng</th>
-                            <th className="py-2.5 px-3">Ngày ký</th>
-                            <th className="py-2.5 px-3">Lương cơ bản</th>
-                            <th className="py-2.5 px-3">Trạng thái</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100">
-                          {data?.contracts && data.contracts.length > 0 ? (
-                            data.contracts.map(c => (
-                              <tr key={c.id} className="hover:bg-gray-50/70">
-                                <td className="py-2.5 px-3 font-mono font-bold text-gray-900">{c.contractNumber}</td>
-                                <td className="py-2.5 px-3 font-medium">{c.contractType}</td>
-                                <td className="py-2.5 px-3 text-gray-600">{c.signDate ? c.signDate.split('T')[0] : ''}</td>
-                                <td className="py-2.5 px-3 font-semibold">{c.baseSalary.toLocaleString('vi-VN')} đ</td>
-                                <td className="py-2.5 px-3">
-                                  <span className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
-                                    c.status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-700'
-                                  }`}>
-                                    {c.status}
-                                  </span>
-                                </td>
-                              </tr>
-                            ))
-                          ) : (
-                            <tr>
-                              <td colSpan={5} className="text-center py-4 text-gray-400">Không có dữ liệu hợp đồng.</td>
-                            </tr>
-                          )}
-                        </tbody>
-                      </table>
+                    <div className="mt-4">
+                      <DataTable
+                        flat
+                        compact
+                        data={data?.contracts || []}
+                        emptyMessage="Không có dữ liệu hợp đồng."
+                        rowKey={(c) => c.id}
+                        defaultPageSize={10}
+                        itemLabel="hợp đồng"
+                        columns={[
+                          {
+                            key: 'contractNumber',
+                            header: 'Số HĐ',
+                            render: (c) => <span className="font-mono font-bold text-gray-900">{c.contractNumber}</span>,
+                          },
+                          {
+                            key: 'contractType',
+                            header: 'Loại hợp đồng',
+                            render: (c) => <span className="font-medium">{c.contractType}</span>,
+                          },
+                          {
+                            key: 'signDate',
+                            header: 'Ngày ký',
+                            nowrap: true,
+                            render: (c) => <span className="text-gray-600">{c.signDate ? c.signDate.split('T')[0] : ''}</span>,
+                          },
+                          {
+                            key: 'salary',
+                            header: 'Lương đóng BH',
+                            nowrap: true,
+                            render: (c) => (
+                              <span className="font-semibold">
+                                {(c.insuranceSalary ?? c.baseSalary ?? 0).toLocaleString('vi-VN')} đ
+                              </span>
+                            ),
+                          },
+                          {
+                            key: 'status',
+                            header: 'Trạng thái',
+                            render: (c) => (
+                              <span
+                                className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
+                                  c.status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-700'
+                                }`}
+                              >
+                                {c.status}
+                              </span>
+                            ),
+                          },
+                        ]}
+                      />
                     </div>
                   </div>
 
@@ -1001,19 +1009,17 @@ export const EmployeeProfile360Modal: React.FC<EmployeeProfile360ModalProps> = (
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                           <div>
                             <label className="text-xs font-semibold text-gray-700 block mb-1">Ngày cấp</label>
-                            <input
-                              type="date"
-                              value={certIssueDate}
-                              onChange={e => setCertIssueDate(e.target.value)}
+                            <DateInput
+                              value={certIssueDate || ''}
+                              onChange={val => setCertIssueDate(val)}
                               className="w-full px-3 py-1.5 border rounded-lg text-sm"
                             />
                           </div>
                           <div>
                             <label className="text-xs font-semibold text-gray-700 block mb-1">Ngày hết hạn</label>
-                            <input
-                              type="date"
-                              value={certExpiryDate}
-                              onChange={e => setCertExpiryDate(e.target.value)}
+                            <DateInput
+                              value={certExpiryDate || ''}
+                              onChange={val => setCertExpiryDate(val)}
                               className="w-full px-3 py-1.5 border rounded-lg text-sm"
                             />
                           </div>
@@ -1100,39 +1106,50 @@ export const EmployeeProfile360Modal: React.FC<EmployeeProfile360ModalProps> = (
                     </h3>
                     <p className="mt-1 text-xs text-blue-800">Đối chiếu thiết bị, SIM và quyền truy cập cần thu hồi khi nhân sự nghỉ việc.</p>
                   </div>
-                  {assetsLoading ? (
-                    <div className="rounded-xl border border-gray-200 bg-white p-8 text-center text-sm text-gray-500">Đang tải tài sản...</div>
-                  ) : assets.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-gray-300 bg-white p-8 text-center text-sm text-gray-500">Nhân sự hiện không có tài sản được cấp phát.</div>
-                  ) : (
-                    <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
-                      <table className="w-full min-w-[640px] text-left text-xs">
-                        <thead className="border-b bg-gray-50 text-[10px] uppercase text-gray-500">
-                          <tr>
-                            <th className="px-4 py-3">Mã / tên tài sản</th>
-                            <th className="px-4 py-3">Nhóm</th>
-                            <th className="px-4 py-3">Thông tin định danh</th>
-                            <th className="px-4 py-3">Bộ phận</th>
-                            <th className="px-4 py-3">Ngày cấp</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-100">
-                          {assets.map(asset => (
-                            <tr key={asset.id}>
-                              <td className="px-4 py-3">
-                                <span className="block font-mono font-bold text-gray-600">{asset.assetCode}</span>
-                                <span className="mt-1 block font-semibold text-gray-900">{asset.assetName}</span>
-                              </td>
-                              <td className="px-4 py-3 text-gray-700">{asset.category}</td>
-                              <td className="px-4 py-3 text-gray-700">{asset.identifierInfo || asset.specifications || '—'}</td>
-                              <td className="px-4 py-3 text-gray-700">{asset.currentDepartmentName || '—'}</td>
-                              <td className="px-4 py-3 text-gray-700">{asset.assignedDate ? new Date(asset.assignedDate).toLocaleDateString('vi-VN') : '—'}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
+                  <DataTable<EmployeeHeldAsset>
+                    flat
+                    compact
+                    data={assets}
+                    loading={assetsLoading}
+                    loadingText="Đang tải tài sản..."
+                    emptyMessage="Nhân sự hiện không có tài sản được cấp phát."
+                    rowKey={(a) => a.id}
+                    defaultPageSize={10}
+                    itemLabel="tài sản"
+                    columns={[
+                      {
+                        key: 'asset',
+                        header: 'Mã / tên tài sản',
+                        render: (asset) => (
+                          <div>
+                            <span className="block font-mono font-bold text-gray-600">{asset.assetCode}</span>
+                            <span className="mt-1 block font-semibold text-gray-900">{asset.assetName}</span>
+                          </div>
+                        ),
+                      },
+                      { key: 'category', header: 'Nhóm', render: (asset) => <span className="text-gray-700">{asset.category}</span> },
+                      {
+                        key: 'identifier',
+                        header: 'Thông tin định danh',
+                        render: (asset) => <span className="text-gray-700">{asset.identifierInfo || asset.specifications || '—'}</span>,
+                      },
+                      {
+                        key: 'dept',
+                        header: 'Bộ phận',
+                        render: (asset) => <span className="text-gray-700">{asset.currentDepartmentName || '—'}</span>,
+                      },
+                      {
+                        key: 'assignedDate',
+                        header: 'Ngày cấp',
+                        nowrap: true,
+                        render: (asset) => (
+                          <span className="text-gray-700">
+                            {asset.assignedDate ? new Date(asset.assignedDate).toLocaleDateString('vi-VN') : '—'}
+                          </span>
+                        ),
+                      },
+                    ] as DataTableColumn<EmployeeHeldAsset>[]}
+                  />
                 </section>
               )}
 
@@ -1194,7 +1211,7 @@ export const EmployeeProfile360Modal: React.FC<EmployeeProfile360ModalProps> = (
                               {item.decisionNumber && (
                                 <p className="text-xs text-gray-500 font-mono mt-0.5">Số QĐ: {item.decisionNumber}</p>
                               )}
-                              {item.oldSalary && item.newSalary && (
+                              {item.oldSalary != null && item.newSalary != null && (
                                 <div className="mt-2 text-xs flex items-center gap-2 text-gray-600 bg-white p-2 rounded border border-gray-100">
                                   <span>Lương cũ: <b>{item.oldSalary.toLocaleString('vi-VN')} đ</b></span>
                                   <ArrowRight className="w-3.5 h-3.5 text-red-500" />

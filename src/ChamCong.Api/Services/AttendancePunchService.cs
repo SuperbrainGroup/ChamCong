@@ -68,17 +68,20 @@ public class AttendancePunchService : IAttendancePunchService
     private readonly IDeviceService _deviceService;
     private readonly IGeofenceService _geofenceService;
     private readonly ILogger<AttendancePunchService> _logger;
+    private readonly INotificationService _notifications;
 
     public AttendancePunchService(
         AppDbContext db,
         IDeviceService deviceService,
         IGeofenceService geofenceService,
-        ILogger<AttendancePunchService> logger)
+        ILogger<AttendancePunchService> logger,
+        INotificationService? notifications = null)
     {
         _db = db;
         _deviceService = deviceService;
         _geofenceService = geofenceService;
         _logger = logger;
+        _notifications = notifications ?? new NotificationService(_db);
     }
 
     private static readonly TimeZoneInfo VnTimeZone = TimeZoneInfo.FindSystemTimeZoneById("SE Asia Standard Time");
@@ -290,6 +293,36 @@ public class AttendancePunchService : IAttendancePunchService
             }
         }
 
+        var isParttimeHourly = string.Equals(emp?.EmployeeType, "PARTTIME_HOURLY", StringComparison.OrdinalIgnoreCase);
+        if (isParttimeHourly && usableLogs.Count == 0 && emp != null)
+        {
+            var todaySchedule = await _db.WorkSchedules
+                .AsNoTracking()
+                .FirstOrDefaultAsync(s => s.CompanyId == emp.CompanyId &&
+                                          s.EmployeeCode == emp.EmployeeCode &&
+                                          s.WorkDate == workDate &&
+                                          s.Status == "REGISTERED", ct);
+
+            if (todaySchedule == null ||
+                !ChamCong.Engine.TimeUtil.TryParseHm(todaySchedule.StartTime, out var schedStartMin) ||
+                !ChamCong.Engine.TimeUtil.TryParseHm(todaySchedule.EndTime, out var schedEndMin) ||
+                schedEndMin <= schedStartMin)
+            {
+                throw AppException.Bad("Nhân sự Part-time (Theo giờ) cần đăng ký lịch làm việc cho ngày hôm nay trước khi Check-in.");
+            }
+
+            var nowMinutes = (int)nowLocal.TimeOfDay.TotalMinutes;
+            const int reasonableEarlyBufferMinutes = 60;
+            if (nowMinutes < schedStartMin - reasonableEarlyBufferMinutes)
+            {
+                throw AppException.Bad($"Chưa đến thời gian Check-in hợp lý cho ca {todaySchedule.StartTime} - {todaySchedule.EndTime} (chỉ có thể Check-in sớm tối đa {reasonableEarlyBufferMinutes} phút trước giờ vào ca).");
+            }
+            if (nowMinutes >= schedEndMin)
+            {
+                throw AppException.Bad($"Đã qua giờ kết thúc ca đã đăng ký ({todaySchedule.StartTime} - {todaySchedule.EndTime}), không thể Check-in mới.");
+            }
+        }
+
         // 5. Đánh giá hiện diện:
         // Remote: Điểm danh tại nhà/từ xa được miễn IP & GPS văn phòng, tự động ghi nhận VALID
         // PC: Chỉ kiểm tra MAC Address (đã xác thực ở Bước 1), KHÔNG kiểm tra Wifi và Location.
@@ -490,29 +523,28 @@ public class AttendancePunchService : IAttendancePunchService
         // Tự động gửi thông báo nhắc nhở giải trình cho nhân viên nếu quẹt ra về khi chưa check-in vào ca
         if (isUncheckedInCheckout)
         {
-            try
-            {
-                var userObj = await _db.Users.FirstOrDefaultAsync(u => u.EmployeeCode == employeeCode && (effectiveCompanyId == null || u.Companies.Any(c => c.CompanyId == effectiveCompanyId)), ct);
-                if (userObj != null)
-                {
-                    _db.Notifications.Add(new Notification
-                    {
-                        UserId = userObj.Id,
-                        CompanyId = effectiveCompanyId,
-                        BranchCode = eval.DetectedBranchCode,
-                        Title = "⚠️ Nhắc nhở nộp đơn giải trình bổ sung giờ vào",
-                        Body = $"Bạn vừa điểm danh ra về lúc {nowLocal:HH:mm}. Ca làm việc hôm nay chưa có lượt vào làm, vui lòng tạo đơn giải trình để được ghi nhận công.",
-                        LinkType = "REGULARIZATION",
-                        CreatedAtUtc = DateTime.UtcNow,
-                        IsRead = false
-                    });
-                    await _db.SaveChangesAsync(ct);
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Không thể gửi thông báo nhắc nhở giải trình: {Message}", ex.Message);
-            }
+            await _notifications.NotifyEmployeeAsync(
+                effectiveCompanyId,
+                employeeCode,
+                eval.DetectedBranchCode,
+                "⚠️ Nhắc nhở nộp đơn giải trình bổ sung giờ vào",
+                $"Bạn vừa điểm danh ra về lúc {nowLocal:HH:mm}. Ca làm việc hôm nay chưa có lượt vào làm, vui lòng tạo đơn giải trình để được ghi nhận công.",
+                "REGULARIZATION",
+                saveChanges: true,
+                ct: ct);
+        }
+
+        // Gửi thông báo tới Admin, HR, Giám đốc khi phát sinh lượt chấm công có cờ chờ duyệt
+        if (string.Equals(eval.ReviewState, "PENDING", StringComparison.OrdinalIgnoreCase))
+        {
+            await _notifications.NotifyManagersAsync(
+                effectiveCompanyId,
+                eval.DetectedBranchCode,
+                "🚩 Có lượt chấm công cần duyệt cờ",
+                $"Nhân viên {employeeCode} vừa chấm công lúc {nowLocal:HH:mm} với trạng thái chờ duyệt ({eval.ReasonCode}).",
+                "ATTENDANCE",
+                saveChanges: true,
+                ct: ct);
         }
 
         // 7. Tự động gộp dữ liệu ngày vào DailyPunchSummary & RawPunches
@@ -779,6 +811,26 @@ public class AttendancePunchService : IAttendancePunchService
         {
             await AggregateDailySummaryAsync(item.EmployeeCode, item.WorkDate, item.CompanyId, ct);
         }
+
+        // Thông báo cho nhân viên về kết quả duyệt cờ chấm công
+        var distinctNotify = logs
+            .GroupBy(l => (l.EmployeeCode, WorkDate: l.WorkDate.Date, l.CompanyId, l.DetectedBranchCode))
+            .Select(g => g.Key)
+            .ToList();
+        var reviewLabel = accept ? "đã được chấp nhận" : "đã bị từ chối";
+        foreach (var n in distinctNotify)
+        {
+            await _notifications.NotifyEmployeeAsync(
+                n.CompanyId,
+                n.EmployeeCode,
+                n.DetectedBranchCode,
+                $"Lượt chấm công ngày {n.WorkDate:dd/MM/yyyy} {reviewLabel}",
+                $"Lượt chấm công cần đối soát ngày {n.WorkDate:dd/MM/yyyy} của bạn {reviewLabel}." + (string.IsNullOrWhiteSpace(note) ? "" : $" Ghi chú HCNS: {note}"),
+                "ATTENDANCE",
+                saveChanges: false,
+                ct: ct);
+        }
+        await _db.SaveChangesAsync(ct);
     }
 
     public async Task<int> BatchDeletePunchesAsync(
@@ -838,6 +890,19 @@ public class AttendancePunchService : IAttendancePunchService
                 });
                 await _db.SaveChangesAsync(ct);
                 _logger.LogWarning("Đã phát hiện cảnh báo đổi IP văn phòng hội sở {BranchCode}: IP={ClientIp}", branchCode, clientIp);
+
+                var branchCompId = await _db.Companies.AsNoTracking()
+                    .Where(c => c.Code == branchCode)
+                    .Select(c => (int?)c.Id)
+                    .FirstOrDefaultAsync(ct);
+                await _notifications.NotifyManagersAsync(
+                    branchCompId,
+                    branchCode,
+                    $"⚠️ Cảnh báo IP chấm công lạ tại {branchCode}",
+                    $"Phát hiện {count} lượt chấm công có GPS hợp lệ nhưng sử dụng Public IP mới: {clientIp}.",
+                    "ATTENDANCE",
+                    saveChanges: true,
+                    ct: ct);
             }
         }
     }

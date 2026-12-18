@@ -30,9 +30,13 @@ import {
   UserPlus,
   UserMinus,
   FolderKanban,
-  Package
+  Package,
+  FileCheck2,
+  GraduationCap,
+  Printer,
+  CreditCard
 } from 'lucide-react';
-import { notificationsApi } from '../api/client';
+import { api, notificationsApi } from '../api/client';
 import { AppNotification } from '../types';
 
 interface NavbarProps {
@@ -54,7 +58,15 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
   const [unreadNotiCount, setUnreadNotiCount] = useState<number>(0);
   const [showNotiPopover, setShowNotiPopover] = useState(false);
   const [notiFilterCurrentBranch, setNotiFilterCurrentBranch] = useState(false);
+  const [hasHandoverAccess, setHasHandoverAccess] = useState(false);
   const notiMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!user) return;
+    api.get<{ hasAccess?: boolean }>('/hrm/offboarding/my-handovers')
+      .then(res => setHasHandoverAccess(Boolean(res.data?.hasAccess)))
+      .catch(() => { });
+  }, [user?.id]);
 
   const fetchNotifications = async () => {
     try {
@@ -102,74 +114,114 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
     const linkType = (n.linkType || '').toUpperCase();
     const title = (n.title || '').toLowerCase();
     const body = (n.body || '').toLowerCase();
-    const isHrOrAdmin = role === 'Admin' || role === 'HR';
+    const isManager = role === 'Admin' || role === 'HR' || role === 'Director';
 
-    // 1. Đơn nghỉ phép -> Chuyển đến Quản lý nghỉ phép (admin-leave) với HR/Admin, hoặc Đơn từ cá nhân (ess-requests) với Nhân viên
+    if (linkType === 'RECURRING_SERVICE' || title.includes('quản lý khoản') || title.includes('dịch vụ cố định')) {
+      return isManager ? 'admin-recurring-services' : 'ess-recurring-services';
+    }
+    if (linkType === 'FORM' || title.includes('phiếu trình ký') || title.includes('biểu mẫu')) {
+      return isManager ? 'admin-forms' : 'ess-forms';
+    }
+    if (linkType === 'PROJECT' || linkType === 'TASK' || title.includes('dự án') || title.includes('công việc')) {
+      return 'admin-work-projects';
+    }
+    const isAttendanceOp = role === 'Admin' || role === 'HR';
+    if (linkType === 'SCHEDULE' || title.includes('lịch làm việc')) {
+      return isAttendanceOp ? 'admin-calendar' : role === 'Director' ? 'admin-dashboard' : 'ess-schedules';
+    }
+    if (linkType === 'ATTENDANCE' || linkType === 'PUNCH' || title.includes('chấm công cần duyệt') || title.includes('ip chấm công') || title.includes('lượt chấm công')) {
+      return isAttendanceOp ? 'admin-hr-attendance' : role === 'Director' ? 'admin-dashboard' : 'ess-history';
+    }
+
+    // 1. Đơn nghỉ phép -> Chuyển đến Quản lý nghỉ phép (admin-leave) với Admin/HR/Director, hoặc Đơn từ cá nhân (ess-requests) với Nhân viên
     if (linkType === 'LEAVE' || title.includes('nghỉ phép') || body.includes('nghỉ phép') || title.includes('đơn xin nghỉ')) {
-      return isHrOrAdmin ? 'admin-leave' : 'ess-requests';
+      return isManager ? 'admin-leave' : 'ess-requests';
     }
 
-    // 2. Giải trình chấm công -> admin-regularization (Quản lý duyệt giải trình) với HR/Admin, hoặc ess-requests với Nhân viên
+    // 2. Giải trình chấm công -> admin-regularization với Admin/HR, admin-dashboard với Director, hoặc ess-requests với Nhân viên
     if (linkType === 'REGULARIZATION' || title.includes('giải trình') || body.includes('giải trình')) {
-      return isHrOrAdmin ? 'admin-regularization' : 'ess-requests';
+      return isAttendanceOp ? 'admin-regularization' : role === 'Director' ? 'admin-dashboard' : 'ess-requests';
     }
 
-    // 3. Đơn từ nói chung -> admin-leave với HR/Admin, ess-requests với Nhân viên
+    // 3. Đơn từ nói chung -> admin-leave với Admin/HR/Director, ess-requests với Nhân viên
     if (linkType === 'REQUEST' || title.includes('đơn từ') || title.includes('đơn cần duyệt') || title.includes('nộp đơn')) {
-      return isHrOrAdmin ? 'admin-leave' : 'ess-requests';
+      return isManager ? 'admin-leave' : 'ess-requests';
     }
 
-    // 4. Bảng chấm công cá nhân / Kỳ công / Khiếu nại -> Trang bảng chấm công cá nhân (ess-history)
+    // 4. Bảng chấm công cá nhân / Kỳ công / Khiếu nại
     if (linkType === 'TIMESHEET' || linkType === 'DISPUTE' || title.includes('bảng chấm công') || title.includes('kỳ công') || body.includes('bảng chấm công') || title.includes('khiếu nại')) {
-      return 'ess-history';
+      return isAttendanceOp ? 'admin-employee-timesheet' : role === 'Director' ? 'admin-dashboard' : 'ess-history';
     }
 
-    // 5. Thiết bị & MAC -> Trang thiết bị (ess-devices)
+    // 5. Thiết bị & MAC
     if (linkType === 'DEVICE' || title.includes('thiết bị') || title.includes('mac') || body.includes('địa chỉ mac')) {
-      return 'ess-devices';
+      return isAttendanceOp ? 'admin-hr-attendance' : role === 'Director' ? 'admin-dashboard' : 'ess-devices';
     }
 
     // 6. Tính công / Vận hành kỳ công
     if (linkType === 'OPERATOR' || title.includes('vận hành') || title.includes('chốt công')) {
-      return isHrOrAdmin ? 'operator' : 'ess-history';
+      return isAttendanceOp ? 'operator' : role === 'Director' ? 'admin-dashboard' : 'ess-history';
     }
 
     // 7. Nhân sự
     if (linkType === 'EMPLOYEE' || title.includes('nhân sự') || title.includes('nhân viên')) {
-      return isHrOrAdmin ? 'admin-employees' : 'ess-portal';
+      return isManager ? 'admin-employees' : 'ess-portal';
     }
 
-    // 8. Lịch làm việc
-    if (linkType === 'CALENDAR' || title.includes('lịch làm việc') || title.includes('ngày lễ')) {
-      return isHrOrAdmin ? 'admin-calendar' : 'ess-portal';
+    // 8. Bàn giao & Nghỉ việc
+    if (linkType === 'OFFBOARDING' || title.includes('bàn giao') || title.includes('tiếp nhận')) {
+      return isManager ? 'admin-offboarding' : 'ess-offboarding';
+    }
+
+    // 9. Lịch làm việc / Ngày lễ
+    if (linkType === 'CALENDAR' || title.includes('ngày lễ')) {
+      return isManager ? 'admin-calendar' : 'ess-portal';
     }
 
     // Mặc định
-    return isHrOrAdmin ? 'admin-leave' : 'ess-requests';
+    return isManager ? 'admin-leave' : 'ess-requests';
   };
 
   const getNotificationTargetLabel = (n: AppNotification): string => {
     const linkType = (n.linkType || '').toUpperCase();
     const title = (n.title || '').toLowerCase();
     const body = (n.body || '').toLowerCase();
-    const isHrOrAdmin = user?.role === 'Admin' || user?.role === 'HR';
+    const isManager = user?.role === 'Admin' || user?.role === 'HR' || user?.role === 'Director';
 
+    if (linkType === 'RECURRING_SERVICE' || title.includes('quản lý khoản') || title.includes('dịch vụ cố định')) {
+      return isManager ? 'admin-recurring-services' : 'ess-recurring-services';
+    }
+    if (linkType === 'FORM' || title.includes('phiếu trình ký') || title.includes('biểu mẫu')) {
+      return isManager ? 'Kho Biểu Mẫu & Trình Ký' : 'Biểu Mẫu & In Trình Ký';
+    }
+    if (linkType === 'PROJECT' || linkType === 'TASK' || title.includes('dự án') || title.includes('công việc')) {
+      return 'Dự án & Công việc';
+    }
+    if (linkType === 'SCHEDULE' || title.includes('lịch làm việc')) {
+      return isManager ? 'Lịch làm việc' : 'Đăng ký lịch';
+    }
+    if (linkType === 'ATTENDANCE' || linkType === 'PUNCH' || title.includes('duyệt cờ') || title.includes('ip chấm công')) {
+      return isManager ? 'Duyệt chấm công' : 'Lịch sử chấm công';
+    }
     if (linkType === 'LEAVE' || title.includes('nghỉ phép') || body.includes('nghỉ phép') || title.includes('đơn xin nghỉ')) {
-      return isHrOrAdmin ? 'Quản lý nghỉ phép' : 'Đơn từ của tôi';
+      return isManager ? 'Quản lý nghỉ phép' : 'Đơn từ của tôi';
     }
     if (linkType === 'REGULARIZATION' || title.includes('giải trình') || body.includes('giải trình')) {
-      return isHrOrAdmin ? 'Duyệt giải trình' : 'Giải trình của tôi';
+      return isManager ? 'Duyệt giải trình' : 'Giải trình của tôi';
     }
     if (linkType === 'REQUEST' || title.includes('đơn')) {
-      return isHrOrAdmin ? 'Quản lý đơn từ' : 'Đơn từ của tôi';
+      return isManager ? 'Quản lý đơn từ' : 'Đơn từ của tôi';
     }
     if (linkType === 'TIMESHEET' || linkType === 'DISPUTE' || title.includes('bảng chấm công') || title.includes('kỳ công')) {
       return 'Bảng chấm công';
     }
     if (linkType === 'DEVICE' || title.includes('thiết bị') || title.includes('mac')) {
-      return 'Thiết bị & MAC';
+      return isManager ? 'Duyệt chấm công & Thiết bị' : 'Thiết bị & MAC';
     }
-    return isHrOrAdmin ? 'Quản lý nghỉ phép' : 'Đơn từ';
+    if (linkType === 'OFFBOARDING' || title.includes('bàn giao') || title.includes('tiếp nhận')) {
+      return 'Bàn giao & Tiếp nhận';
+    }
+    return isManager ? 'Quản lý nghỉ phép' : 'Đơn từ';
   };
 
   const handleNotificationClick = (n: AppNotification) => {
@@ -246,12 +298,10 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
   };
 
   const isAdmin = user?.role === 'Admin';
-  const isEligibleForSchedule = user?.employeeType === 'PARTTIME' || user?.employeeType === 'REMOTE';
+  const isEligibleForSchedule = user?.employeeType === 'PARTTIME' || user?.employeeType === 'PARTTIME_HOURLY' || user?.employeeType === 'REMOTE';
 
   const adminNavItems = [
     { id: 'admin-dashboard', label: 'Trang Tổng Quan', icon: LayoutDashboard },
-    { id: 'admin-director-assistant', label: 'Trợ lý', icon: Bot },
-    { id: 'admin-asset-summary', label: 'Báo cáo tài sản', icon: Package },
     { id: 'operator', label: 'Chấm Công', icon: Clock },
     { id: 'admin-employee-timesheet', label: 'Bảng Công Nhân Viên', icon: FileSpreadsheet },
     { id: 'admin-hr-attendance', label: 'Duyệt Chấm Công', icon: ShieldCheck },
@@ -259,6 +309,9 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
     { id: 'admin-companies', label: 'Hội sở / Đơn vị', icon: Building2 },
     { id: 'admin-users', label: 'Tài khoản & Phân quyền', icon: Users },
     { id: 'admin-employees', label: 'Danh mục Nhân sự', icon: UserCheck },
+    { id: 'admin-training', label: 'Đào Tạo & Quiz', icon: GraduationCap },
+    { id: 'admin-forms', label: 'Kho Biểu Mẫu & Trình Ký', icon: Printer },
+    { id: 'admin-recurring-services', label: 'Dịch Vụ & Chi Phí Cố Định', icon: CreditCard },
     { id: 'admin-recruitment', label: 'Tuyển Dụng & CV', icon: UserPlus },
     { id: 'admin-contracts-insurance', label: 'Hợp Đồng & BHXH', icon: Shield },
     { id: 'admin-offboarding', label: 'Bàn Giao Nghỉ Việc', icon: UserMinus },
@@ -271,6 +324,21 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
     { id: 'admin-platform', label: 'Cấu hình Nền tảng', icon: Palette },
   ];
 
+  const directorNavItems = [
+    { id: 'admin-dashboard', label: 'Trang Tổng Quan', icon: LayoutDashboard },
+    { id: 'admin-employees', label: 'Danh mục Nhân sự', icon: UserCheck },
+    { id: 'admin-position-requirements', label: 'Khung Yêu Cầu Công Việc', icon: ClipboardCheck },
+    { id: 'admin-work-projects', label: 'Dự Án & Công Việc', icon: FolderKanban },
+    { id: 'admin-training', label: 'Đào Tạo & Quiz', icon: GraduationCap },
+    { id: 'admin-forms', label: 'Kho Biểu Mẫu & Trình Ký', icon: Printer },
+    { id: 'admin-recurring-services', label: 'Dịch Vụ & Chi Phí Cố Định', icon: CreditCard },
+    { id: 'admin-recruitment', label: 'Tuyển Dụng & CV', icon: UserPlus },
+    { id: 'admin-contracts-insurance', label: 'Hợp Đồng & BHXH', icon: Shield },
+    { id: 'admin-offboarding', label: 'Bàn Giao Nghỉ Việc', icon: UserMinus },
+    { id: 'admin-leave', label: 'Quản lý nghỉ phép', icon: Wallet },
+    { id: 'admin-users', label: 'Tài khoản & Phân quyền', icon: Users },
+  ];
+
   const hrNavItems = [
     { id: 'admin-dashboard', label: 'Trang Tổng Quan', icon: LayoutDashboard },
     { id: 'operator', label: 'Chấm Công', icon: Clock },
@@ -279,6 +347,9 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
     { id: 'admin-regularization', label: 'Duyệt Giải Trình', icon: ClipboardCheck },
     { id: 'admin-users', label: 'Tài khoản & Phân quyền', icon: Users },
     { id: 'admin-employees', label: 'Danh mục Nhân sự', icon: UserCheck },
+    { id: 'admin-training', label: 'Đào Tạo & Quiz', icon: GraduationCap },
+    { id: 'admin-forms', label: 'Kho Biểu Mẫu & Trình Ký', icon: Printer },
+    { id: 'admin-recurring-services', label: 'Dịch Vụ & Chi Phí Cố Định', icon: CreditCard },
     { id: 'admin-recruitment', label: 'Tuyển Dụng & CV', icon: UserPlus },
     { id: 'admin-contracts-insurance', label: 'Hợp Đồng & BHXH', icon: Shield },
     { id: 'admin-offboarding', label: 'Bàn Giao Nghỉ Việc', icon: UserMinus },
@@ -291,8 +362,13 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
 
   const employeeNavItems = [
     { id: 'ess-portal', label: 'Điểm Danh & Chấm Công (PC)', icon: Monitor },
+    { id: 'ess-forms', label: 'Biểu Mẫu & In Trình Ký', icon: Printer },
+    { id: 'ess-recurring-services', label: 'Dịch Vụ & Chi Phí Của Tôi', icon: CreditCard },
+    { id: 'ess-training', label: 'Đào Tạo & Trắc Nghiệm', icon: GraduationCap },
     { id: 'admin-work-projects', label: 'Dự Án & Công Việc', icon: FolderKanban },
+    ...((user?.isDepartmentManager || user?.isManagementDepartment) ? [{ id: 'admin-training', label: 'Quản lý Đào Tạo', icon: GraduationCap }] : []),
     { id: 'ess-assets', label: 'Tài sản đang giữ', icon: Package },
+    ...(hasHandoverAccess ? [{ id: 'ess-offboarding', label: 'Bàn Giao & Tiếp Nhận', icon: FileCheck2 }] : []),
     ...(isEligibleForSchedule ? [{ id: 'ess-schedules', label: 'Đăng Ký Chỗ Làm & Lịch', icon: Calendar }] : []),
     { id: 'ess-history', label: 'Lịch Sử Chấm Công', icon: Clock },
     { id: 'ess-requests', label: 'Đơn Nghỉ Phép & Giải Trình', icon: Wallet },
@@ -302,9 +378,11 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
   const isDirector = user?.role === 'Director';
   const activeNavItems = user?.role === 'Employee'
     ? employeeNavItems
-    : (isAdmin || isDirector)
+    : isAdmin
       ? adminNavItems
-      : hrNavItems;
+      : isDirector
+        ? directorNavItems
+        : hrNavItems;
 
   return (
     <div style={{ position: 'sticky', top: 0, zIndex: 100, backgroundColor: '#ffffff', boxShadow: '0 1px 3px 0 rgba(0,0,0,0.05)' }}>
@@ -328,19 +406,19 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
               src={settings.logoUrl}
               alt={settings.siteTitle}
               style={{ maxHeight: '38px', maxWidth: '160px', objectFit: 'contain', cursor: 'pointer' }}
-              onClick={() => onNavigate(isAdmin ? 'admin-dashboard' : 'operator')}
+              onClick={() => onNavigate((isAdmin || isDirector) ? 'admin-dashboard' : user?.role === 'Employee' ? 'ess-portal' : 'operator')}
             />
           ) : selectedCompany?.hasLogo ? (
             <img
               src={`/api/companies/${selectedCompany.id}/logo?t=${Date.now()}`}
               alt={selectedCompany.name}
               style={{ maxHeight: '36px', maxWidth: '140px', objectFit: 'contain', cursor: 'pointer' }}
-              onClick={() => onNavigate(isAdmin ? 'admin-dashboard' : 'operator')}
+              onClick={() => onNavigate((isAdmin || isDirector) ? 'admin-dashboard' : user?.role === 'Employee' ? 'ess-portal' : 'operator')}
             />
           ) : (
             <div
               style={{ display: 'flex', alignItems: 'center', gap: '10px', cursor: 'pointer' }}
-              onClick={() => onNavigate(isAdmin ? 'admin-dashboard' : 'operator')}
+              onClick={() => onNavigate((isAdmin || isDirector) ? 'admin-dashboard' : user?.role === 'Employee' ? 'ess-portal' : 'operator')}
             >
               <div
                 style={{
@@ -422,6 +500,39 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
                 </select>
               </div>
             </div>
+          )}
+
+          {/* NÚT TRỢ LÝ CÁ NHÂN (BÊN CẠNH NÚT THÔNG BÁO) */}
+          {(isAdmin || user?.role === 'Director') && (
+            <button
+              id="navbar-assistant-btn"
+              type="button"
+              className="assistant-zoom-btn"
+              onClick={() => onNavigate('admin-director-assistant')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '6px 14px',
+                height: '42px',
+                borderRadius: '10px',
+                border: currentView === 'admin-director-assistant' ? '1px solid #3B82F6' : '1px solid #BFDBFE',
+                background: currentView === 'admin-director-assistant'
+                  ? 'linear-gradient(135deg, #DBEAFE 0%, #BFDBFE 100%)'
+                  : 'linear-gradient(135deg, #EFF6FF 0%, #DBEAFE 100%)',
+                color: '#1D4ED8',
+                cursor: 'pointer',
+                fontWeight: 700,
+                fontSize: '13px',
+                transition: 'background 0.2s ease, border-color 0.2s ease, color 0.2s ease',
+                boxSizing: 'border-box',
+                whiteSpace: 'nowrap'
+              }}
+              title="Trợ lý Cá Nhân"
+            >
+              <Bot size={18} color="#2563EB" />
+              <span>Trợ lý Cá Nhân</span>
+            </button>
           )}
 
           {/* NÚT THÔNG BÁO HỆ THỐNG */}
@@ -876,7 +987,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
                   backgroundColor: 'transparent',
                   border: 'none',
                   borderBottom: isActive ? '2px solid var(--primary)' : '2px solid transparent',
-                  borderRadius: '0',
+                  borderRadius: '0!important',
                   cursor: 'pointer',
                   whiteSpace: 'nowrap',
                   transition: 'all 0.15s ease',
