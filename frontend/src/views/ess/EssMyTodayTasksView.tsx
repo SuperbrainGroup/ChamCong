@@ -3,6 +3,7 @@ import { api } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader } from '../../components/PageHeader';
 import { DashboardTabSkeleton } from '../../components/ui/DesignPrimitives';
+import { formatDateVN } from '../../utils/dateFormat';
 import {
   CheckSquare,
   Square,
@@ -13,11 +14,8 @@ import {
   AlertCircle,
   FolderKanban,
   ShieldAlert,
-  ChevronDown,
-  ChevronUp,
-  RefreshCw,
+  ChevronRight,
   X,
-  Sparkles,
   ListTodo,
   Check,
   CalendarCheck,
@@ -98,7 +96,7 @@ export const EssMyTodayTasksView: React.FC = () => {
   }>>({});
   const [savingAttachmentTaskId, setSavingAttachmentTaskId] = useState<number | null>(null);
 
-  // Expanded checklists state
+  // Expanded accordion state (collapsed by default so 8-10 daily tasks stay compact)
   const [expandedTasks, setExpandedTasks] = useState<Record<number, boolean>>({});
 
   const fetchMyTasks = async (isManualRefresh = false) => {
@@ -286,8 +284,21 @@ export const EssMyTodayTasksView: React.FC = () => {
     }
   };
 
-  const toggleExpand = (taskId: number) => {
-    setExpandedTasks(prev => ({ ...prev, [taskId]: !prev[taskId] }));
+  const setTaskExpanded = (taskId: number, open: boolean) => {
+    setExpandedTasks(prev => (prev[taskId] === open ? prev : { ...prev, [taskId]: open }));
+  };
+
+  const getPriorityMeta = (priority: string) => {
+    switch (priority) {
+      case 'URGENT':
+        return { label: 'Khẩn cấp', cls: 'bg-red-600 text-white shadow-2xs' };
+      case 'HIGH':
+        return { label: 'Cao', cls: 'bg-rose-50 text-rose-700 border border-rose-200' };
+      case 'MEDIUM':
+        return { label: 'Trung bình', cls: 'bg-amber-50 text-amber-800 border border-amber-200' };
+      default:
+        return { label: 'Thấp', cls: 'bg-slate-100 text-slate-600' };
+    }
   };
 
   // Aggregate all tasks for filtering
@@ -315,26 +326,28 @@ export const EssMyTodayTasksView: React.FC = () => {
     }
   };
 
-  // Render modern task card
+  // Render compact accordion task row (1-2 lines collapsed; click to expand attachments & SOP)
   const renderTaskCard = (task: EssTask) => {
     const isExpanded = expandedTasks[task.id] === true;
     const isDone = task.status === 'DONE';
     const isBlocked = task.status === 'BLOCKED';
+    const missingRequiredAttachment = task.requireAttachment && !hasTaskAttachment(task);
+    const priorityMeta = getPriorityMeta(task.priority);
 
-    // Dynamic progress bar color
     const getProgressBarColor = () => {
       if (isDone || task.progressPercent === 100) return 'bg-emerald-500';
       if (isBlocked) return 'bg-red-500';
-      if (task.progressPercent >= 60) return 'bg-[#0056B3]';
       return 'bg-[#0056B3]';
     };
 
     return (
-      <div
+      <details
         key={task.id}
-        className={`bg-white rounded-2xl p-5 border transition-all duration-200 shadow-xs hover:shadow-md ${
+        open={isExpanded}
+        onToggle={(e) => setTaskExpanded(task.id, (e.currentTarget as HTMLDetailsElement).open)}
+        className={`sb-task-accordion bg-white rounded-xl border transition-all duration-150 shadow-2xs hover:shadow-sm ${
           isDone
-            ? 'border-slate-200 bg-slate-50/60 opacity-80'
+            ? 'border-slate-200 bg-slate-50/70 opacity-85'
             : isBlocked
             ? 'border-red-300 bg-red-50/20 border-l-4 border-l-red-500'
             : task.isOverdue
@@ -342,140 +355,226 @@ export const EssMyTodayTasksView: React.FC = () => {
             : 'border-slate-200 hover:border-slate-300'
         }`}
       >
-        <div className="flex items-start gap-3.5">
-          {/* Prominent Checkbox Button for Task Completion */}
-          <button
-            type="button"
-            onClick={() => handleMarkDone(task)}
-            disabled={isDone || (task.requireAttachment && !hasTaskAttachment(task))}
-            title={isDone ? 'Đã hoàn thành 100%' : task.requireAttachment && !hasTaskAttachment(task) ? 'Cần đính kèm file hoặc link trước khi hoàn thành' : 'Bấm để đánh dấu hoàn thành 100%'}
-            className="mt-0.5 shrink-0 transition transform active:scale-90 focus:outline-none disabled:cursor-default"
-          >
-            {isDone ? (
-              <div className="w-6 h-6 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-xs">
-                <Check className="w-4 h-4 stroke-[3]" />
-              </div>
-            ) : (
-              <div className="w-6 h-6 rounded-xl border-2 border-slate-300 hover:border-emerald-500 hover:bg-emerald-50/50 transition-all flex items-center justify-center text-transparent hover:text-emerald-500">
-                <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-              </div>
-            )}
-          </button>
+        {/* COMPACT 1-2 LINE HEADER: Chevron • Checkbox • Mã DA • Tên việc • Hạn chót • Thanh tiến độ • Badge Vướng mắc */}
+        <summary className="px-3.5 py-2.5 select-none">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+            {/* Disclosure chevron placed directly before label for quick vertical scanning */}
+            <ChevronRight className="sb-task-chevron w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
 
-          {/* Main Card Content */}
-          <div className="flex-1 min-w-0">
-            {/* Badges Bar */}
-            <div className="flex flex-wrap items-center gap-1.5 mb-2 text-[10px] font-bold">
-              {/* Project Badge */}
+            {/* Quick completion checkbox */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                handleMarkDone(task);
+              }}
+              disabled={isDone || missingRequiredAttachment}
+              title={
+                isDone
+                  ? 'Đã hoàn thành 100%'
+                  : missingRequiredAttachment
+                  ? 'Mở rộng để đính kèm minh chứng trước khi hoàn thành'
+                  : 'Bấm để đánh dấu hoàn thành 100%'
+              }
+              className="shrink-0 transition transform active:scale-90 focus:outline-none disabled:cursor-default"
+            >
+              {isDone ? (
+                <div className="w-5 h-5 rounded-md bg-emerald-600 text-white flex items-center justify-center">
+                  <Check className="w-3.5 h-3.5 stroke-[3]" />
+                </div>
+              ) : (
+                <div className="w-5 h-5 rounded-md border-2 border-slate-300 hover:border-emerald-500 hover:bg-emerald-50/60 transition-all flex items-center justify-center text-transparent hover:text-emerald-500">
+                  <Check className="w-3 h-3 stroke-[2.5]" />
+                </div>
+              )}
+            </button>
+
+            {/* Mã DA + Tên việc */}
+            <div className="flex-1 min-w-[200px] flex flex-wrap items-center gap-x-2 gap-y-1">
               {task.projectName && (
-                <span className="bg-blue-50 text-[#0056B3] border border-blue-200 px-2.5 py-0.5 rounded-lg flex items-center gap-1 font-extrabold">
+                <span className="inline-flex items-center gap-1 bg-blue-50 text-[#0056B3] border border-blue-200 px-2 py-0.5 rounded-md text-[10px] font-extrabold shrink-0">
                   <FolderKanban className="w-3 h-3 text-[#0056B3]" />
-                  <span>{task.projectCode || task.projectName}</span>
+                  {task.projectCode || task.projectName}
                 </span>
               )}
-
-              {/* Priority Badge */}
               <span
-                className={`px-2 py-0.5 rounded-lg uppercase tracking-wider font-extrabold ${
-                  task.priority === 'URGENT'
-                    ? 'bg-red-600 text-white shadow-2xs'
-                    : task.priority === 'HIGH'
-                    ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                    : task.priority === 'MEDIUM'
-                    ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                    : 'bg-slate-100 text-slate-600'
+                className={`text-[13px] font-bold leading-snug line-clamp-1 ${
+                  isDone ? 'line-through text-slate-400' : 'text-slate-900'
                 }`}
+                title={task.title}
               >
-                {task.priority === 'URGENT' ? '🔥 Khẩn cấp' : task.priority}
+                {task.title}
               </span>
-
-              {/* SOP Badge */}
-              {task.taskType === 'SOP' && (
-                <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-lg font-bold">
-                  Quy trình SOP
-                </span>
-              )}
-
-              {/* Backup Badge */}
-              {task.isBackup && (
-                <span className="bg-purple-50 text-purple-700 border border-purple-200 px-2 py-0.5 rounded-lg font-bold">
-                  Làm thay (Backup)
-                </span>
-              )}
-
-              {/* Overdue Badge */}
-              {task.isOverdue && !isDone && (
-                <span className="bg-red-50 text-red-700 border border-red-200 px-2 py-0.5 rounded-lg flex items-center gap-1 font-bold">
-                  <AlertCircle className="w-3 h-3 text-red-600" /> Quá hạn
-                </span>
-              )}
-
-              {/* Status Done Badge */}
-              {isDone && (
-                <span className="bg-emerald-100 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-lg flex items-center gap-1 font-bold">
-                  <CheckCircle2 className="w-3 h-3 text-emerald-600" /> Đã xong
+              {task.priority === 'URGENT' && !isDone && (
+                <span className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase shrink-0 ${priorityMeta.cls}`}>
+                  {priorityMeta.label}
                 </span>
               )}
             </div>
 
-            {/* Task Title */}
-            <h4
-              className={`text-sm font-extrabold leading-snug ${
-                isDone ? 'line-through text-slate-400' : 'text-slate-900'
-              }`}
-            >
-              {task.title}
-            </h4>
+            {/* Right compact metadata: Due Date • Progress Bar • Status/Blocker Badges */}
+            <div className="flex flex-wrap items-center gap-2 ml-auto shrink-0">
+              {/* Due Date (DD/MM/YYYY) */}
+              <span
+                className={`inline-flex items-center gap-1 text-[11px] font-bold whitespace-nowrap ${
+                  task.isOverdue && !isDone ? 'text-red-600' : 'text-slate-500'
+                }`}
+                title="Hạn chót hoàn thành"
+              >
+                <Calendar className="w-3 h-3 shrink-0" />
+                {formatDateVN(task.dueDate, 'Không hạn')}
+              </span>
 
-            {/* Description */}
-            {task.description && (
-              <p className="text-xs text-slate-600 mt-1 line-clamp-2 leading-relaxed">
-                {task.description}
+              {/* Compact inline Progress bar */}
+              <div
+                className="flex items-center gap-1.5 min-w-[92px]"
+                title={
+                  task.totalChecklists > 0
+                    ? `Hoàn thành ${task.completedChecklists}/${task.totalChecklists} bước (${task.progressPercent}%)`
+                    : `Tiến độ ${task.progressPercent}%`
+                }
+              >
+                <div className="w-14 h-1.5 bg-slate-200 rounded-full overflow-hidden shrink-0">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${getProgressBarColor()}`}
+                    style={{ width: `${task.progressPercent}%` }}
+                  />
+                </div>
+                <span
+                  className={`text-[11px] font-extrabold tabular-nums ${
+                    isDone || task.progressPercent === 100
+                      ? 'text-emerald-600'
+                      : isBlocked
+                      ? 'text-red-600'
+                      : 'text-slate-700'
+                  }`}
+                >
+                  {task.progressPercent}%
+                </span>
+              </div>
+
+              {/* Blocker / Overdue / Attachment / Done Badges */}
+              {isBlocked && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-red-100 text-red-700 border border-red-200 whitespace-nowrap">
+                  <AlertTriangle className="w-3 h-3" /> Vướng mắc (Blocker)
+                </span>
+              )}
+              {task.isOverdue && !isDone && !isBlocked && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200 whitespace-nowrap">
+                  <AlertCircle className="w-3 h-3" /> Quá hạn
+                </span>
+              )}
+              {missingRequiredAttachment && !isDone && (
+                <span
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap"
+                  title="Bấm mở rộng để đính kèm minh chứng"
+                >
+                  <Paperclip className="w-3 h-3" /> Thiếu minh chứng
+                </span>
+              )}
+              {isDone && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap">
+                  <CheckCircle2 className="w-3 h-3" /> Đã xong
+                </span>
+              )}
+            </div>
+          </div>
+        </summary>
+
+        {/* EXPANDED BODY: Description • Badges • Blocker Callout • Attachments • SOP Checklist • Actions */}
+        <div className="px-4 pb-4 pt-3 border-t border-slate-100 space-y-3 bg-slate-50/30">
+          {/* Secondary badges & Description */}
+          <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+            <span className={`px-2 py-0.5 rounded-md uppercase tracking-wider font-extrabold ${priorityMeta.cls}`}>
+              Ưu tiên: {priorityMeta.label}
+            </span>
+            {task.taskType === 'SOP' && (
+              <span className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-md font-bold">
+                Quy trình chuẩn (SOP)
+              </span>
+            )}
+            {task.isBackup && (
+              <span className="bg-purple-50 text-purple-700 border border-purple-200 px-2 py-0.5 rounded-md font-bold">
+                Làm thay (Dự phòng)
+              </span>
+            )}
+            {task.totalChecklists > 0 && (
+              <span className="bg-slate-100 text-slate-600 px-2 py-0.5 rounded-md font-bold">
+                Bước SOP: {task.completedChecklists}/{task.totalChecklists}
+              </span>
+            )}
+          </div>
+
+          {task.description && (
+            <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-line">
+              {task.description}
+            </p>
+          )}
+
+          {/* Blocker Alert Callout if BLOCKED */}
+          {isBlocked && task.blockerReason && (
+            <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-900 flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+              <div className="flex-1">
+                <strong className="block text-[11px] font-black text-red-700 uppercase tracking-wide">
+                  Đang gặp vướng mắc (Blocker):
+                </strong>
+                <p className="mt-0.5 font-medium leading-relaxed">{task.blockerReason}</p>
+              </div>
+            </div>
+          )}
+
+          {/* Minh chứng đính kèm */}
+          <section className={`rounded-xl border p-3 ${missingRequiredAttachment ? 'border-amber-300 bg-amber-50/70' : 'border-slate-200 bg-white'}`}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                <Paperclip className="h-3.5 w-3.5 text-slate-500" />
+                Minh chứng đính kèm
+                <span className={`rounded-full px-2 py-0.5 text-[10px] ${task.requireAttachment ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'}`}>
+                  {task.requireAttachment ? 'Bắt buộc' : 'Không bắt buộc'}
+                </span>
+              </div>
+              {task.attachmentType === 'FILE' && task.attachmentName && (
+                <button type="button" onClick={() => handleDownloadTaskAttachment(task)} className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-700 hover:text-blue-900">
+                  <ExternalLink className="h-3.5 w-3.5" /> {task.attachmentName}
+                </button>
+              )}
+              {task.attachmentType === 'LINK' && task.attachmentUrl && (
+                <a href={task.attachmentUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 break-all text-[11px] font-bold text-blue-700 hover:text-blue-900">
+                  <ExternalLink className="h-3.5 w-3.5 shrink-0" /> Mở liên kết
+                </a>
+              )}
+            </div>
+            {missingRequiredAttachment && (
+              <p className="mt-1.5 text-[11px] font-semibold text-amber-800">
+                Cần đính kèm tệp hoặc liên kết Google Drive/Docs để hoàn tất công việc.
               </p>
             )}
-
-            <section className={`mt-3 rounded-xl border p-3 ${task.requireAttachment && !hasTaskAttachment(task) ? 'border-amber-300 bg-amber-50/70' : 'border-slate-200 bg-slate-50/70'}`}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
-                  <Paperclip className="h-4 w-4 text-slate-500" />
-                  Minh chứng đính kèm
-                  <span className={`rounded-full px-2 py-0.5 text-[10px] ${task.requireAttachment ? 'bg-amber-100 text-amber-800' : 'bg-slate-200 text-slate-600'}`}>
-                    {task.requireAttachment ? 'Bắt buộc' : 'Không bắt buộc'}
-                  </span>
+            {!isDone && (
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+                  {(['FILE', 'LINK'] as const).map(mode => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => updateAttachmentDraft(task, { mode })}
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
+                        (attachmentDrafts[task.id]?.mode || (task.attachmentType === 'LINK' ? 'LINK' : 'FILE')) === mode
+                          ? 'bg-white text-blue-700 shadow-2xs'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      {mode === 'FILE' ? 'Tải tệp' : 'Liên kết Drive'}
+                    </button>
+                  ))}
                 </div>
-                {task.attachmentType === 'FILE' && task.attachmentName && (
-                  <button type="button" onClick={() => handleDownloadTaskAttachment(task)} className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-700 hover:text-blue-900">
-                    <ExternalLink className="h-3.5 w-3.5" /> {task.attachmentName}
-                  </button>
-                )}
-                {task.attachmentType === 'LINK' && task.attachmentUrl && (
-                  <a href={task.attachmentUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 break-all text-[11px] font-bold text-blue-700 hover:text-blue-900">
-                    <ExternalLink className="h-3.5 w-3.5 shrink-0" /> Mở liên kết
-                  </a>
-                )}
-              </div>
-              {task.requireAttachment && !hasTaskAttachment(task) && (
-                <p className="mt-2 text-[11px] font-semibold text-amber-800">Cần đính kèm file hoặc link Google Drive/Docs để hoàn tất công việc.</p>
-              )}
-              {!isDone && (
-                <div className="mt-2.5 space-y-2">
-                  <div className="flex gap-2">
-                    {(['FILE', 'LINK'] as const).map(mode => (
-                      <button
-                        key={mode}
-                        type="button"
-                        onClick={() => updateAttachmentDraft(task, { mode })}
-                        className={`rounded-lg px-2.5 py-1 text-[10px] font-bold ${((attachmentDrafts[task.id]?.mode || (task.attachmentType === 'LINK' ? 'LINK' : 'FILE')) === mode) ? 'bg-blue-100 text-blue-800' : 'bg-white text-slate-600'}`}
-                      >
-                        {mode === 'FILE' ? 'Tải file' : 'Dùng link Drive'}
-                      </button>
-                    ))}
-                  </div>
+                <div className="flex-1 min-w-[200px]">
                   {(attachmentDrafts[task.id]?.mode || (task.attachmentType === 'LINK' ? 'LINK' : 'FILE')) === 'FILE' ? (
                     <input
                       type="file"
                       onChange={event => updateAttachmentDraft(task, { file: event.target.files?.[0] || null })}
-                      className="block w-full text-[11px] text-slate-600 file:mr-2 file:rounded-lg file:border-0 file:bg-white file:px-3 file:py-1.5 file:text-[11px] file:font-bold file:text-slate-700"
+                      className="block w-full text-[11px] text-slate-600 file:mr-2 file:rounded-lg file:border file:border-slate-200 file:bg-white file:px-2.5 file:py-1 file:text-[11px] file:font-bold file:text-slate-700"
                     />
                   ) : (
                     <input
@@ -483,156 +582,83 @@ export const EssMyTodayTasksView: React.FC = () => {
                       value={attachmentDrafts[task.id]?.link ?? task.attachmentUrl ?? ''}
                       onChange={event => updateAttachmentDraft(task, { link: event.target.value })}
                       placeholder="https://drive.google.com/..."
-                      className="form-control w-full text-xs"
+                      className="form-control form-control-sm w-full text-xs"
                     />
                   )}
-                  <button
-                    type="button"
-                    onClick={() => handleSaveTaskAttachment(task)}
-                    disabled={savingAttachmentTaskId === task.id}
-                    className="btn btn-secondary btn-sm inline-flex items-center gap-1.5"
-                  >
-                    <Upload className="h-3.5 w-3.5" />
-                    {savingAttachmentTaskId === task.id ? 'Đang lưu...' : 'Lưu minh chứng'}
-                  </button>
                 </div>
-              )}
-            </section>
-
-            {/* Blocker Alert Callout if BLOCKED */}
-            {isBlocked && task.blockerReason && (
-              <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-900 flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                <div className="flex-1">
-                  <strong className="block text-[11px] font-black text-red-700 uppercase tracking-wide">
-                    Đang gặp vướng mắc (Blocker):
-                  </strong>
-                  <p className="mt-0.5 font-medium leading-relaxed">{task.blockerReason}</p>
-                </div>
-              </div>
-            )}
-
-            {/* Dynamic Progress Bar */}
-            <div className="mt-3.5 bg-slate-50/80 p-2.5 rounded-xl border border-slate-100">
-              <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 mb-1.5">
-                <span className="flex items-center gap-1">
-                  <CheckSquare className="w-3.5 h-3.5 text-slate-400" />
-                  Tiến độ hoàn thành {task.totalChecklists > 0 ? `(${task.completedChecklists}/${task.totalChecklists} bước)` : ''}
-                </span>
-                <span
-                  className={`font-black ${
-                    isDone || task.progressPercent === 100
-                      ? 'text-emerald-600'
-                      : isBlocked
-                      ? 'text-red-600'
-                      : 'text-[#0056B3]'
-                  }`}
-                >
-                  {task.progressPercent}%
-                </span>
-              </div>
-              <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${getProgressBarColor()}`}
-                  style={{ width: `${task.progressPercent}%` }}
-                />
-              </div>
-            </div>
-
-            {/* SOP Step-by-Step Checklist */}
-            {task.checklists && task.checklists.length > 0 && (
-              <div className="mt-3.5 pt-3 border-t border-slate-100">
                 <button
                   type="button"
-                  onClick={() => toggleExpand(task.id)}
-                  className="w-full flex items-center justify-between text-xs font-black text-slate-700 hover:text-[#0056B3] transition-colors py-1 select-none"
+                  onClick={() => handleSaveTaskAttachment(task)}
+                  disabled={savingAttachmentTaskId === task.id}
+                  className="btn btn-secondary btn-sm inline-flex items-center gap-1.5"
                 >
-                  <span className="flex items-center gap-2">
-                    <ListTodo className="w-4 h-4 text-[#0056B3]" />
-                    <span>Quy trình thực hiện ({task.completedChecklists}/{task.totalChecklists} bước đã hoàn tất)</span>
-                  </span>
-                  {isExpanded ? (
-                    <ChevronUp className="w-4 h-4 text-slate-400" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-slate-400" />
-                  )}
+                  <Upload className="h-3.5 w-3.5" />
+                  {savingAttachmentTaskId === task.id ? 'Đang lưu...' : 'Lưu minh chứng'}
                 </button>
-
-                {isExpanded && (
-                  <div className="space-y-1.5 mt-2.5">
-                    {task.checklists.map((c, idx) => (
-                      <div
-                        key={c.id}
-                        onClick={() => handleToggleChecklist(task.id, c.id)}
-                        className={`flex items-center gap-3 p-2.5 rounded-xl text-xs cursor-pointer border transition-all ${
-                          c.isCompleted
-                            ? 'bg-emerald-50/50 border-emerald-100 text-slate-400'
-                            : 'bg-white border-slate-200 hover:bg-slate-50 hover:border-slate-300 text-slate-800'
-                        }`}
-                      >
-                        {/* Checkbox icon */}
-                        <div className="shrink-0">
-                          {c.isCompleted ? (
-                            <CheckSquare className="w-4 h-4 text-emerald-600" />
-                          ) : (
-                            <Square className="w-4 h-4 text-slate-400 hover:text-[#0056B3]" />
-                          )}
-                        </div>
-
-                        {/* Step order index badge */}
-                        <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">
-                          {c.stepOrder || idx + 1}
-                        </span>
-
-                        {/* Title */}
-                        <span className={`font-semibold flex-1 ${c.isCompleted ? 'line-through text-slate-400' : 'text-slate-800'}`}>
-                          {c.itemTitle}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                )}
               </div>
             )}
+          </section>
 
-            {/* Bottom Actions Row */}
-            <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-              {/* Due Date Indicator */}
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">
-                <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                <span>Hạn chót:</span>
-                <span className={`font-bold ${task.isOverdue && !isDone ? 'text-red-600' : 'text-slate-700'}`}>
-                  {task.dueDate ? new Date(task.dueDate).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' }) : 'Không có hạn'}
+          {/* SOP Step-by-Step Checklist */}
+          {task.checklists && task.checklists.length > 0 && (
+            <div className="rounded-xl border border-slate-200 bg-white p-3">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-700 mb-2">
+                <span className="flex items-center gap-1.5">
+                  <ListTodo className="w-3.5 h-3.5 text-[#0056B3]" />
+                  <span>Các bước quy trình SOP ({task.completedChecklists}/{task.totalChecklists})</span>
                 </span>
+                <span className="text-[11px] font-extrabold text-[#0056B3]">{task.progressPercent}%</span>
               </div>
-
-              {/* Blocker Action Button */}
-              {!isDone && (
-                <div className="flex items-center gap-2">
-                  {isBlocked ? (
-                    <button
-                      type="button"
-                      onClick={() => openBlockerModal(task)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-red-700 bg-red-100/70 hover:bg-red-100 rounded-xl border border-red-200 transition shadow-2xs"
-                    >
-                      <AlertTriangle className="w-3.5 h-3.5 text-red-600" />
-                      <span>Cập nhật vướng mắc</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => openBlockerModal(task)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-red-600 hover:text-white bg-red-50 hover:bg-red-600 rounded-xl border border-red-200 hover:border-red-600 transition shadow-2xs"
-                    >
-                      <span>🚨 Báo vướng mắc (Blocker)</span>
-                    </button>
-                  )}
-                </div>
-              )}
+              <div className="space-y-1.5">
+                {task.checklists.map((c, idx) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => handleToggleChecklist(task.id, c.id)}
+                    className={`w-full text-left flex items-center gap-2.5 p-2 rounded-lg text-xs cursor-pointer border transition-all ${
+                      c.isCompleted
+                        ? 'bg-emerald-50/50 border-emerald-100 text-slate-400'
+                        : 'bg-white border-slate-200 hover:bg-slate-50 hover:border-slate-300 text-slate-800'
+                    }`}
+                  >
+                    <span className="shrink-0">
+                      {c.isCompleted ? (
+                        <CheckSquare className="w-4 h-4 text-emerald-600" />
+                      ) : (
+                        <Square className="w-4 h-4 text-slate-400" />
+                      )}
+                    </span>
+                    <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">
+                      {c.stepOrder || idx + 1}
+                    </span>
+                    <span className={`font-semibold flex-1 ${c.isCompleted ? 'line-through text-slate-400' : 'text-slate-800'}`}>
+                      {c.itemTitle}
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
+
+          {/* Bottom Actions Row */}
+          {!isDone && (
+            <div className="pt-1 flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => openBlockerModal(task)}
+                className={
+                  isBlocked
+                    ? 'inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-red-700 bg-red-100/80 hover:bg-red-100 rounded-lg border border-red-200 transition'
+                    : 'inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-red-600 hover:text-white bg-red-50 hover:bg-red-600 rounded-lg border border-red-200 hover:border-red-600 transition'
+                }
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span>{isBlocked ? 'Cập nhật vướng mắc' : 'Báo vướng mắc (Blocker)'}</span>
+              </button>
+            </div>
+          )}
         </div>
-      </div>
+      </details>
     );
   };
 
@@ -650,14 +676,21 @@ export const EssMyTodayTasksView: React.FC = () => {
   }
 
   const filteredTasks = getFilteredTasks();
+  const allExpanded = filteredTasks.length > 0 && filteredTasks.every(t => expandedTasks[t.id] === true);
+  const handleToggleAllTasks = () => {
+    const nextOpen = !allExpanded;
+    const nextState: Record<number, boolean> = {};
+    filteredTasks.forEach(t => { nextState[t.id] = nextOpen; });
+    setExpandedTasks(prev => ({ ...prev, ...nextState }));
+  };
 
   return (
-    <div className="admin-page-shell min-w-0 space-y-6 animate-in fade-in duration-200">
+    <div className="admin-page-shell min-w-0 space-y-4 animate-in fade-in duration-200">
       {/* 1. STANDARDIZED PAGE HEADER */}
       <PageHeader
         icon={CheckSquare}
-        title="Việc cần làm"
-        subtitle="Theo dõi công việc, cập nhật checklist, đánh dấu hoàn thành hoặc báo vướng mắc."
+        title="Việc Hôm Nay"
+        subtitle="Bấm vào từng đầu việc để mở rộng minh chứng và các bước quy trình (SOP)."
       />
 
       {/* QUICK TO-DO INPUT */}
@@ -735,12 +768,24 @@ export const EssMyTodayTasksView: React.FC = () => {
           </button>
         </div>
 
-        <div className="text-xs font-semibold text-slate-500">
-          Hiển thị <span className="font-extrabold text-slate-800">{filteredTasks.length}</span> công việc
+        <div className="flex items-center gap-3 text-xs font-semibold text-slate-500">
+          <span>
+            Hiển thị <span className="font-extrabold text-slate-800">{filteredTasks.length}</span> công việc
+          </span>
+          {filteredTasks.length > 0 && (
+            <button
+              type="button"
+              onClick={handleToggleAllTasks}
+              aria-expanded={allExpanded}
+              className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold transition"
+            >
+              {allExpanded ? 'Thu gọn tất cả' : 'Mở rộng tất cả'}
+            </button>
+          )}
         </div>
       </div>
 
-      <div className="space-y-3">
+      <section aria-label="Danh sách việc hôm nay" className="space-y-2">
         {filteredTasks.length === 0 ? (
           <div className="bg-white rounded-lg p-8 text-center border border-dashed border-slate-200">
             <ListTodo className="w-8 h-8 text-slate-300 mx-auto mb-2" />
@@ -754,7 +799,7 @@ export const EssMyTodayTasksView: React.FC = () => {
         ) : (
           filteredTasks.map(renderTaskCard)
         )}
-      </div>
+      </section>
 
       {/* 6. MODAL BÁO CÁO VƯỚNG MẮC (BLOCKER MODAL) */}
       {blockingTask && (

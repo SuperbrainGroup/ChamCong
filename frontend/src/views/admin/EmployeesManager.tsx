@@ -15,6 +15,7 @@ import {
   getLocalTodayIso,
   getSeniorityBadgeStyle,
 } from '../../utils/seniority';
+import { formatDateVN } from '../../utils/dateFormat';
 import {
   UserCheck,
   Briefcase,
@@ -1082,7 +1083,7 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
                         {
                           key: 'terminate',
                           label: e.endDate
-                            ? `Cập nhật nghỉ việc (${new Date(e.endDate).toLocaleDateString('vi-VN')})`
+                            ? `Cập nhật nghỉ việc (${formatDateVN(e.endDate)})`
                             : 'Cho nhân viên nghỉ việc',
                           icon: <UserMinus size={14} />,
                           variant: 'danger',
@@ -1851,7 +1852,7 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
                       header: 'Ngày',
                       width: 100,
                       nowrap: true,
-                      render: (item) => <span style={{ fontWeight: 600 }}>{new Date(item.date).toLocaleDateString('vi-VN')}</span>,
+                      render: (item) => <span style={{ fontWeight: 600 }}>{formatDateVN(item.date)}</span>,
                     },
                     {
                       key: 'fund',
@@ -1910,7 +1911,7 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
                       header: 'Ngày nghỉ',
                       width: 100,
                       nowrap: true,
-                      render: (r) => <span style={{ fontWeight: 600 }}>{new Date(r.date).toLocaleDateString('vi-VN')}</span>,
+                      render: (r) => <span style={{ fontWeight: 600 }}>{formatDateVN(r.date)}</span>,
                     },
                     {
                       key: 'code',
@@ -2072,7 +2073,7 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
                     Ảnh Minh Chứng Nghỉ Phép
                   </h3>
                   <div style={{ fontSize: '12px', color: '#64748B' }}>
-                    {viewingEvidenceReq.fullName || viewingEvidenceReq.employeeCode} • Ngày: {new Date(viewingEvidenceReq.date).toLocaleDateString('vi-VN')} ({viewingEvidenceReq.code})
+                    {viewingEvidenceReq.fullName || viewingEvidenceReq.employeeCode} • Ngày: {formatDateVN(viewingEvidenceReq.date)} ({viewingEvidenceReq.code})
                   </div>
                 </div>
               </div>

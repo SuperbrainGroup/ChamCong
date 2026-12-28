@@ -4,6 +4,7 @@ import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
 import { EmployeeProfile360, EmployeeDependent, CertificateItem } from '../../types';
 import { DateInput } from '../../components/DateInput';
+import { formatDateVN } from '../../utils/dateFormat';
 import { DataTable, DataTableColumn } from '../../components/DataTable';
 import { TableActionButtons } from '../../components/TableActionButtons';
 import { SkeletonCardGrid, TabsSwitcher } from '../../components/ui/DesignPrimitives';
@@ -1144,7 +1145,7 @@ export const EmployeeProfile360Modal: React.FC<EmployeeProfile360ModalProps> = (
                         nowrap: true,
                         render: (asset) => (
                           <span className="text-gray-700">
-                            {asset.assignedDate ? new Date(asset.assignedDate).toLocaleDateString('vi-VN') : '—'}
+                            {asset.assignedDate ? formatDateVN(asset.assignedDate) : '—'}
                           </span>
                         ),
                       },

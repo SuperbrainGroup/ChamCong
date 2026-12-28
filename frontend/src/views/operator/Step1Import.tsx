@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Period, InspectionReport } from '../../types';
 import { api } from '../../api/client';
 import { Upload, FileSpreadsheet, CheckCircle2, AlertCircle, ArrowRight, UserX, Clock, Smartphone, Zap, RefreshCw } from 'lucide-react';
+import { formatDateVN } from '../../utils/dateFormat';
 
 interface Step1ImportProps {
   period: Period;
@@ -143,7 +144,7 @@ export const Step1Import: React.FC<Step1ImportProps> = ({ period, onImportSucces
             <div>
               <span style={{ fontSize: '15px', fontWeight: 800, color: '#0F172A' }}>Dữ liệu Chấm công Kỳ {String(period.month).padStart(2, '0')}/{period.year}</span>
               <div style={{ fontSize: '12px', color: '#64748B', fontWeight: 500 }}>
-                Khoảng thời gian: {new Date(period.fromDate).toLocaleDateString('vi-VN')} — {new Date(period.toDate).toLocaleDateString('vi-VN')}
+                Khoảng thời gian: {formatDateVN(period.fromDate)} — {formatDateVN(period.toDate)}
               </div>
             </div>
           </div>

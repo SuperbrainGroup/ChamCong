@@ -518,10 +518,11 @@ export const ContractsAndInsuranceManager: React.FC<ContractsAndInsuranceManager
             <div className="card-header flex items-center justify-between flex-wrap gap-3">
               {/* Ô TÌM KIẾM */}
               <div className="relative min-w-[260px] flex-1 max-w-sm">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
-                  className="form-control form-control-sm pl-8 pr-3"
+                  className="form-control form-control-sm"
+                  style={{ paddingLeft: '34px', paddingRight: '12px' }}
                   placeholder="Tìm theo số HĐ, mã NV, họ tên..."
                   value={contractSearch}
                   onChange={e => setContractSearch(e.target.value)}

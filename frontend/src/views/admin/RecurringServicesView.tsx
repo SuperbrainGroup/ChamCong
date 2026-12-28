@@ -712,7 +712,7 @@ export const RecurringServicesView: React.FC<RecurringServicesViewProps> = ({ on
 
             <select
               className="form-control"
-              style={{ height: '36px', width: '190px', fontSize: '13px' }}
+              style={{ height: '36px', width: 'auto', minWidth: '180px', fontSize: '13px' }}
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
             >
@@ -724,7 +724,7 @@ export const RecurringServicesView: React.FC<RecurringServicesViewProps> = ({ on
 
             <select
               className="form-control"
-              style={{ height: '36px', width: '140px', fontSize: '13px' }}
+              style={{ height: '36px', width: 'auto', minWidth: '155px', fontSize: '13px' }}
               value={entryTypeFilter}
               onChange={(e) => setEntryTypeFilter(e.target.value)}
             >
@@ -735,7 +735,7 @@ export const RecurringServicesView: React.FC<RecurringServicesViewProps> = ({ on
 
             <select
               className="form-control"
-              style={{ height: '36px', width: '150px', fontSize: '13px' }}
+              style={{ height: '36px', width: 'auto', minWidth: '155px', fontSize: '13px' }}
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
             >

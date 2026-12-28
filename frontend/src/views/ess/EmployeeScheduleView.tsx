@@ -4,6 +4,7 @@ import { useToast } from '../../context/ToastContext';
 import { schedulesApi } from '../../api/client';
 import { CompanyShiftConfig, WorkSchedule } from '../../types';
 import { DataTable, DataTableColumn } from '../../components/DataTable';
+import { formatDateTimeVN } from '../../utils/dateFormat';
 import { TableActionButtons } from '../../components/TableActionButtons';
 import { Skeleton } from '../../components/ui/DesignPrimitives';
 import {
@@ -1387,7 +1388,7 @@ export const EmployeeScheduleView: React.FC<EmployeeScheduleViewProps> = ({ onBa
               <div style={{ display: 'flex', justifyContent: 'space-between', padding: '10px 14px', backgroundColor: '#F8FAFC', borderRadius: '8px' }}>
                 <span style={{ color: '#64748B' }}>Thời gian đăng ký:</span>
                 <span style={{ color: '#475569' }}>
-                  {new Date(viewingSchedule.registeredAtUtc).toLocaleString('vi-VN')}
+                  {formatDateTimeVN(viewingSchedule.registeredAtUtc)}
                 </span>
               </div>
             </div>

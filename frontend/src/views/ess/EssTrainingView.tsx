@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
 import { essTrainingApi } from '../../api/client';
+import { formatDateTimeVN } from '../../utils/dateFormat';
 import {
   EssQuizLastResult,
   EssQuizQuestion,
@@ -294,7 +295,7 @@ export const EssTrainingView: React.FC = () => {
                     ({lastResult.correctCount}/{lastResult.totalQuestions} câu đúng) • Đã làm {lastResult.attemptCount} lần
                   </p>
                   <p className="text-xs text-slate-400">
-                    Nộp lần cuối: {new Date(lastResult.submittedAt).toLocaleString('vi-VN')}
+                    Nộp lần cuối: {formatDateTimeVN(lastResult.submittedAt)}
                   </p>
                 </div>
               ) : (

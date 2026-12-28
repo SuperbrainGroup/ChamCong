@@ -365,7 +365,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
   const [rangeFrom, setRangeFrom] = useState<string>(initialBounds.firstDay);
   const [rangeTo, setRangeTo] = useState<string>(initialBounds.effectiveEnd);
   const [workDate, setWorkDate] = useState<string>(todayIso);
-  const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>('ALL');
+  // Mặc định phân phạm vi theo phòng ban cho nhân sự không thuộc Ban Giám đốc / Admin / Phòng Quản Lý
+  const [selectedDepartmentId, setSelectedDepartmentId] = useState<string>(() => {
+    if (!isDirectorOrAdmin && !user?.isManagementDepartment && user?.departmentId) {
+      return String(user.departmentId);
+    }
+    return 'ALL';
+  });
+  const [showMonthlyCalendar, setShowMonthlyCalendar] = useState<boolean>(false);
 
   const [data, setData] = useState<DashboardData | null>(null);
   const [allInOne, setAllInOne] = useState<AllInOneData | null>(null);
@@ -467,6 +474,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
       const monthlyParams = new URLSearchParams();
       appendPeriodParams(monthlyParams);
       if (cid) monthlyParams.append('companyId', cid.toString());
+      if (selectedDepartmentId !== 'ALL') monthlyParams.append('departmentId', selectedDepartmentId);
 
       const allInOneParams = new URLSearchParams({
         workDate,
@@ -1116,7 +1124,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
         ariaLabel="Phân mục báo cáo Dashboard"
         activeId={activeTab}
         onChange={setActiveTab}
-        style={{ marginTop: '16px' }}
+        style={{ marginTop: '12px' }}
         tabs={[
           { id: 'overview', label: 'Tổng quan', icon: LayoutDashboard },
           { id: 'kpi', label: 'Hiệu Suất & KPI Nhân Viên', icon: Target },
@@ -1125,7 +1133,50 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
         ]}
       />
 
-      {/* 2. EXECUTIVE HEALTH SCORECARD (4 THẺ ĐÈN GIAO THÔNG XANH / VÀNG / ĐỎ — NHÌN LÀ ĐÁNH GIÁ NGAY) */}
+      {/* 1.6. THANH CHUYỂN NHANH PHẠM VI PHÒNG BAN */}
+      {allInOne?.departments && allInOne.departments.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 bg-white rounded-xl border border-slate-200 px-3 py-2 shadow-2xs">
+          <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500 mr-1 whitespace-nowrap">
+            Phạm vi phòng ban:
+          </span>
+          {(isDirectorOrAdmin || user?.isManagementDepartment || user?.role === 'HR') && (
+            <button
+              type="button"
+              onClick={() => setSelectedDepartmentId('ALL')}
+              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition whitespace-nowrap ${
+                selectedDepartmentId === 'ALL'
+                  ? 'bg-[#0056B3] text-white shadow-2xs'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+              }`}
+            >
+              Toàn đơn vị
+            </button>
+          )}
+          {allInOne.departments.map((d) => {
+            const isSelected = selectedDepartmentId === String(d.id);
+            const isMyDept = user?.departmentId === d.id;
+            return (
+              <button
+                key={d.id}
+                type="button"
+                onClick={() => setSelectedDepartmentId(String(d.id))}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition whitespace-nowrap ${
+                  isSelected
+                    ? 'bg-[#0056B3] text-white shadow-2xs'
+                    : isMyDept
+                    ? 'bg-blue-50 text-[#0056B3] border border-blue-200 hover:bg-blue-100'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                }`}
+              >
+                {d.name}
+                {isMyDept ? ' (Của tôi)' : ''}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* 2. EXECUTIVE HEALTH SCORECARD (4 MỨC CẢNH BÁO: ỔN ĐỊNH / NHẮC VIỆC / CẦN XỬ LÝ / KHẨN) */}
       {loading && !data && !allInOne ? (
         <DashboardTabSkeleton cards={4} label="Đang tải dữ liệu Tổng quan điều hành..." />
       ) : (
@@ -1135,25 +1186,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
             const attTone = onTimeRateVal >= 90
               ? { label: 'Ổn định', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', border: 'border-emerald-200/80', num: 'text-emerald-700' }
               : onTimeRateVal >= 80
-                ? { label: 'Cần lưu ý', cls: 'bg-amber-50 text-amber-800 border-amber-200', border: 'border-amber-300', num: 'text-amber-700' }
-                : { label: 'Cảnh báo', cls: 'bg-rose-50 text-rose-700 border-rose-200', border: 'border-rose-300', num: 'text-rose-700' };
+                ? { label: 'Nhắc việc', cls: 'bg-blue-50 text-[#0056B3] border-blue-200', border: 'border-blue-300', num: 'text-[#0056B3]' }
+                : { label: 'Khẩn', cls: 'bg-rose-50 text-rose-700 border-rose-200', border: 'border-rose-300', num: 'text-rose-700' };
 
             const overdueT = allInOne?.projectsAndTasks.overdueTasks ?? 0;
             const blockedT = taskBreakdown?.blocked ?? 0;
             const workTone = doneRate >= 80 && blockedT === 0 && overdueT === 0
-              ? { label: 'Đúng tiến độ', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', border: 'border-emerald-200/80', num: 'text-[#0056B3]' }
-              : doneRate >= 60 && blockedT <= 2
-                ? { label: 'Cần theo dõi', cls: 'bg-amber-50 text-amber-800 border-amber-200', border: 'border-amber-300', num: 'text-amber-700' }
-                : { label: 'Có điểm nghẽn', cls: 'bg-rose-50 text-rose-700 border-rose-200', border: 'border-rose-300', num: 'text-rose-700' };
+              ? { label: 'Ổn định', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', border: 'border-emerald-200/80', num: 'text-[#0056B3]' }
+              : overdueT > 0 || blockedT > 0
+                ? { label: 'Khẩn', cls: 'bg-rose-50 text-rose-700 border-rose-200', border: 'border-rose-300', num: 'text-rose-700' }
+                : { label: 'Cần xử lý', cls: 'bg-amber-50 text-amber-800 border-amber-200', border: 'border-amber-300', num: 'text-amber-700' };
 
             const svcOverdue = allInOne?.modulePulse?.recurringServices?.overdueCount ?? queues?.overdueServices ?? 0;
             const svcDueSoon = allInOne?.modulePulse?.recurringServices?.dueSoonCount ?? queues?.dueSoonServices ?? 0;
             const svcMonthTotal = allInOne?.modulePulse?.recurringServices?.monthExpenseTotal ?? 0;
             const costTone = svcOverdue > 0
-              ? { label: `${svcOverdue} quá hạn`, cls: 'bg-rose-50 text-rose-700 border-rose-200', border: 'border-rose-300' }
+              ? { label: `Khẩn · ${svcOverdue} quá hạn`, cls: 'bg-rose-50 text-rose-700 border-rose-200', border: 'border-rose-300' }
               : svcDueSoon > 0
-                ? { label: `${svcDueSoon} sắp tới hạn`, cls: 'bg-amber-50 text-amber-800 border-amber-200', border: 'border-amber-300' }
+                ? { label: `Nhắc việc · ${svcDueSoon} sắp hạn`, cls: 'bg-blue-50 text-[#0056B3] border-blue-200', border: 'border-blue-300' }
                 : { label: 'Ổn định', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', border: 'border-slate-200' };
+
+            const urgentCount = svcOverdue + (queues?.readyForDirectorOffboardings ?? 0) + (queues?.atRiskAssets ?? 0);
+            const actionCount =
+              (queues?.pendingLeaves ?? kpis?.pendingLeaves ?? 0) +
+              (queues?.pendingRegularizations ?? kpis?.pendingRegularizations ?? 0) +
+              (queues?.pendingFormSubmissions ?? 0) +
+              (queues?.pendingDevices ?? kpis?.pendingDevices ?? 0) +
+              (queues?.pendingDeliverables ?? 0) +
+              (queues?.pendingOffboardings ?? 0);
+            const reminderCount = svcDueSoon + (queues?.expiringContracts ?? 0);
+            const alertCardTone = urgentCount > 0
+              ? { label: 'Khẩn', cls: 'bg-rose-100 text-rose-700 border-rose-300', cardCls: 'bg-rose-50/50 border-rose-300', numCls: 'text-rose-700', titleCls: 'text-rose-900', iconCls: 'bg-rose-100 border-rose-300 text-rose-700' }
+              : actionCount > 0
+                ? { label: 'Cần xử lý', cls: 'bg-amber-100 text-amber-800 border-amber-300', cardCls: 'bg-amber-50/60 border-amber-300', numCls: 'text-amber-700', titleCls: 'text-amber-900', iconCls: 'bg-amber-100 border-amber-300 text-amber-700' }
+                : reminderCount > 0
+                  ? { label: 'Nhắc việc', cls: 'bg-blue-100 text-[#0056B3] border-blue-300', cardCls: 'bg-blue-50/40 border-blue-200', numCls: 'text-[#0056B3]', titleCls: 'text-blue-900', iconCls: 'bg-blue-100 border-blue-200 text-[#0056B3]' }
+                  : { label: 'Ổn định', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200', cardCls: 'bg-white border-slate-200', numCls: 'text-slate-900', titleCls: 'text-slate-500', iconCls: 'bg-slate-50 border-slate-200 text-slate-400' };
 
             return (
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
@@ -1225,7 +1293,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                   <div className="mt-2.5 pt-2 border-t border-slate-100 text-[11px] text-slate-500 flex items-center justify-between">
                     <span>
                       Quá hạn: <strong className={overdueT > 0 ? 'text-rose-600' : 'text-slate-800'}>{overdueT}</strong> ·{' '}
-                      Blocker: <strong className={blockedT > 0 ? 'text-rose-600' : 'text-slate-800'}>{blockedT}</strong> ·{' '}
+                      Vướng mắc: <strong className={blockedT > 0 ? 'text-rose-600' : 'text-slate-800'}>{blockedT}</strong> ·{' '}
                       DA chạy: <strong>{allInOne?.projectsAndTasks.activeProjects ?? 0}</strong>
                     </span>
                     <span className="text-[10px] text-slate-400">Chuẩn ≥80%</span>
@@ -1284,22 +1352,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                       setTimeout(() => scrollToSection('dash-alerts'), 60);
                     }
                   }}
-                  className={`rounded-2xl border p-4 shadow-2xs flex flex-col justify-between cursor-pointer transition hover:shadow-md ${totalAlerts > 0 ? 'bg-amber-50/70 border-amber-300' : 'bg-white border-slate-200'
-                    }`}
+                  className={`rounded-2xl border p-4 shadow-2xs flex flex-col justify-between cursor-pointer transition hover:shadow-md ${alertCardTone.cardCls}`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <div className="flex items-center gap-2">
-                        <span className={`text-[11px] font-extrabold uppercase tracking-wider ${totalAlerts > 0 ? 'text-amber-900' : 'text-slate-500'}`}>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className={`text-[11px] font-extrabold uppercase tracking-wider ${alertCardTone.titleCls}`}>
                           Cần Xử Lý & Phê Duyệt
                         </span>
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${alertCardTone.cls}`}>
+                          {alertCardTone.label}
+                        </span>
                       </div>
-                      <div className={`text-2xl font-black mt-1.5 ${totalAlerts > 0 ? 'text-amber-700' : 'text-slate-900'}`}>
+                      <div className={`text-2xl font-black mt-1.5 ${alertCardTone.numCls}`}>
                         {totalAlerts}
                         <span className="text-xs font-semibold text-slate-500 ml-1.5">đầu mục</span>
                       </div>
                     </div>
-                    <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${totalAlerts > 0 ? 'bg-amber-100 border-amber-300 text-amber-700' : 'bg-slate-50 border-slate-200 text-slate-400'}`}>
+                    <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${alertCardTone.iconCls}`}>
                       <BellRing className="w-4 h-4" />
                     </div>
                   </div>
@@ -1386,67 +1456,70 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
             </div>
           )}
 
-          {/* TAB 1: ĐIỀU HÀNH & LỊCH THÁNG HỢP NHẤT (MẶC ĐỊNH — SẠCH, TẬP TRUNG, KHÔNG RỐI CHART) */}
+          {/* TAB 1: ĐIỀU HÀNH — ƯU TIÊN TRUNG TÂM PHÊ DUYỆT & CẢNH BÁO LÊN ĐẦU, LỊCH THÁNG THU GỌN PHÍA DƯỚI */}
           {activeTab === 'overview' && (
-            <div className="space-y-5">
-              {/* 1) LỊCH ĐIỀU HÀNH THÁNG HỢP NHẤT (SINH NHẬT · DỊCH VỤ TỚI HẠN · HỢP ĐỒNG HẾT HẠN · DỰ ÁN · PART-TIME) */}
-              <ExecutiveMonthlyCalendar
-                companyId={selectedCompany?.id}
-                initialMonth={selectedMonth}
-                initialYear={selectedYear}
-                onNavigate={onNavigate}
-                onOpenProfile={(empId) => setProfileModalEmpId(empId)}
-              />
-
-              {/* 2) HÀNG ĐỢI CẦN XỬ LÝ NGAY + RỦI RO TRỌNG ĐIỂM */}
+            <div className="space-y-4">
+              {/* 1) HÀNG ĐỢI CẦN XỬ LÝ NGAY + RỦI RO TRỌNG ĐIỂM (LUÔN HIỂN THỊ NGAY TRÊN MÀN HÌNH ĐẦU) */}
               <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
                 {/* Cột trái (7 cột): Trung tâm Phê duyệt 1 chạm */}
                 <section id="dash-alerts" className="xl:col-span-7 bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-2xs flex flex-col justify-between">
                   <div>
-                    <div className="flex items-center justify-between mb-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                       <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
                         <BellRing className="w-4 h-4 text-amber-600" />
-                        Trung tâm Phê duyệt & Cảnh báo Cần Xử Lý
+                        Trung tâm Phê duyệt & Cảnh báo
                       </h3>
-                      <span className="text-xs text-slate-500">Bấm vào từng thẻ để mở xử lý ngay</span>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-extrabold">
+                        <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">Khẩn</span>
+                        <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200">Cần xử lý</span>
+                        <span className="px-2 py-0.5 rounded-full bg-blue-50 text-[#0056B3] border border-blue-200">Nhắc việc</span>
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">Ổn định</span>
+                      </div>
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                       {[
                         {
                           title: 'Dịch vụ quá hạn / sắp hạn',
                           count: (queues?.overdueServices ?? 0) + (queues?.dueSoonServices ?? 0),
                           sub: (queues?.overdueServices ?? 0) > 0 ? `${queues?.overdueServices} quá hạn` : undefined,
+                          severity: (queues?.overdueServices ?? 0) > 0 ? 'URGENT' : (queues?.dueSoonServices ?? 0) > 0 ? 'REMINDER' : 'STABLE',
                           view: 'admin-recurring-services',
                         },
                         {
                           title: 'Hạng mục DA chờ nghiệm thu',
                           count: queues?.pendingDeliverables ?? 0,
+                          severity: (queues?.pendingDeliverables ?? 0) > 0 ? 'ACTION' : 'STABLE',
                           view: '__DASH_KPI__',
                         },
                         {
                           title: 'Hợp đồng sắp hết hạn (30N)',
                           count: queues?.expiringContracts ?? 0,
+                          severity: (queues?.expiringContracts ?? 0) > 0 ? 'REMINDER' : 'STABLE',
                           view: 'admin-contracts-insurance',
                         },
                         {
                           title: 'Đơn nghỉ phép chờ duyệt',
                           count: queues?.pendingLeaves ?? kpis?.pendingLeaves ?? 0,
+                          severity: (queues?.pendingLeaves ?? kpis?.pendingLeaves ?? 0) > 0 ? 'ACTION' : 'STABLE',
                           view: 'admin-leave',
                         },
                         {
                           title: 'Giải trình công chờ duyệt',
                           count: queues?.pendingRegularizations ?? kpis?.pendingRegularizations ?? 0,
+                          severity: (queues?.pendingRegularizations ?? kpis?.pendingRegularizations ?? 0) > 0 ? 'ACTION' : 'STABLE',
                           view: 'admin-regularization',
                         },
                         {
                           title: 'Phiếu chờ xác nhận ký',
                           count: queues?.pendingFormSubmissions ?? 0,
+                          severity: (queues?.pendingFormSubmissions ?? 0) > 0 ? 'ACTION' : 'STABLE',
                           view: 'admin-forms',
                         },
                         {
                           title: 'Thiết bị / MAC chờ duyệt',
                           count: queues?.pendingDevices ?? kpis?.pendingDevices ?? 0,
+                          severity: (queues?.pendingDevices ?? kpis?.pendingDevices ?? 0) > 0 ? 'ACTION' : 'STABLE',
                           view: 'admin-hr-attendance',
                         },
                         {
@@ -1455,14 +1528,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                           sub: queues?.readyForDirectorOffboardings
                             ? `${queues.readyForDirectorOffboardings} chờ GĐ`
                             : undefined,
+                          severity: (queues?.readyForDirectorOffboardings ?? 0) > 0 ? 'URGENT' : (queues?.pendingOffboardings ?? 0) > 0 ? 'ACTION' : 'STABLE',
                           view: 'admin-offboarding',
                         },
                         {
                           title: 'Tài sản cần thu hồi',
                           count: queues?.atRiskAssets ?? 0,
+                          severity: (queues?.atRiskAssets ?? 0) > 0 ? 'URGENT' : 'STABLE',
                           view: isDirectorOrAdmin ? '__DASH_ASSETS__' : 'admin-assets',
                         },
-                      ].map((card) => (
+                      ].map((card) => {
+                        const sevMeta =
+                          card.severity === 'URGENT'
+                            ? { label: 'Khẩn', badgeCls: 'bg-rose-100 text-rose-700 border-rose-200', boxCls: 'bg-rose-50/45 border-rose-200 hover:border-rose-400', numCls: 'text-rose-700' }
+                            : card.severity === 'ACTION'
+                            ? { label: 'Cần xử lý', badgeCls: 'bg-amber-100 text-amber-800 border-amber-200', boxCls: 'bg-amber-50/40 border-amber-200 hover:border-amber-400', numCls: 'text-amber-700' }
+                            : card.severity === 'REMINDER'
+                            ? { label: 'Nhắc việc', badgeCls: 'bg-blue-100 text-[#0056B3] border-blue-200', boxCls: 'bg-blue-50/35 border-blue-200 hover:border-blue-400', numCls: 'text-[#0056B3]' }
+                            : { label: 'Ổn định', badgeCls: 'bg-emerald-50 text-emerald-700 border-emerald-200', boxCls: 'bg-slate-50/60 border-slate-200 hover:border-slate-300', numCls: 'text-slate-900' };
+
+                        return (
                         <button
                           key={card.title}
                           type="button"
@@ -1476,23 +1561,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                               onNavigate(card.view);
                             }
                           }}
-                          className={`text-left p-3.5 rounded-xl border transition hover:shadow-sm flex flex-col justify-between gap-2 ${card.count > 0
-                              ? 'bg-amber-50/40 border-amber-200 hover:border-amber-400'
-                              : 'bg-slate-50/60 border-slate-200 hover:border-slate-300'
-                            }`}
+                          className={`text-left p-3 rounded-xl border transition hover:shadow-sm flex flex-col justify-between gap-2 ${sevMeta.boxCls}`}
                         >
                           <div className="flex items-start justify-between gap-1.5">
                             <span className="text-xs font-bold text-slate-700 leading-snug">{card.title}</span>
                             <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                           </div>
-                          <div className="flex items-baseline justify-between">
-                            <span className={`text-2xl font-black ${card.count > 0 ? 'text-amber-700' : 'text-slate-900'}`}>
+                          <div className="flex items-center justify-between gap-1">
+                            <span className={`text-xl font-black ${sevMeta.numCls}`}>
                               {card.count}
                             </span>
-                            {card.sub && <span className="text-[11px] font-extrabold text-rose-600">{card.sub}</span>}
+                            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold border whitespace-nowrap ${sevMeta.badgeCls}`}>
+                              {card.sub ? `${sevMeta.label} · ${card.sub}` : sevMeta.label}
+                            </span>
                           </div>
                         </button>
-                      ))}
+                      );
+                      })}
                     </div>
                   </div>
                 </section>
@@ -1594,6 +1679,53 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onNavigate }) =>
                     )}
                   </div>
                 </section>
+              </div>
+
+              {/* 2) LỊCH ĐIỀU HÀNH THÁNG HỢP NHẤT — THU GỌN MẶC ĐỊNH ĐỂ KHÔNG ĐẨY KHU PHÊ DUYỆT XUỐNG DƯỚI */}
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+                <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70 border-b border-slate-200/80">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-100 text-[#0056B3] flex items-center justify-center shrink-0">
+                      <CalendarDays className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-extrabold text-slate-900 leading-tight">
+                        Lịch Điều Hành Tháng {selectedMonth}/{selectedYear}
+                      </h3>
+                      <p className="text-[11px] text-slate-500">
+                        Sinh nhật · Dịch vụ tới hạn · Hợp đồng hết hạn · Hạn dự án
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowMonthlyCalendar((prev) => !prev)}
+                    aria-expanded={showMonthlyCalendar}
+                    className="btn btn-secondary btn-sm inline-flex items-center gap-1.5 text-xs font-bold"
+                  >
+                    {showMonthlyCalendar ? (
+                      <>
+                        <ChevronUp size={14} /> Thu gọn lịch tháng
+                      </>
+                    ) : (
+                      <>
+                        <ChevronDown size={14} /> Mở rộng lịch tháng
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {showMonthlyCalendar && (
+                  <div className="p-3 sm:p-4">
+                    <ExecutiveMonthlyCalendar
+                      companyId={selectedCompany?.id}
+                      initialMonth={selectedMonth}
+                      initialYear={selectedYear}
+                      onNavigate={onNavigate}
+                      onOpenProfile={(empId) => setProfileModalEmpId(empId)}
+                    />
+                  </div>
+                )}
               </div>
             </div>
           )}

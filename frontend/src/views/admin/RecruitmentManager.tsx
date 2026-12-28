@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { formatDateVN, formatDateTimeVN } from '../../utils/dateFormat';
 import {
   UserPlus,
   Plus,
@@ -1351,7 +1352,7 @@ export const RecruitmentManager: React.FC<RecruitmentManagerProps> = ({ onBack }
                     </div>
                     <div style={{ fontSize: '11px', color: '#64748B', marginTop: '2px' }}>
                       {c.gender ? `${c.gender} • ` : ''}
-                      {c.dateOfBirth ? `${new Date(c.dateOfBirth).toLocaleDateString('vi-VN')} ` : ''}
+                      {c.dateOfBirth ? `${formatDateVN(c.dateOfBirth)} ` : ''}
                       {c.expectedSalary ? `• Lương: ${c.expectedSalary.toLocaleString('vi-VN')} đ` : ''}
                     </div>
                   </div>
@@ -2198,7 +2199,7 @@ export const RecruitmentManager: React.FC<RecruitmentManagerProps> = ({ onBack }
                             VÒNG {item.roundNumber}
                           </span>
                           <span style={{ fontSize: '13px', color: '#334155', fontWeight: 600 }}>
-                            {new Date(item.scheduledAt).toLocaleString('vi-VN')}
+                            {formatDateTimeVN(item.scheduledAt)}
                           </span>
                           {item.interviewerName && (
                             <span style={{ fontSize: '12px', color: '#64748B' }}>

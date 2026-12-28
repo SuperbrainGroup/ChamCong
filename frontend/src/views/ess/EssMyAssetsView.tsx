@@ -4,6 +4,7 @@ import { useToast } from '../../context/ToastContext';
 import { PageHeader } from '../../components/PageHeader';
 import { EmptyState, SkeletonCardGrid } from '../../components/ui/DesignPrimitives';
 import { CalendarDays, Laptop, Package, Smartphone, UserRound } from 'lucide-react';
+import { formatDateVN } from '../../utils/dateFormat';
 
 interface HeldAsset {
   id: number;
@@ -110,12 +111,12 @@ export const EssMyAssetsView: React.FC = () => {
                   </div>
                   <div>
                     <dt className="flex items-center gap-1 text-slate-500"><CalendarDays className="h-3.5 w-3.5" /> Ngày bàn giao</dt>
-                    <dd className="mt-1 font-semibold text-slate-800">{asset.assignedDate ? new Date(asset.assignedDate).toLocaleDateString('vi-VN') : '—'}</dd>
+                    <dd className="mt-1 font-semibold text-slate-800">{asset.assignedDate ? formatDateVN(asset.assignedDate) : '—'}</dd>
                   </div>
                   {asset.warrantyUntil && (
                     <div>
                       <dt className="text-slate-500">Bảo hành / hết hạn</dt>
-                      <dd className="mt-1 font-semibold text-slate-800">{new Date(asset.warrantyUntil).toLocaleDateString('vi-VN')}</dd>
+                      <dd className="mt-1 font-semibold text-slate-800">{formatDateVN(asset.warrantyUntil)}</dd>
                     </div>
                   )}
                   {asset.specifications && (

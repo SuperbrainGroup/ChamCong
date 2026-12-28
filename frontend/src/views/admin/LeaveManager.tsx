@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { LeaveRequest, LeaveFund, LeaveLedgerItem, Employee, AttendanceCode, UserRequestItem, Period } from '../../types';
 import { api, requestsApi } from '../../api/client';
+import { formatDateVN, formatDateTimeVN, formatDateRangeVN } from '../../utils/dateFormat';
 import {
   FileText,
   Plus,
@@ -243,7 +244,7 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
     const confirmed = await toast.confirm({
       title: isAppr ? 'Xóa đơn nghỉ phép đã duyệt' : 'Xóa đơn xin nghỉ phép',
       message: isAppr
-        ? `Bạn có chắc muốn xóa đơn nghỉ phép của nhân viên ${req.fullName || req.employeeCode} (${req.fromDate}${req.fromDate !== req.toDate ? ' đến ' + req.toDate : ''})?\n\nDo đơn này đã được duyệt trước đó, hệ thống sẽ tự động thu hồi ngày nghỉ và hoàn trả lại ${req.daysRequested} ngày vào quỹ phép năm cho nhân viên.`
+        ? `Bạn có chắc muốn xóa đơn nghỉ phép của nhân viên ${req.fullName || req.employeeCode} (${formatDateRangeVN(req.fromDate, req.toDate)})?\n\nDo đơn này đã được duyệt trước đó, hệ thống sẽ tự động thu hồi ngày nghỉ và hoàn trả lại ${req.daysRequested} ngày vào quỹ phép năm cho nhân viên.`
         : `Bạn có chắc chắn muốn xóa đơn xin nghỉ phép này của nhân viên ${req.fullName || req.employeeCode}?`,
       confirmText: 'Xác nhận xóa',
       type: 'danger'
@@ -712,10 +713,10 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                   return (
                     <div style={{ fontSize: '12px', color: '#334155' }}>
                       <div>
-                        <strong>{req.fromDate}</strong>
+                        <strong>{formatDateVN(req.fromDate)}</strong>
                         {req.fromDate !== req.toDate && (
                           <span>
-                            {' '}→ <strong>{req.toDate}</strong>
+                            {' '}→ <strong>{formatDateVN(req.toDate)}</strong>
                           </span>
                         )}
                       </div>
@@ -825,8 +826,7 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                       <div style={{ color: '#0F172A', fontWeight: 600, marginBottom: '2px' }}>HCNS: {req.hrNote}</div>
                     )}
                     <div>
-                      {new Date(req.createdAt).toLocaleDateString('vi-VN')}{' '}
-                      {new Date(req.createdAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                      {formatDateTimeVN(req.createdAt)}
                     </div>
                   </div>
                 ),
@@ -1001,7 +1001,7 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                 header: 'Ngày nghỉ',
                 width: 120,
                 nowrap: true,
-                render: (r) => <span style={{ fontWeight: 600, color: '#334155' }}>{new Date(r.date).toLocaleDateString('vi-VN')}</span>,
+                render: (r) => <span style={{ fontWeight: 600, color: '#334155' }}>{formatDateVN(r.date)}</span>,
               },
               {
                 key: 'leaveCode',
@@ -1897,7 +1897,7 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                       header: 'Ngày',
                       width: 100,
                       nowrap: true,
-                      render: (item) => <span style={{ fontWeight: 600, color: '#334155' }}>{new Date(item.date).toLocaleDateString('vi-VN')}</span>,
+                      render: (item) => <span style={{ fontWeight: 600, color: '#334155' }}>{formatDateVN(item.date)}</span>,
                     },
                     {
                       key: 'fund',
@@ -2071,7 +2071,7 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <span style={{ color: '#64748B', fontSize: '12px' }}>Thời gian xin nghỉ:</span>
                   <span style={{ fontWeight: 700, color: '#0056B3' }}>
-                    {selectedRequestForDecision.fromDate}{selectedRequestForDecision.fromDate !== selectedRequestForDecision.toDate ? ` → ${selectedRequestForDecision.toDate}` : ''}
+                    {formatDateRangeVN(selectedRequestForDecision.fromDate, selectedRequestForDecision.toDate)}
                     <span style={{ color: '#16A34A', marginLeft: '6px' }}>({selectedRequestForDecision.daysRequested} ngày)</span>
                   </span>
                 </div>
@@ -2242,7 +2242,7 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                     Ảnh Minh Chứng Nghỉ Phép
                   </h3>
                   <div style={{ fontSize: '12px', color: '#64748B', marginTop: '2px' }}>
-                    {viewingEvidenceReq.fullName || viewingEvidenceReq.employeeCode} ({viewingEvidenceReq.employeeCode}) • Ngày nghỉ: {viewingEvidenceReq.fromDate}{viewingEvidenceReq.toDate !== viewingEvidenceReq.fromDate ? ` → ${viewingEvidenceReq.toDate}` : ''}
+                    {viewingEvidenceReq.fullName || viewingEvidenceReq.employeeCode} ({viewingEvidenceReq.employeeCode}) • Ngày nghỉ: {formatDateRangeVN(viewingEvidenceReq.fromDate, viewingEvidenceReq.toDate)}
                   </div>
                 </div>
               </div>

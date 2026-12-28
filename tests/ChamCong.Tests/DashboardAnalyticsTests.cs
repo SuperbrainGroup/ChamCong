@@ -422,4 +422,45 @@ public class DashboardAnalyticsTests
         Assert.True(summary.GetProperty("avgKpiScore").GetDouble() > 0);
         Assert.Equal(3, root.GetProperty("employees").GetArrayLength());
     }
+
+    [Fact]
+    public async Task GetMonthlyOverview_FiltersEmployeesByDepartmentId()
+    {
+        using var db = CreateInMemoryDb();
+        await SeedFullScenarioAsync(db);
+
+        var today = DateTime.Today;
+        db.Departments.Add(new Department { Id = 99, CompanyId = 1, Name = "Kế toán" });
+        db.Employees.Add(new Employee
+        {
+            Id = 299,
+            CompanyId = 1,
+            DepartmentId = 99,
+            EmployeeCode = "KT99",
+            FullName = "Nhân viên Kế toán",
+            StartDate = today.AddMonths(-6),
+            EmploymentStatus = "OFFICIAL"
+        });
+        await db.SaveChangesAsync();
+
+        var controller = CreateController(db, userId: 1, role: "Admin", companyId: 1);
+
+        var dept99Res = await controller.GetMonthlyOverview(
+            companyId: 1, month: today.Month, year: today.Year, departmentId: 99, ct: CancellationToken.None);
+        var ok = Assert.IsType<OkObjectResult>(dept99Res);
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(ok.Value));
+        Assert.Equal(1, doc.RootElement.GetProperty("kpis").GetProperty("totalEmployees").GetInt32());
+    }
+
+    [Fact]
+    public void DirectorAssistantController_RequiresDirectorPolicy()
+    {
+        var authorizeAttr = typeof(DirectorAssistantController)
+            .GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), inherit: true)
+            .Cast<Microsoft.AspNetCore.Authorization.AuthorizeAttribute>()
+            .FirstOrDefault();
+
+        Assert.NotNull(authorizeAttr);
+        Assert.Equal("RequireDirector", authorizeAttr!.Policy);
+    }
 }

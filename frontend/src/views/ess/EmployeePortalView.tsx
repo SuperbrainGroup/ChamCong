@@ -14,6 +14,7 @@ import {
   api
 } from '../../api/client';
 import { EmployeeProfile360Modal } from '../admin/EmployeeProfile360Modal';
+import { formatDateVN } from '../../utils/dateFormat';
 import type {
   PunchState,
   UserRequestItem,
@@ -1958,7 +1959,7 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
                         </span>
                       </div>
                       <div style={{ fontSize: 12, color: '#64748B' }}>
-                        Thời gian: <strong>{req.fromDate}</strong> {req.toDate !== req.fromDate ? `đến ${req.toDate}` : ''} ({req.daysRequested} ngày)
+                        Thời gian: <strong>{formatDateVN(req.fromDate)}</strong> {req.toDate !== req.fromDate ? `đến ${formatDateVN(req.toDate)}` : ''} ({req.daysRequested} ngày)
                       </div>
                       <div style={{ fontSize: 12, color: '#475569' }}>
                         Lý do: {req.reason}

@@ -4,6 +4,7 @@ import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { Download, Lock, Unlock, CheckCircle, AlertCircle, FileSpreadsheet, ShieldCheck } from 'lucide-react';
+import { formatDateTimeVN } from '../../utils/dateFormat';
 
 interface Step4ExportCloseProps {
   period: Period;
@@ -189,7 +190,7 @@ export const Step4ExportClose: React.FC<Step4ExportCloseProps> = ({ period, onPe
               </div>
               <div style={{ fontSize: '13px', color: 'var(--neutral-700)' }}>
                 Chốt bởi: <strong>{period.closedBy}</strong> vào lúc{' '}
-                <strong>{period.closedAt ? new Date(period.closedAt).toLocaleString('vi-VN') : '-'}</strong>.
+                <strong>{period.closedAt ? formatDateTimeVN(period.closedAt) : '-'}</strong>.
                 Mọi thao tác nạp lại file, tính công lại hoặc chỉnh sửa đã bị khóa để bảo đảm số liệu lương.
               </div>
 

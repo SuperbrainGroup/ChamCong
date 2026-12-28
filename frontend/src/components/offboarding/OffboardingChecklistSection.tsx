@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { api } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { OffboardingChecklist, OffboardingChecklistAttachment } from '../../types';
+import { formatDateTimeVN } from '../../utils/dateFormat';
 import {
   Laptop,
   FolderLock,
@@ -405,14 +406,14 @@ export const OffboardingChecklistSection: React.FC<Props> = ({
                               {item.handoverConfirmedByName && (
                                 <div style={{ fontSize: '11px', color: '#0369A1' }}>
                                   ✓ Người nhận tiếp nhận: <strong>{item.handoverConfirmedByName}</strong>{' '}
-                                  {item.handoverConfirmedAt && `(${new Date(item.handoverConfirmedAt).toLocaleString('vi-VN')})`}
+                                  {item.handoverConfirmedAt && `(${formatDateTimeVN(item.handoverConfirmedAt)})`}
                                   {item.handoverNote && ` — "${item.handoverNote}"`}
                                 </div>
                               )}
                               {item.confirmedByName && (
                                 <div style={{ fontSize: '11px', color: '#15803D' }}>
                                   ✓ HR chốt xác nhận: <strong>{item.confirmedByName}</strong>{' '}
-                                  {item.confirmedAt && `(${new Date(item.confirmedAt).toLocaleString('vi-VN')})`}
+                                  {item.confirmedAt && `(${formatDateTimeVN(item.confirmedAt)})`}
                                 </div>
                               )}
                             </div>

@@ -4,6 +4,7 @@ import { api } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { AlertTriangle, Download, ArrowRight } from 'lucide-react';
 import { DataTable, DataTableColumn } from '../../components/DataTable';
+import { formatDateVN } from '../../utils/dateFormat';
 import { TableActionButtons } from '../../components/TableActionButtons';
 
 interface Step2WarningsProps {
@@ -240,7 +241,7 @@ export const Step2Warnings: React.FC<Step2WarningsProps> = ({ period, onNextStep
                 header: 'Ngày công',
                 align: 'center',
                 nowrap: true,
-                render: (item) => <span style={{ fontWeight: 600 }}>{new Date(item.date).toLocaleDateString('vi-VN')}</span>,
+                render: (item) => <span style={{ fontWeight: 600 }}>{formatDateVN(item.date)}</span>,
               },
               {
                 key: 'time',
@@ -368,7 +369,7 @@ export const Step2Warnings: React.FC<Step2WarningsProps> = ({ period, onNextStep
                   fontSize: '13px'
                 }}>
                   <div><strong>Nhân viên:</strong> {selectedItem.fullName} ({selectedItem.employeeCode})</div>
-                  <div><strong>Ngày:</strong> {new Date(selectedItem.date).toLocaleDateString('vi-VN')}</div>
+                  <div><strong>Ngày:</strong> {formatDateVN(selectedItem.date)}</div>
                   <div><strong>Giờ vào - ra:</strong> {selectedItem.inTime || '--:--:--'} → {selectedItem.outTime || '--:--:--'}</div>
                   {selectedItem.warnings && (
                     <div style={{ color: 'var(--warning-text)', marginTop: '4px' }}>

@@ -4,6 +4,7 @@ import { useToast } from '../../context/ToastContext';
 import { CalendarDay, AttendanceCode } from '../../types';
 import { api } from '../../api/client';
 import { DateInput } from '../../components/DateInput';
+import { formatDateVN } from '../../utils/dateFormat';
 import { PageHeader } from '../../components/PageHeader';
 import { DataTable, DataTableColumn } from '../../components/DataTable';
 import { TableActionButtons } from '../../components/TableActionButtons';
@@ -185,7 +186,7 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
       });
 
       const savedDate = new Date(editDateStr);
-      const succMsg = `Đã lưu thiết lập cho ngày ${savedDate.toLocaleDateString('vi-VN')} thành công!`;
+      const succMsg = `Đã lưu thiết lập cho ngày ${formatDateVN(savedDate)} thành công!`;
       setMessage({ text: succMsg, type: 'success' });
       toast.success(succMsg);
       setEditingDay(null);
@@ -643,7 +644,7 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
                 const isHoliday = d.dayType === 4 || d.dayType === 5;
                 return (
                   <span style={{ fontWeight: 700, color: isHoliday ? '#e11d48' : '#0f172a' }}>
-                    {dateObj.toLocaleDateString('vi-VN')}
+                    {formatDateVN(dateObj)}
                   </span>
                 );
               },
@@ -760,7 +761,7 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
             <div className="modal-header">
               <div>
                 <h2 className="card-title" style={{ margin: 0, fontSize: '15px' }}>
-                  {editingDay ? `Hiệu chỉnh Lịch: ${new Date(editDateStr).toLocaleDateString('vi-VN')}` : 'Thiết Lập Ngày Nghỉ Lễ & Chế Độ Công'}
+                  {editingDay ? `Hiệu chỉnh Lịch: ${formatDateVN(editDateStr)}` : 'Thiết Lập Ngày Nghỉ Lễ & Chế Độ Công'}
                 </h2>
                 <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#64748b' }}>
                   Xác định ngày làm việc hoặc ngày nghỉ lễ tự động tính công cho nhân sự

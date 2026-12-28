@@ -316,11 +316,11 @@ export const PartTimeRemoteCalendarTab: React.FC<PartTimeRemoteCalendarTabProps>
             value={typeFilter}
             onChange={(e) => setTypeFilter(e.target.value as any)}
             aria-label="Lọc loại hình nhân sự"
-            style={{ height: '36px', width: '145px', fontSize: '13px', fontWeight: 600 }}
+            style={{ height: '36px', width: 'auto', minWidth: '155px', fontSize: '13px', fontWeight: 600 }}
           >
             <option value="ALL">Mọi loại hình</option>
-            <option value="PARTTIME_ALL">Chỉ Part-time</option>
-            <option value="REMOTE">Chỉ Remote</option>
+            <option value="PARTTIME_ALL">Chỉ Bán thời gian (Part-time)</option>
+            <option value="REMOTE">Chỉ Từ xa (Remote)</option>
           </select>
 
           {/* Lọc ca */}
@@ -329,7 +329,7 @@ export const PartTimeRemoteCalendarTab: React.FC<PartTimeRemoteCalendarTabProps>
             value={shiftFilter}
             onChange={(e) => setShiftFilter(e.target.value)}
             aria-label="Lọc ca làm việc"
-            style={{ height: '36px', width: '135px', fontSize: '13px', fontWeight: 600 }}
+            style={{ height: '36px', width: 'auto', minWidth: '140px', fontSize: '13px', fontWeight: 600 }}
           >
             <option value="ALL">Mọi ca</option>
             <option value="FULL">Cả ngày</option>

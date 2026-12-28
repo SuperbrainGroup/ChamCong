@@ -4,6 +4,7 @@ import { api } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { Calculator, RefreshCw, ArrowRight, Search, Edit3, MessageSquare, AlertCircle, CheckCircle2, RotateCcw, Eye, EyeOff } from 'lucide-react';
 import { DataTableShell, useTablePagination } from '../../components/DataTable';
+import { formatDateVN, formatDateTimeVN } from '../../utils/dateFormat';
 
 interface Step3CalculateGridProps {
   period: Period;
@@ -234,7 +235,7 @@ export const Step3CalculateGrid: React.FC<Step3CalculateGridProps> = ({ period, 
 
             {period.calculatedAt && (
               <span style={{ fontSize: '13px', color: 'var(--neutral-500)', marginLeft: '6px' }}>
-                Lần tính gần nhất: {new Date(period.calculatedAt).toLocaleString('vi-VN')}
+                Lần tính gần nhất: {formatDateTimeVN(period.calculatedAt)}
               </span>
             )}
           </div>
@@ -449,7 +450,7 @@ export const Step3CalculateGrid: React.FC<Step3CalculateGridProps> = ({ period, 
                                 textAlign: 'center',
                                 userSelect: 'none'
                               }}
-                              title={`Chưa vào làm việc hoặc đã nghỉ việc trong ngày ${new Date(cell.date).toLocaleDateString('vi-VN')}`}
+                              title={`Chưa vào làm việc hoặc đã nghỉ việc trong ngày ${formatDateVN(cell.date)}`}
                             >
                               -
                             </td>
@@ -474,7 +475,7 @@ export const Step3CalculateGrid: React.FC<Step3CalculateGridProps> = ({ period, 
                               fontWeight: cell.code ? 700 : 400,
                               color: cell.code === '?' ? '#92400e' : (cell.code === 'V' || cell.code === 'KP' ? '#991b1b' : 'var(--neutral-900)')
                             }}
-                            title={`Nhấp để xem chi tiết / chỉnh sửa ngày ${new Date(cell.date).toLocaleDateString('vi-VN')}`}
+                            title={`Nhấp để xem chi tiết / chỉnh sửa ngày ${formatDateVN(cell.date)}`}
                           >
                             {cell.code || ''}
                             {cell.isManual && (
@@ -565,7 +566,7 @@ export const Step3CalculateGrid: React.FC<Step3CalculateGridProps> = ({ period, 
                 }}>
                   <div><strong>Nhân viên:</strong> {selectedCell.emp.fullName}</div>
                   <div><strong>Mã NV:</strong> {selectedCell.emp.employeeCode}</div>
-                  <div><strong>Ngày:</strong> {new Date(selectedCell.cell.date).toLocaleDateString('vi-VN')}</div>
+                  <div><strong>Ngày:</strong> {formatDateVN(selectedCell.cell.date)}</div>
                   <div><strong>Bộ phận:</strong> {selectedCell.emp.departmentName || '-'}</div>
 
                   <div style={{ gridColumn: 'span 2', borderTop: '1px solid var(--neutral-200)', paddingTop: '8px', marginTop: '4px' }}>

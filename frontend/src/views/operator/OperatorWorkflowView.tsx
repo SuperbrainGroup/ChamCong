@@ -4,6 +4,7 @@ import { Period } from '../../types';
 import { api } from '../../api/client';
 import { useToast } from '../../context/ToastContext';
 import { Step1Import } from './Step1Import';
+import { formatDateVN } from '../../utils/dateFormat';
 import { Step2Warnings } from './Step2Warnings';
 import { Step3CalculateGrid } from './Step3CalculateGrid';
 import { Step4ExportClose } from './Step4ExportClose';
@@ -155,7 +156,7 @@ Sau khi xóa hoàn toàn, bạn có thể tạo lại kỳ công mới cho ${per
               >
                 {periods.map((p) => (
                   <option key={p.id} value={p.id}>
-                    Tháng {String(p.month).padStart(2, '0')}/{p.year} ({new Date(p.fromDate).toLocaleDateString('vi-VN')} - {new Date(p.toDate).toLocaleDateString('vi-VN')})
+                    Tháng {String(p.month).padStart(2, '0')}/{p.year} ({formatDateVN(p.fromDate)} - {formatDateVN(p.toDate)})
                   </option>
                 ))}
               </select>

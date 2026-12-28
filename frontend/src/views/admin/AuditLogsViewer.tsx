@@ -13,6 +13,7 @@ import {
 import { PageHeader } from '../../components/PageHeader';
 import { DataTable, DataTableColumn } from '../../components/DataTable';
 import { TableActionButtons } from '../../components/TableActionButtons';
+import { formatDateTimeVN } from '../../utils/dateFormat';
 
 interface AuditLogsViewerProps {
   onBack?: () => void;
@@ -143,7 +144,7 @@ export const AuditLogsViewer: React.FC<AuditLogsViewerProps> = () => {
                 setPageIndex(1);
               }}
               className="form-control"
-              style={{ width: '110px', padding: '6px 10px', fontSize: '13px' }}
+              style={{ width: 'auto', minWidth: '115px', padding: '6px 28px 6px 10px', fontSize: '13px' }}
             >
               <option value={20}>20 dòng</option>
               <option value={50}>50 dòng</option>
@@ -180,7 +181,7 @@ export const AuditLogsViewer: React.FC<AuditLogsViewerProps> = () => {
             nowrap: true,
             render: (log) => (
               <span style={{ fontSize: '12px', fontFamily: 'monospace', color: '#475569' }}>
-                {new Date(log.at).toLocaleString('vi-VN')}
+                {formatDateTimeVN(log.at)}
               </span>
             ),
           },
@@ -278,7 +279,7 @@ export const AuditLogsViewer: React.FC<AuditLogsViewerProps> = () => {
                   Chi Tiết Sự Kiện #{selectedDetail.id}
                 </h2>
                 <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#64748b' }}>
-                  {new Date(selectedDetail.at).toLocaleString('vi-VN')} • {selectedDetail.username} • {selectedDetail.action}
+                  {formatDateTimeVN(selectedDetail.at)} • {selectedDetail.username} • {selectedDetail.action}
                 </p>
               </div>
               <button

@@ -224,7 +224,7 @@ input, button, select, textarea, table, th, td, code, pre {
 /* Responsive Main Inset Container */
 .sb-layout-main {
   flex: 1;
-  padding: 20px 24px 32px;
+  padding: 16px 20px 24px;
   max-width: 1600px;
   width: 100%;
   margin: 0 auto;
@@ -527,6 +527,44 @@ input, button, select, textarea, table, th, td, code, pre {
   height: 32px;
   padding: 0 10px;
   font-size: 13px;
+}
+
+/* Preserve Tailwind left-padding utilities when combined with .form-control search inputs */
+.form-control.pl-8 { padding-left: 34px; }
+.form-control.pl-9 { padding-left: 36px; }
+.form-control.pl-10 { padding-left: 40px; }
+
+select.form-control {
+  padding-right: 28px;
+}
+
+/* Native <details> compact task accordion with progressive animation */
+.sb-task-accordion > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.sb-task-accordion > summary::-webkit-details-marker {
+  display: none;
+}
+.sb-task-accordion[open] > summary .sb-task-chevron {
+  transform: rotate(90deg);
+}
+.sb-task-accordion::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+  contain: layout;
+}
+.sb-task-accordion:not([open])::details-content {
+  block-size: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sb-task-accordion > summary .sb-task-chevron {
+    transition: transform 0.2s ease;
+  }
+  .sb-task-accordion::details-content {
+    transition: block-size 0.22s ease, content-visibility 0.22s ease;
+    transition-behavior: allow-discrete;
+  }
 }
 
 .form-control-lg {

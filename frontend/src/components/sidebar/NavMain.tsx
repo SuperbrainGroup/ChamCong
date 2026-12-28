@@ -92,13 +92,13 @@ export const NavMain: React.FC<NavMainProps> = ({ currentView, onNavigate, isCol
         { id: 'admin-employees', label: 'Danh Mục Nhân Sự', icon: UserCheck },
         ...(isDirectorOrAdmin ? [{ id: 'admin-position-requirements', label: 'Khung Yêu Cầu Công Việc', icon: ClipboardCheck }] : []),
         ...(canAccessWorkManagement ? [{ id: 'admin-work-projects', label: 'Dự Án & Công Việc', icon: FolderKanban }] : []),
-        ...(canAccessWorkManagement ? [{ id: 'admin-training', label: 'Đào Tạo & Quiz', icon: GraduationCap }] : []),
+        ...(canAccessWorkManagement ? [{ id: 'admin-training', label: 'Đào Tạo & Trắc Nghiệm (Quiz)', icon: GraduationCap }] : []),
         ...(['ADMIN', 'DIRECTOR', 'HR'].includes(normalizedRole) ? [{ id: 'admin-forms', label: 'Kho Biểu Mẫu & Trình Ký', icon: Printer }] : []),
         { id: 'admin-recurring-services', label: 'Dịch Vụ & Chi Phí Cố Định', icon: CreditCard },
-        { id: 'admin-recruitment', label: 'Tuyển Dụng & CV', icon: UserPlus },
+        { id: 'admin-recruitment', label: 'Tuyển Dụng & Hồ Sơ (CV)', icon: UserPlus },
         { id: 'admin-contracts-insurance', label: 'Hợp Đồng & BHXH', icon: Shield },
         { id: 'admin-offboarding', label: 'Bàn Giao Nghỉ Việc', icon: UserMinus },
-        ...(isAttendanceOperator ? [{ id: 'admin-assets', label: 'Quản lý tài sản', icon: Package }] : []),
+        ...(isAttendanceOperator ? [{ id: 'admin-assets', label: 'Quản Lý Tài Sản', icon: Package }] : []),
         { id: 'admin-leave', label: 'Quản Lý Nghỉ Phép', icon: Wallet },
         ...(isAttendanceOperator ? [{ id: 'admin-calendar', label: 'Lịch Làm Việc & Nghỉ Lễ', icon: Calendar }] : []),
         { id: 'admin-users', label: 'Tài Khoản & Quyền', icon: Users },
@@ -113,17 +113,17 @@ export const NavMain: React.FC<NavMainProps> = ({ currentView, onNavigate, isCol
           { id: 'admin-parameters', label: 'Cấu Hình Tham Số', icon: Sliders },
         ] : []),
         ...(isAdmin ? [{ id: 'admin-audit', label: 'Nhật Ký Thao Tác', icon: Shield, adminOnly: true }] : []),
-        ...(isAdmin ? [{ id: 'admin-platform', label: 'Cài đặt chung', icon: Palette, adminOnly: true }] : []),
+        ...(isAdmin ? [{ id: 'admin-platform', label: 'Cài Đặt Chung', icon: Palette, adminOnly: true }] : []),
       ]
     },
     {
-      label: 'Cá Nhân',
+      label: 'CÁ NHÂN',
       items: [
         { id: 'ess-portal', label: 'Điểm Danh & Chấm Công', icon: Monitor },
         { id: 'ess-forms', label: 'Biểu Mẫu & In Trình Ký', icon: Printer },
         { id: 'ess-training', label: 'Đào Tạo & Trắc Nghiệm', icon: GraduationCap },
         ...(normalizedRole !== 'ADMIN'
-          ? [{ id: 'ess-tasks', label: 'Việc Hôm Nay (To-do)', icon: CheckSquare }]
+          ? [{ id: 'ess-tasks', label: 'Việc Hôm Nay', icon: CheckSquare }]
           : []),
         ...(hasHandoverAccess ? [{ id: 'ess-offboarding', label: 'Bàn Giao & Tiếp Nhận', icon: FileCheck2 }] : []),
         ...(isEligibleForSchedule ? [{ id: 'ess-schedules', label: 'Đăng Ký Chỗ Làm & Lịch', icon: CalendarDays }] : []),

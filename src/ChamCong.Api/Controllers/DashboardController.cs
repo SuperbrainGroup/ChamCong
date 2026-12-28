@@ -35,6 +35,7 @@ public class DashboardController : ControllerBase
         [FromQuery] int? year,
         [FromQuery] string? fromDate = null,
         [FromQuery] string? toDate = null,
+        [FromQuery] int? departmentId = null,
         CancellationToken ct = default)
     {
         if (!User.IsHR()) return StatusCode(403, new { message = "Bạn không có quyền truy cập trang tổng quan quản lý." });
@@ -130,6 +131,10 @@ public class DashboardController : ControllerBase
         }
 
         // Nhân viên đang làm việc trong kỳ lọc
+        if (departmentId.HasValue)
+        {
+            empQuery = empQuery.Where(e => e.DepartmentId == departmentId.Value);
+        }
         empQuery = empQuery.Where(e => e.StartDate <= rangeTo && (e.EndDate == null || e.EndDate >= rangeFrom));
         var employees = await empQuery.OrderBy(e => e.SortOrder).ThenBy(e => e.FullName).ToListAsync(ct);
         var empIds = employees.Select(e => e.Id).ToList();

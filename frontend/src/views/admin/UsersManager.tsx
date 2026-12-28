@@ -7,6 +7,7 @@ import { Users, Plus, Lock, Unlock, KeyRound, Shield, AlertCircle, Building2, Fi
 import { PageHeader } from '../../components/PageHeader';
 import { DataTable, DataTableColumn } from '../../components/DataTable';
 import { TableActionButtons } from '../../components/TableActionButtons';
+import { formatDateTimeVN } from '../../utils/dateFormat';
 
 interface UsersManagerProps {
   onBack?: () => void;
@@ -383,7 +384,7 @@ export const UsersManager: React.FC<UsersManagerProps> = ({ onBack }) => {
             nowrap: true,
             render: (u) => (
               <span style={{ fontSize: '12px', color: 'var(--neutral-500)' }}>
-                {u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString('vi-VN') : 'Chưa đăng nhập'}
+                {u.lastLoginAt ? formatDateTimeVN(u.lastLoginAt) : 'Chưa đăng nhập'}
               </span>
             ),
           },

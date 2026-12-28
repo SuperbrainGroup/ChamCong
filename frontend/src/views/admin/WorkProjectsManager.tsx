@@ -7,6 +7,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { DateInput } from '../../components/DateInput';
 import { DataTable, DataTableColumn } from '../../components/DataTable';
 import { TableActionButtons } from '../../components/TableActionButtons';
+import { formatDateVN } from '../../utils/dateFormat';
 import {
   FolderKanban,
   Kanban,
@@ -64,8 +65,8 @@ const TASK_STATUS_OPTIONS: {
 }[] = [
     {
       id: 'BACKLOG',
-      label: 'Backlog',
-      columnTitle: 'Backlog',
+      label: 'Chờ xếp lịch',
+      columnTitle: 'Chờ xếp lịch (Backlog)',
       badgeColor: 'bg-violet-100 text-violet-800 border-violet-200',
       headerBorder: 'border-t-4 border-t-violet-500',
       columnBg: 'bg-violet-50/40 border-violet-100',
@@ -73,7 +74,7 @@ const TASK_STATUS_OPTIONS: {
     },
     {
       id: 'TODO',
-      label: 'To-do',
+      label: 'Cần làm',
       columnTitle: 'Cần làm',
       badgeColor: 'bg-slate-100 text-slate-700 border-slate-300',
       headerBorder: 'border-t-4 border-t-slate-400',
@@ -91,7 +92,7 @@ const TASK_STATUS_OPTIONS: {
     },
     {
       id: 'BLOCKED',
-      label: 'Blocker',
+      label: 'Vướng mắc',
       columnTitle: 'Vướng mắc (Blocker)',
       badgeColor: 'bg-red-100 text-red-700 border-red-200',
       headerBorder: 'border-t-4 border-t-red-500',
@@ -1105,13 +1106,13 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
             )}
           </div>
 
-          <div className="flex items-center gap-1">
-            <span className="text-slate-500 font-semibold">Dự án:</span>
+          <div className="flex items-center gap-1.5">
+            <span className="text-slate-500 font-semibold whitespace-nowrap">Dự án:</span>
             <select
               value={filterProjectId}
               onChange={(e) => setFilterProjectId(e.target.value)}
               disabled={readOnlyKanbanProjectId !== undefined}
-              className="w-[100px] border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-[#0056B3] focus:border-[#0056B3] cursor-pointer disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
+              className="min-w-[145px] max-w-[230px] border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-[#0056B3] focus:border-[#0056B3] cursor-pointer disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
             >
               <option value="ALL">Tất cả dự án</option>
               {selectedProjectFilter && selectedProjectFilter.status !== 'ACTIVE' && (
@@ -1125,12 +1126,12 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
             </select>
           </div>
 
-          <div className="flex items-center gap-1">
-            <span className="text-slate-500 font-semibold">Nhân sự:</span>
+          <div className="flex items-center gap-1.5">
+            <span className="text-slate-500 font-semibold whitespace-nowrap">Nhân sự:</span>
             <select
               value={filterAssigneeId}
               onChange={(e) => setFilterAssigneeId(e.target.value)}
-              className="w-[110px] border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-[#0056B3] focus:border-[#0056B3] cursor-pointer"
+              className="min-w-[155px] max-w-[230px] border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-[#0056B3] focus:border-[#0056B3] cursor-pointer"
             >
               <option value="ALL">Tất cả nhân sự</option>
               {safeEmployees.map(e => (
@@ -1139,18 +1140,18 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
             </select>
           </div>
 
-          <div className="flex items-center gap-1">
-            <span className="text-slate-500 font-semibold">Ưu tiên:</span>
+          <div className="flex items-center gap-1.5">
+            <span className="text-slate-500 font-semibold whitespace-nowrap">Ưu tiên:</span>
             <select
               value={filterPriority}
               onChange={(e) => setFilterPriority(e.target.value)}
-              className="w-[90px] border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-[#0056B3] focus:border-[#0056B3] cursor-pointer"
+              className="min-w-[145px] border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-700 bg-white focus:outline-none focus:ring-2 focus:ring-[#0056B3] focus:border-[#0056B3] cursor-pointer"
             >
               <option value="ALL">Tất cả ưu tiên</option>
-              <option value="URGENT">Khẩn cấp (URGENT)</option>
-              <option value="HIGH">Cao (HIGH)</option>
-              <option value="MEDIUM">Trung bình (MEDIUM)</option>
-              <option value="LOW">Thấp (LOW)</option>
+              <option value="URGENT">Khẩn cấp</option>
+              <option value="HIGH">Cao</option>
+              <option value="MEDIUM">Trung bình</option>
+              <option value="LOW">Thấp</option>
             </select>
           </div>
 
@@ -1168,10 +1169,14 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
 
       {/* ========================================================================= */}
       {/* ========================================================================= */}
-      {/* 1. KANBAN BOARD VIEW (5 COLUMNS: MIN-WIDTH 310PX - 340PX) */}
+      {/* 1. KANBAN BOARD VIEW (5 FLUID COLUMNS FITTING STANDARD SCREENS) */}
       {/* ========================================================================= */}
       {viewMode === 'kanban' && (
-        <div className="flex gap-4 items-start overflow-x-auto pb-6 pt-1 scroll-smooth scrollbar-thin">
+        <div className="overflow-x-auto pb-4 pt-1 scroll-smooth scrollbar-thin">
+          <div
+            className="grid gap-2.5 items-start"
+            style={{ gridTemplateColumns: 'repeat(5, minmax(185px, 1fr))' }}
+          >
           {columns.map(col => {
             const colTasks = filteredTasks.filter(t => t.status === col.id);
             return (
@@ -1179,7 +1184,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                 key={col.id}
                 onDragOver={(event) => handleColumnDragOver(event, col.id)}
                 onDrop={(event) => handleColumnDrop(event, col.id)}
-                className={`${col.columnBg} ${col.headerBorder} rounded-2xl p-3.5 flex flex-col min-w-[310px] w-[320px] max-w-[340px] shrink-0 max-h-[820px] shadow-xs border transition-shadow ${dragOverColumnId === col.id ? 'ring-2 ring-[#0056B3] ring-offset-2' : ''
+                className={`${col.columnBg} ${col.headerBorder} rounded-2xl p-2.5 flex flex-col min-w-0 max-h-[820px] shadow-xs border transition-shadow ${dragOverColumnId === col.id ? 'ring-2 ring-[#0056B3] ring-offset-2' : ''
                   }`}
               >
                 {/* Column Header */}
@@ -1238,7 +1243,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                               task.priority === 'MEDIUM' ? 'bg-amber-50 text-amber-800 border border-amber-200' :
                                 'bg-slate-100 text-slate-600'
                             }`}>
-                            {task.priority === 'URGENT' ? '🔥 KHẨN CẤP' : task.priority}
+                            {task.priority === 'URGENT' ? '🔥 KHẨN CẤP' : task.priority === 'HIGH' ? 'CAO' : task.priority === 'MEDIUM' ? 'TRUNG BÌNH' : 'THẤP'}
                           </span>
                           {task.projectName && (
                             <span className="text-[10px] font-bold text-[#0056B3] bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-md truncate max-w-[130px]">
@@ -1296,7 +1301,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                           <span className={`font-bold flex items-center gap-1 ${task.isOverdue ? 'text-red-600' : 'text-slate-500'
                             }`}>
                             <Calendar className="w-3 h-3" />
-                            {task.dueDate ? new Date(task.dueDate).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' }) : '-'}
+                            {formatDateVN(task.dueDate, '-')}
                           </span>
                         </div>
                       </div>
@@ -1306,6 +1311,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
               </div>
             );
           })}
+          </div>
         </div>
       )}
 
@@ -1386,7 +1392,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
               nowrap: true,
               render: (t) => (
                 <span className={`font-semibold ${t.isOverdue ? 'text-red-600 font-bold' : 'text-slate-700'}`}>
-                  {t.dueDate ? new Date(t.dueDate).toLocaleDateString('vi-VN') : '-'}
+                  {formatDateVN(t.dueDate, '-')}
                 </span>
               ),
             },
@@ -1534,7 +1540,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                       <strong className="font-extrabold">{p.completedTasks || 0}</strong>
                     </div>
                     <div className={`p-1.5 rounded-lg ${p.blockedTasks ? 'bg-red-50 text-red-800' : 'bg-slate-50 text-slate-600'}`}>
-                      <span className="block text-[10px] text-slate-400 font-bold uppercase">Blocker</span>
+                      <span className="block text-[10px] text-slate-400 font-bold uppercase">Vướng mắc</span>
                       <strong className="font-extrabold">{p.blockedTasks || 0}</strong>
                     </div>
                   </div>
@@ -1544,7 +1550,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                 <div className="pt-2 border-t border-slate-100 space-y-2">
                   <div className="flex items-center justify-between text-[11px] text-slate-500">
                     <span>Chủ trì: <strong className="text-slate-800">{p.ownerName}</strong></span>
-                    <span>Hạn: <strong className="text-slate-800">{p.dueDate ? new Date(p.dueDate).toLocaleDateString('vi-VN') : '-'}</strong></span>
+                    <span>Hạn: <strong className="text-slate-800">{formatDateVN(p.dueDate, '-')}</strong></span>
                   </div>
                   {(p.departmentNames?.length || p.departmentName) && (
                     <div className="text-[11px] text-slate-500">
@@ -1831,7 +1837,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                 <div className="p-3 bg-slate-50 rounded-xl border border-slate-100">
                   <span className="text-slate-400 block text-[11px] font-medium">Hạn chót hoàn thành:</span>
                   <span className={`font-extrabold ${selectedTask.isOverdue ? 'text-red-600 font-black' : 'text-slate-800'}`}>
-                    {selectedTask.dueDate ? new Date(selectedTask.dueDate).toLocaleDateString('vi-VN') : '-'}
+                    {formatDateVN(selectedTask.dueDate, '-')}
                   </span>
                 </div>
               </div>
@@ -2389,7 +2395,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                 </div>
                 {projectDetail && (
                   <p className="text-xs text-slate-500 mt-1">
-                    {projectDetail.project.code} · Chủ trì: <strong>{projectDetail.owner?.fullName || '-'}</strong> · Thời gian: {new Date(projectDetail.project.startDate).toLocaleDateString('vi-VN')} → {new Date(projectDetail.project.dueDate).toLocaleDateString('vi-VN')}
+                    {projectDetail.project.code} · Chủ trì: <strong>{projectDetail.owner?.fullName || '-'}</strong> · Thời gian: {formatDateVN(projectDetail.project.startDate)} → {formatDateVN(projectDetail.project.dueDate)}
                   </p>
                 )}
               </div>
@@ -2434,7 +2440,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                     </strong>
                     {projectDetail.project.completedAtUtc && (
                       <span className="text-[11px] text-slate-500 block">
-                        Đóng ngày: {new Date(projectDetail.project.completedAtUtc).toLocaleDateString('vi-VN')}
+                        Đóng ngày: {formatDateVN(projectDetail.project.completedAtUtc)}
                       </span>
                     )}
                   </div>
@@ -2520,7 +2526,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                           {projectDetail.evaluatedByName && (
                             <span className="text-xs text-slate-500">
                               Đánh giá bởi <strong>{projectDetail.evaluatedByName}</strong>
-                              {projectDetail.project.evaluatedAtUtc ? ` (${new Date(projectDetail.project.evaluatedAtUtc).toLocaleDateString('vi-VN')})` : ''}
+                              {projectDetail.project.evaluatedAtUtc ? ` (${formatDateVN(projectDetail.project.evaluatedAtUtc)})` : ''}
                             </span>
                           )}
                         </div>

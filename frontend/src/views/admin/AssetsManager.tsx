@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { PageHeader } from '../../components/PageHeader';
 import { AdminModal } from '../../components/AdminModal';
+import { formatDateVN, formatDateTimeVN } from '../../utils/dateFormat';
 import { DateInput } from '../../components/DateInput';
 import { DataTable, DataTableColumn } from '../../components/DataTable';
 import { TableActionButtons } from '../../components/TableActionButtons';
@@ -540,7 +541,7 @@ export const AssetsManager: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
                 nowrap: true,
                 render: (asset) => (
                   <span className="text-xs text-slate-600">
-                    {asset.assignedDate ? new Date(asset.assignedDate).toLocaleDateString('vi-VN') : '—'}
+                    {asset.assignedDate ? formatDateVN(asset.assignedDate) : '—'}
                   </span>
                 ),
               },
@@ -744,9 +745,9 @@ export const AssetsManager: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
                                   )}
                                 </div>
                                 <p className="text-xs text-slate-600 mt-1">
-                                  Từ ngày: <strong>{new Date(p.fromDate).toLocaleDateString('vi-VN')}</strong>
+                                  Từ ngày: <strong>{formatDateVN(p.fromDate)}</strong>
                                   {' → '}
-                                  Đến ngày: <strong>{p.toDate ? new Date(p.toDate).toLocaleDateString('vi-VN') : 'Hiện tại'}</strong>
+                                  Đến ngày: <strong>{p.toDate ? formatDateVN(p.toDate) : 'Hiện tại'}</strong>
                                   <span className="text-slate-400"> ({p.durationDays} ngày)</span>
                                 </p>
                               </div>
@@ -787,7 +788,7 @@ export const AssetsManager: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
                                 {p.repairs.map(r => (
                                   <div key={r.id} className="flex flex-wrap items-start justify-between gap-2 rounded-lg bg-amber-50/60 border border-amber-200/70 px-3 py-2 text-xs">
                                     <div>
-                                      <span className="font-bold text-slate-800">{new Date(r.actionDate).toLocaleDateString('vi-VN')}</span>
+                                      <span className="font-bold text-slate-800">{formatDateVN(r.actionDate)}</span>
                                       {r.repairVendor && <span className="text-slate-500"> · Đơn vị: {r.repairVendor}</span>}
                                       {r.conditionNote && <p className="text-slate-700 mt-0.5">{r.conditionNote}</p>}
                                       {r.handoverFileUrl && (
@@ -811,7 +812,7 @@ export const AssetsManager: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
                           {warehouseRepairs.map(r => (
                             <div key={r.id} className="flex items-start justify-between gap-2 rounded-lg bg-white border border-slate-200 px-3 py-2 text-xs">
                               <div>
-                                <span className="font-bold text-slate-800">{r.actionType} · {new Date(r.actionDate).toLocaleDateString('vi-VN')}</span>
+                                <span className="font-bold text-slate-800">{r.actionType} · {formatDateVN(r.actionDate)}</span>
                                 {r.repairVendor && <span className="text-slate-500"> · {r.repairVendor}</span>}
                                 {r.conditionNote && <p className="text-slate-600 mt-0.5">{r.conditionNote}</p>}
                               </div>
@@ -827,7 +828,7 @@ export const AssetsManager: React.FC<{ onBack?: () => void }> = ({ onBack }) => 
                         {history.map(item => (
                           <li key={item.id} className="border-l-2 border-blue-200 pl-3">
                             <div className="flex items-center justify-between gap-2">
-                              <p className="text-xs font-bold text-slate-900">{item.actionType} · {new Date(item.actionDate).toLocaleString('vi-VN')}</p>
+                              <p className="text-xs font-bold text-slate-900">{item.actionType} · {formatDateTimeVN(item.actionDate)}</p>
                               {item.repairCost !== null && item.repairCost !== undefined && item.repairCost > 0 && (
                                 <span className="text-xs font-bold text-rose-700">{formatVnd(item.repairCost)}</span>
                               )}

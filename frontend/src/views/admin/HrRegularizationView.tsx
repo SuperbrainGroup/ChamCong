@@ -6,6 +6,7 @@ import { UserRequestItem } from '../../types';
 import { PageHeader } from '../../components/PageHeader';
 import { DataTable, DataTableColumn } from '../../components/DataTable';
 import { TableActionButtons } from '../../components/TableActionButtons';
+import { formatDateVN, formatDateTimeVN } from '../../utils/dateFormat';
 import {
   ClipboardCheck,
   CheckCircle2,
@@ -224,8 +225,8 @@ export const HrRegularizationView: React.FC = () => {
     const confirmed = await toast.confirm({
       title: isAppr ? 'Xóa giải trình đã duyệt' : 'Xóa đơn giải trình',
       message: isAppr
-        ? `Bạn có chắc muốn xóa giải trình ngày ${r.fromDate} của nhân sự ${r.fullName || r.employeeCode}?\n\nDo đơn này đã được duyệt trước đó, hệ thống sẽ tự động thu hồi giờ vào/ra điều chỉnh và tính toán lại công cho ngày này.`
-        : `Bạn có chắc muốn xóa đơn giải trình ngày ${r.fromDate} của nhân sự ${r.fullName || r.employeeCode}?`,
+        ? `Bạn có chắc muốn xóa giải trình ngày ${formatDateVN(r.fromDate)} của nhân sự ${r.fullName || r.employeeCode}?\n\nDo đơn này đã được duyệt trước đó, hệ thống sẽ tự động thu hồi giờ vào/ra điều chỉnh và tính toán lại công cho ngày này.`
+        : `Bạn có chắc muốn xóa đơn giải trình ngày ${formatDateVN(r.fromDate)} của nhân sự ${r.fullName || r.employeeCode}?`,
       confirmText: 'Xác nhận xóa',
       type: 'danger'
     });
@@ -607,9 +608,9 @@ export const HrRegularizationView: React.FC = () => {
                 nowrap: true,
                 render: (r) => (
                   <div>
-                    <div style={{ fontWeight: 700, fontSize: '13px' }}>{r.fromDate}</div>
+                    <div style={{ fontWeight: 700, fontSize: '13px' }}>{formatDateVN(r.fromDate)}</div>
                     <div style={{ fontSize: '11px', color: 'var(--neutral-400)' }}>
-                      Gửi lúc {new Date(r.createdAt).toLocaleDateString('vi-VN')}
+                      Gửi lúc {formatDateVN(r.createdAt)}
                     </div>
                   </div>
                 ),
@@ -818,7 +819,7 @@ export const HrRegularizationView: React.FC = () => {
               {/* Tóm tắt đơn */}
               <div style={{ backgroundColor: 'var(--neutral-50)', padding: '12px 14px', borderRadius: '8px', fontSize: '13px', lineHeight: 1.6 }}>
                 <div><strong>Nhân sự:</strong> {decisionModalReq.fullName} ({decisionModalReq.employeeCode})</div>
-                <div><strong>Ngày công giải trình:</strong> {decisionModalReq.fromDate}</div>
+                <div><strong>Ngày công giải trình:</strong> {formatDateVN(decisionModalReq.fromDate)}</div>
                 <div>
                   <strong>Giờ đề xuất:</strong>{' '}
                   {decisionModalReq.actualTimeIn && <span style={{ color: '#15803d', fontWeight: 700 }}>Vào: {decisionModalReq.actualTimeIn} </span>}
@@ -829,7 +830,7 @@ export const HrRegularizationView: React.FC = () => {
 
               {decisionAction === 'APPROVE' ? (
                 <div style={{ fontSize: '13px', color: '#15803d', backgroundColor: '#f0fdf4', padding: '10px 12px', borderRadius: '6px' }}>
-                  💡 Khi duyệt, hệ thống sẽ tự động cập nhật giờ vào/ra được đề xuất vào bảng tổng hợp công của nhân sự cho ngày {decisionModalReq.fromDate}.
+                  💡 Khi duyệt, hệ thống sẽ tự động cập nhật giờ vào/ra được đề xuất vào bảng tổng hợp công của nhân sự cho ngày {formatDateVN(decisionModalReq.fromDate)}.
                 </div>
               ) : (
                 <div style={{ fontSize: '13px', color: '#b91c1c', backgroundColor: '#fef2f2', padding: '10px 12px', borderRadius: '6px' }}>
@@ -903,11 +904,11 @@ export const HrRegularizationView: React.FC = () => {
                 </div>
                 <div>
                   <span style={{ color: 'var(--neutral-500)' }}>Ngày công:</span>
-                  <div style={{ fontWeight: 700, marginTop: '2px' }}>{viewDetailReq.fromDate}</div>
+                  <div style={{ fontWeight: 700, marginTop: '2px' }}>{formatDateVN(viewDetailReq.fromDate)}</div>
                 </div>
                 <div>
                   <span style={{ color: 'var(--neutral-500)' }}>Thời gian gửi:</span>
-                  <div style={{ fontWeight: 600, marginTop: '2px' }}>{new Date(viewDetailReq.createdAt).toLocaleString('vi-VN')}</div>
+                  <div style={{ fontWeight: 600, marginTop: '2px' }}>{formatDateTimeVN(viewDetailReq.createdAt)}</div>
                 </div>
               </div>
 

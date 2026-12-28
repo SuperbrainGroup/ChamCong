@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { DataTable, DataTableColumn, TablePaginationBar, useTablePagination } from '../../components/DataTable';
 import { TableActionButtons } from '../../components/TableActionButtons';
+import { formatDateVN } from '../../utils/dateFormat';
 import {
   api,
   attendanceApi,
@@ -394,7 +395,7 @@ export const HrAttendanceView: React.FC = () => {
   // Xóa toàn bộ dữ liệu chấm công theo tháng / kỳ được chọn
   const handleDeleteMonthAttendance = async () => {
     if (!selectedPeriod) return;
-    if (!confirm(`CẢNH BÁO QUAN TRỌNG: Bạn có chắc chắn muốn xóa TOÀN BỘ dữ liệu chấm công của "${selectedPeriod.name}" (từ ${selectedPeriod.fromDate} đến ${selectedPeriod.toDate})? Thao tác này sẽ xóa tất cả các lượt quẹt chấm công web, mobile và tổng hợp ngày của hội sở trong kỳ này!`)) {
+    if (!confirm(`CẢNH BÁO QUAN TRỌNG: Bạn có chắc chắn muốn xóa TOÀN BỘ dữ liệu chấm công của "${selectedPeriod.name}" (từ ${formatDateVN(selectedPeriod.fromDate)} đến ${formatDateVN(selectedPeriod.toDate)})? Thao tác này sẽ xóa tất cả các lượt quẹt chấm công web, mobile và tổng hợp ngày của hội sở trong kỳ này!`)) {
       return;
     }
     try {
@@ -1365,7 +1366,7 @@ export const HrAttendanceView: React.FC = () => {
                 Chưa có dữ liệu chấm công hợp lệ
               </div>
               <div style={{ fontSize: 13, color: '#94A3B8' }}>
-                Không tìm thấy lượt chấm công hợp lệ hoặc đã duyệt nào trong khoảng thời gian {selectedPeriod?.fromDate} đến {selectedPeriod?.toDate}.
+                Không tìm thấy lượt chấm công hợp lệ hoặc đã duyệt nào trong khoảng thời gian {formatDateVN(selectedPeriod?.fromDate)} đến {formatDateVN(selectedPeriod?.toDate)}.
               </div>
             </div>
           ) : validSortMode === 'date' ? (
@@ -2002,7 +2003,7 @@ export const HrAttendanceView: React.FC = () => {
               key: 'requestedAt',
               header: 'Ngày yêu cầu',
               nowrap: true,
-              render: (d) => new Date(d.requestedAtUtc).toLocaleDateString('vi-VN'),
+              render: (d) => formatDateVN(d.requestedAtUtc),
             },
             {
               key: 'actions',

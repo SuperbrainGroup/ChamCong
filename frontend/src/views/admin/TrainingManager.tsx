@@ -18,6 +18,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { api, trainingApi } from '../../api/client';
+import { formatDateTimeVN } from '../../utils/dateFormat';
 import {
   Department,
   JobPosition,
@@ -763,7 +764,7 @@ export const TrainingManager: React.FC<TrainingManagerProps> = () => {
               nowrap: true,
               render: (row) => (
                 <span className="text-xs text-slate-600">
-                  {row.submittedAt ? new Date(row.submittedAt).toLocaleString('vi-VN') : '—'}
+                  {row.submittedAt ? formatDateTimeVN(row.submittedAt) : '—'}
                 </span>
               ),
             },

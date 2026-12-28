@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, directorAssistantApi } from '../../api/client';
+import { formatDateVN } from '../../utils/dateFormat';
 import type { Company, Department, Employee, TaskItem } from '../../types';
 import {
   AlertCircle,
@@ -93,17 +94,13 @@ const normalize = (value: string) =>
 
 const tokenize = (value: string) => normalize(value).split(' ').filter(Boolean);
 
-const formatDate = (date?: string | null) => {
-  if (!date) return 'Chưa có hạn';
-  const parsed = new Date(date);
-  return Number.isNaN(parsed.getTime()) ? date : parsed.toLocaleDateString('vi-VN');
-};
+const formatDate = (date?: string | null) => formatDateVN(date, 'Chưa có hạn');
 
 const formatVnd = (n?: number | null) => `${Math.round(Number(n || 0)).toLocaleString('vi-VN')} đ`;
 
 const getStatusLabel = (status: TaskItem['status']) => {
   switch (status) {
-    case 'BACKLOG': return 'Backlog';
+    case 'BACKLOG': return 'Chờ xếp lịch (Backlog)';
     case 'TODO': return 'Cần làm';
     case 'IN_PROGRESS': return 'Đang thực hiện';
     case 'BLOCKED': return 'Vướng mắc';

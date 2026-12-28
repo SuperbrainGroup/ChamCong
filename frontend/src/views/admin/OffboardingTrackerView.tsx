@@ -487,10 +487,11 @@ export const OffboardingTrackerView: React.FC<OffboardingTrackerViewProps> = () 
       <div className="card shadow-xs">
         <div className="card-header flex items-center justify-between flex-wrap gap-3">
           <div className="relative min-w-[260px] flex-1 max-w-sm">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
-              className="form-control form-control-sm pl-8 pr-3"
+              className="form-control form-control-sm"
+              style={{ paddingLeft: '34px', paddingRight: '12px' }}
               placeholder="Tìm theo mã NV, họ tên nhân sự..."
               value={search}
               onChange={e => setSearch(e.target.value)}

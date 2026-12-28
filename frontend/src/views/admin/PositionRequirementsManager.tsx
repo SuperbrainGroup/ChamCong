@@ -269,7 +269,7 @@ export const PositionRequirementsManager: React.FC<PositionRequirementsManagerPr
         subtitle="Thiết lập yêu cầu chung của phòng ban và yêu cầu chuyên môn riêng cho từng vị trí."
         actions={
           <button className="btn btn-primary" onClick={handleSave} disabled={saving || loading || !selectedDepartmentId}>
-            <Save size={16}/> {saving ? 'Đang lưu...' : 'Câp nhật yêu cầu'}
+            <Save size={16}/> {saving ? 'Đang lưu...' : 'Cập nhật yêu cầu'}
           </button>
         }
       />

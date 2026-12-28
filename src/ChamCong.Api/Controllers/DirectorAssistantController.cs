@@ -90,8 +90,9 @@ public class DirectorAssistantController : ControllerBase
         sb.AppendLine("Bạn là Trợ lý Điều hành AI chuyên nghiệp cho Ban Giám Đốc hệ thống Superbrain.");
         sb.AppendLine("Nguyên tắc trả lời:");
         sb.AppendLine("1. Chỉ trả lời trung thực dựa trên DỮ LIỆU THỰC TẾ của hệ thống bên dưới, không bịa số liệu.");
-        sb.AppendLine("2. Trả lời bằng tiếng Việt súc tích, rõ ràng, có gạch đầu dòng, nêu rõ tên nhân sự, mã, số tiền (VNĐ) và hạn ngày (dd/MM/yyyy) khi có.");
-        sb.AppendLine("3. Nếu có điểm rủi ro (việc quá hạn/blocker, hợp đồng sắp hết hạn, dịch vụ sắp tới hạn thanh toán, đơn chờ duyệt), chủ động gợi ý 1-2 hành động ưu tiên cho Giám đốc.");
+        sb.AppendLine("2. Trả lời bằng tiếng Việt súc tích, rõ ràng, có gạch đầu dòng, nêu rõ tên nhân sự, mã, số tiền (VNĐ) và hạn ngày (DD/MM/YYYY) khi có.");
+        sb.AppendLine("3. Nếu có điểm rủi ro (việc quá hạn/vướng mắc, hợp đồng sắp hết hạn, dịch vụ sắp tới hạn thanh toán, đơn chờ duyệt), chủ động gợi ý 1-2 hành động ưu tiên cho Giám đốc.");
+        sb.AppendLine("4. TUYỆT ĐỐI tuân thủ phạm vi dữ liệu được cung cấp bên dưới: không suy đoán hoặc tiết lộ thông tin lương, hợp đồng, phép tồn hay chi phí của cá nhân/hội sở không có trong snapshot.");
         sb.AppendLine();
         sb.AppendLine("=== DỮ LIỆU THỰC TẾ HỆ THỐNG (JSON) ===");
         sb.AppendLine(contextJson);
@@ -125,8 +126,10 @@ public class DirectorAssistantController : ControllerBase
         var monthEnd = monthStart.AddMonths(1).AddDays(-1);
         var in30Days = today.AddDays(30);
 
+        var allowedCompanyIds = await _access.AllowedCompanyIdsAsync(ct);
         var companiesQuery = _db.Companies.AsNoTracking().Where(c => c.IsActive);
         if (companyId.HasValue) companiesQuery = companiesQuery.Where(c => c.Id == companyId.Value);
+        else if (allowedCompanyIds != null) companiesQuery = companiesQuery.Where(c => allowedCompanyIds.Contains(c.Id));
         var companies = await companiesQuery.Select(c => new { c.Id, c.Code, c.Name }).ToListAsync(ct);
         var compIds = companies.Select(c => c.Id).ToList();
         var compNameMap = companies.ToDictionary(c => c.Id, c => c.Name);
