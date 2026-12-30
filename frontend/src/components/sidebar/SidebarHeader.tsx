@@ -48,6 +48,7 @@ const viewBreadcrumbsMap: Record<string, BreadcrumbInfo> = {
   'admin-audit': { section: 'Hệ thống', title: 'Nhật Ký Thao Tác (Audit)' },
   'admin-platform': { section: 'Hệ thống', title: 'Cài Đặt Chung Nền Tảng' },
   'ess-portal': { section: 'Cá nhân', title: 'Điểm Danh & Chấm Công (PC/MAC)' },
+  'ess-calendar': { section: 'Cá nhân', title: 'Lịch Làm Việc Hội Sở' },
   'ess-forms': { section: 'Cá nhân', title: 'Biểu Mẫu & In Trình Ký' },
   'ess-training': { section: 'Cá nhân', title: 'Đào Tạo & Trắc Nghiệm' },
   'ess-tasks': { section: 'Cá nhân', title: 'Việc Hôm Nay (Danh Sách & SOP)' },

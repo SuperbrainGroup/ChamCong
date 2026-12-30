@@ -32,6 +32,7 @@ import {
   isPushSupported
 } from '../../utils/pushNotification';
 import { convertMultipleImagesToWebP } from '../../utils/imageToWebp';
+import { getLocalDeviceMac, refreshLocalDeviceMac } from '../../utils/deviceMac';
 import { DateInput } from '../../components/DateInput';
 import { EvidenceUpload } from '../../components/EvidenceUpload';
 import { PersonalTimesheetView } from './PersonalTimesheetView';
@@ -655,17 +656,21 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
 
   const isMobile = isCurrentClientMobile;
 
-  // Lấy hoặc tự sinh MAC Address surrogate duy nhất cho thiết bị (PC / Mobile)
+  // Tự nhận diện địa chỉ MAC cục bộ của thiết bị hiện tại (không lấy từ MAC đã đăng ký trên server)
+  const [localDeviceMac, setLocalDeviceMac] = useState<string>(() => getLocalDeviceMac());
+
   const getOrGenerateMacAddress = (): string => {
-    let mac = localStorage.getItem('device_mac_address');
-    if (!mac) {
-      const hex = '0123456789ABCDEF';
-      const randomByte = () => hex[Math.floor(Math.random() * 16)] + hex[Math.floor(Math.random() * 16)];
-      // Định dạng Locally Administered Unicast MAC: 02:XX:XX:XX:XX:XX
-      mac = `02:${randomByte()}:${randomByte()}:${randomByte()}:${randomByte()}:${randomByte()}`;
-      localStorage.setItem('device_mac_address', mac);
+    const mac = getLocalDeviceMac();
+    if (mac !== localDeviceMac) {
+      setLocalDeviceMac(mac);
     }
     return mac;
+  };
+
+  const handleRefreshLocalMac = () => {
+    const refreshed = refreshLocalDeviceMac();
+    setLocalDeviceMac(refreshed);
+    addToast(`Đã nhận diện lại địa chỉ MAC của thiết bị này: ${refreshed}`, 'info');
   };
 
   // Mở modal đăng ký thiết bị: tự động nhận diện PC/Mobile và gán tên theo tên nhân viên
@@ -1901,6 +1906,30 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
                 <Calendar size={16} />
                 Đăng ký lịch làm
               </button>
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('ess-calendar')}
+                  style={{
+                    flex: '1 1 100%',
+                    padding: '10px 12px',
+                    borderRadius: 12,
+                    border: '1px solid #BFDBFE',
+                    backgroundColor: '#EFF6FF',
+                    color: '#0056B3',
+                    fontWeight: 700,
+                    fontSize: 13,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <Calendar size={15} />
+                  Xem lịch làm việc & nghỉ lễ của hội sở
+                </button>
+              )}
             </div>
 
             {/* Thẻ Quỹ phép nhanh */}
@@ -2989,11 +3018,34 @@ export const EmployeePortalView: React.FC<EmployeePortalViewProps> = ({ onNaviga
                 <span style={{ color: '#64748B' }}>Tên thiết bị tự động:</span>
                 <strong style={{ color: '#0056B3' }}>{deviceNameInput || (registeringDeviceType === 'PC' ? `PC - ${user?.fullName || 'Nhân viên'}` : `Mobile - ${user?.fullName || 'Nhân viên'}`)}</strong>
               </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 8 }}>
                 <span style={{ color: '#64748B' }}>Mã nhận diện (MAC):</span>
-                <code style={{ fontWeight: 700, color: '#0F172A', backgroundColor: '#E2E8F0', padding: '2px 6px', borderRadius: 4 }}>
-                  {getOrGenerateMacAddress()}
-                </code>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <code style={{ fontWeight: 700, color: '#0F172A', backgroundColor: '#E2E8F0', padding: '2px 6px', borderRadius: 4 }}>
+                    {localDeviceMac}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={handleRefreshLocalMac}
+                    title="Làm mới để nhận diện lại đúng MAC của thiết bị hiện tại"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      padding: '3px 8px',
+                      borderRadius: 6,
+                      border: '1px solid #BFDBFE',
+                      backgroundColor: '#EFF6FF',
+                      color: '#0056B3',
+                      fontSize: 11,
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <RefreshCw size={12} />
+                    Refresh
+                  </button>
+                </div>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: '#64748B' }}>Nhân viên sở hữu:</span>

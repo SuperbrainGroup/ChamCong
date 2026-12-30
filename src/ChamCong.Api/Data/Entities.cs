@@ -292,6 +292,20 @@ public class LeaveLedgerEntry
     public DateTime CreatedAt { get; set; } = DateTime.Now;
 }
 
+public class LeaveAnnualReset
+{
+    public int Id { get; set; }
+    public int CompanyId { get; set; }
+    public short Year { get; set; }
+    public decimal CapDays { get; set; } = 3.0m;
+    public int AffectedEmployeesCount { get; set; }
+    public int UnchangedEmployeesCount { get; set; }
+    public decimal TotalDeductedDays { get; set; }
+    public string ResetBy { get; set; } = "";
+    public DateTime ResetAt { get; set; } = DateTime.Now;
+    public string? Note { get; set; }
+}
+
 public class AuditLog
 {
     public long Id { get; set; }
@@ -409,7 +423,7 @@ public class WebAttendanceLog
     public int? CompanyId { get; set; }
     public Guid ClientRequestId { get; set; }
     public string EmployeeCode { get; set; } = "";
-    public int DeviceBindingId { get; set; }
+    public int? DeviceBindingId { get; set; }
     public string Channel { get; set; } = "MOBILE_PWA"; // MOBILE_PWA | PC_WEB
     public DateTime CheckTimeUtc { get; set; } = DateTime.UtcNow;
     public DateTime WorkDate { get; set; }

@@ -60,31 +60,22 @@ public class AuthController : ControllerBase
             return Unauthorized(new { code = "INVALID_CREDENTIALS", message = "Tên đăng nhập hoặc mật khẩu không chính xác." });
         }
 
-        var nowUtc = DateTime.UtcNow;
-        if (user.IsLocked || (user.LockedUntilUtc != null && user.LockedUntilUtc > nowUtc))
+        // Nếu tài khoản từng bị khóa tạm thời (có LockedUntilUtc) trước đây thì tự động gỡ bỏ
+        if (user.LockedUntilUtc != null)
         {
-            var unlockTime = user.LockedUntilUtc != null ? user.LockedUntilUtc.Value.AddHours(7).ToString("HH:mm dd/MM/yyyy") : "Vui lòng liên hệ Admin";
-            return StatusCode(423, new { code = "ACCOUNT_LOCKED", message = $"Tài khoản tạm thời bị khóa. Mở khóa lúc: {unlockTime}." });
+            user.IsLocked = false;
+            user.LockedUntilUtc = null;
+            user.FailedLoginCount = 0;
+            await _db.SaveChangesAsync(ct);
+        }
+
+        if (user.IsLocked)
+        {
+            return StatusCode(423, new { code = "ACCOUNT_LOCKED", message = "Tài khoản đã bị khóa. Vui lòng liên hệ Admin hoặc HCNS để được hỗ trợ." });
         }
 
         if (!_passwordService.VerifyPassword(password, user.PasswordHash))
         {
-            user.FailedLoginCount++;
-            if (user.FailedLoginCount >= 5)
-            {
-                user.IsLocked = true;
-                user.LockedUntilUtc = nowUtc.AddMinutes(15);
-                _audit.Log("User", user.Id, "AccountLocked", "Tài khoản bị tạm khóa 15 phút do nhập sai mật khẩu 5 lần");
-                _db.SecurityAuditLogs.Add(new SecurityAuditLog
-                {
-                    UserId = user.Id,
-                    EventType = "LOGIN_LOCK",
-                    Detail = $"Khóa tài khoản {username} sau 5 lần thất bại.",
-                    PublicIP = _geofenceService.ResolveClientIp(HttpContext),
-                    UserAgent = Request.Headers.UserAgent
-                });
-            }
-            await _db.SaveChangesAsync(ct);
             return Unauthorized(new { code = "INVALID_CREDENTIALS", message = "Tên đăng nhập hoặc mật khẩu không chính xác." });
         }
 
@@ -148,6 +139,8 @@ public class AuthController : ControllerBase
         var isManagementDepartment = workScope.IsManagementDepartment;
         var workScopeLevel = workScope.WorkScopeLevel;
 
+        var nowUtc = DateTime.UtcNow;
+
         // Sinh Access Token (8 tiếng nếu thường, 7 ngày nếu RememberMe)
         var tokenLifetime = dto.RememberMe ? TimeSpan.FromDays(7) : TimeSpan.FromHours(8);
         var refreshDays = dto.RememberMe ? 90 : 30;
@@ -169,15 +162,37 @@ public class AuthController : ControllerBase
         _audit.Log("User", user.Id, "Login", "Đăng nhập thành công");
         await _db.SaveChangesAsync(ct);
 
+        var normalizedClientMac = string.IsNullOrWhiteSpace(clientMac)
+            ? null
+            : clientMac.Trim().ToUpperInvariant().Replace("-", ":");
+        var registeredPcMac = string.IsNullOrWhiteSpace(myPcDevice?.FingerprintHash)
+            ? null
+            : myPcDevice.FingerprintHash.Trim().ToUpperInvariant().Replace("-", ":");
+        bool isPcMacMatched = !string.IsNullOrEmpty(registeredPcMac) &&
+                              !string.IsNullOrEmpty(normalizedClientMac) &&
+                              string.Equals(registeredPcMac, normalizedClientMac, StringComparison.OrdinalIgnoreCase);
+
+        string? deviceWarning = null;
+        if (!string.IsNullOrEmpty(registeredPcMac) &&
+            !string.IsNullOrEmpty(normalizedClientMac) &&
+            !isPcMacMatched)
+        {
+            deviceWarning = $"Bạn đang đăng nhập từ thiết bị khác (MAC máy này: {normalizedClientMac}) không khớp với máy tính đã đăng ký ({registeredPcMac}). Hệ thống giữ nguyên MAC của máy hiện tại và không cho phép chấm công PC từ máy lạ.";
+        }
+
         return Ok(new
         {
             accessToken,
             token = accessToken,
             refreshToken = rawRefresh,
             expiresIn = (int)tokenLifetime.TotalSeconds,
-            deviceApproved = myPcDevice?.ApprovalStatus == "APPROVED",
-            pcMacAddress = myPcDevice?.FingerprintHash?.Trim(),
-            isMacRegistered = !string.IsNullOrWhiteSpace(myPcDevice?.FingerprintHash),
+            deviceApproved = myPcDevice?.ApprovalStatus == "APPROVED" && (string.IsNullOrEmpty(registeredPcMac) || isPcMacMatched),
+            pcMacAddress = registeredPcMac,
+            registeredPcMacAddress = registeredPcMac,
+            currentClientMacAddress = normalizedClientMac,
+            isMacMatched = isPcMacMatched,
+            deviceWarning,
+            isMacRegistered = !string.IsNullOrEmpty(registeredPcMac),
             privacyConsentRequired = user.PrivacyConsentAtUtc == null,
             user = new
             {

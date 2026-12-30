@@ -33,31 +33,71 @@ public class CalendarController : ControllerBase
         string? ShiftStartText,
         string? ShiftEndText,
         string? CompanyOffCode,
-        string? Note);
+        string? Note,
+        decimal? CompanyOffPaidValue = null);
 
     [HttpGet]
     public async Task<IActionResult> GetDays(int companyId, [FromQuery] DateTime from, [FromQuery] DateTime to, CancellationToken ct)
     {
-        _access.EnsureStaffOrAbove();
-        await _access.EnsureCompanyAsync(companyId, ct);
+        if (User.IsStaffOrAbove())
+        {
+            await _access.EnsureCompanyAsync(companyId, ct);
+        }
+        else
+        {
+            var allowed = await _access.AllowedCompanyIdsAsync(ct);
+            var hasCompanyAccess = allowed == null || allowed.Contains(companyId);
+            if (!hasCompanyAccess)
+            {
+                var currentEmp = await _access.GetCurrentEmployeeAsync(companyId, false, ct);
+                hasCompanyAccess = currentEmp != null && currentEmp.CompanyId == companyId;
+            }
+            if (!hasCompanyAccess)
+            {
+                return StatusCode(403, new { message = "Bạn không có quyền xem lịch làm việc của hội sở này." });
+            }
+        }
 
-        var list = await _db.CalendarDays
+        var rawList = await _db.CalendarDays
             .AsNoTracking()
             .Where(c => c.CompanyId == companyId && c.Date >= from.Date && c.Date <= to.Date)
             .OrderBy(c => c.Date)
-            .Select(c => new CalendarDayDto(
-                c.Id,
-                c.Date,
-                c.DayType,
-                c.HalfSession,
-                c.ShiftStart,
-                c.ShiftEnd,
-                TimeUtil.FormatHm(c.ShiftStart),
-                TimeUtil.FormatHm(c.ShiftEnd),
-                c.CompanyOffCode,
-                c.Note
-            ))
             .ToListAsync(ct);
+
+        var offCodes = rawList
+            .Where(c => c.DayType == 6 && !string.IsNullOrWhiteSpace(c.CompanyOffCode))
+            .Select(c => c.CompanyOffCode!.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var codePaidMap = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
+        if (offCodes.Count > 0)
+        {
+            var codes = await _db.AttendanceCodes
+                .AsNoTracking()
+                .Where(a => a.CompanyId == companyId && offCodes.Contains(a.Code))
+                .ToListAsync(ct);
+            foreach (var ac in codes)
+            {
+                codePaidMap[ac.Code] = ac.WorkValue + ac.HolidayValue + ac.AnnualLeaveValue + ac.PaidLeaveValue;
+            }
+        }
+
+        var list = rawList.Select(c => new CalendarDayDto(
+            c.Id,
+            c.Date,
+            c.DayType,
+            c.HalfSession,
+            c.ShiftStart,
+            c.ShiftEnd,
+            TimeUtil.FormatHm(c.ShiftStart),
+            TimeUtil.FormatHm(c.ShiftEnd),
+            c.CompanyOffCode,
+            c.Note,
+            c.DayType == 6 && !string.IsNullOrWhiteSpace(c.CompanyOffCode) && codePaidMap.TryGetValue(c.CompanyOffCode.Trim(), out var paid)
+                ? paid
+                : null
+        )).ToList();
 
         return Ok(list);
     }

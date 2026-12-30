@@ -106,7 +106,7 @@ public class AttendancePunchService : IAttendancePunchService
         if (request.Channel == "PC_WEB")
         {
             // Đối với thiết bị checkin là PC: kiểm tra địa chỉ MAC Address
-            var mac = request.MacAddress?.Trim().ToUpperInvariant();
+            var mac = request.MacAddress?.Trim().ToUpperInvariant().Replace("-", ":");
             if (string.IsNullOrWhiteSpace(mac))
             {
                 throw AppException.Bad("Thiếu địa chỉ MAC của thiết bị PC để kiểm tra chấm công.");
@@ -125,8 +125,8 @@ public class AttendancePunchService : IAttendancePunchService
                 throw AppException.Bad("Tài khoản của bạn chưa đăng ký MAC Address cho máy tính. Vui lòng truy cập tab 'Thiết Bị & Địa Chỉ MAC' và bấm 'Đăng ký MAC Address' trước khi chấm công.");
             }
 
-            // 2. Nếu địa chỉ MAC không khớp với máy đã đăng ký (sai máy)
-            var registeredMac = pcDevice.FingerprintHash.Trim();
+            // 2. Nếu địa chỉ MAC không khớp với máy đã đăng ký (sai máy) - Trim() bỏ khoảng trắng CHAR(64)
+            var registeredMac = pcDevice.FingerprintHash.Trim().ToUpperInvariant().Replace("-", ":");
             if (!registeredMac.Equals(mac, StringComparison.OrdinalIgnoreCase))
             {
                 _db.SecurityAuditLogs.Add(new SecurityAuditLog

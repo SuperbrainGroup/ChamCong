@@ -41,10 +41,52 @@ public record LeaveLedgerItemDto(
     DateTime CreatedAt
 );
 
+public record AnnualLeaveResetPreviewItemDto(
+    int EmployeeId,
+    string EmployeeCode,
+    string FullName,
+    decimal CurrentBalance,
+    decimal AfterResetBalance,
+    decimal DeductedDays
+);
+
+public record AnnualLeaveResetRecordDto(
+    int Id,
+    int CompanyId,
+    short Year,
+    decimal CapDays,
+    int AffectedEmployeesCount,
+    int UnchangedEmployeesCount,
+    decimal TotalDeductedDays,
+    string ResetBy,
+    DateTime ResetAt,
+    string? Note
+);
+
+public record AnnualLeaveResetStatusDto(
+    short Year,
+    decimal CapDays,
+    string EligibleDate,
+    bool IsAfterMarch,
+    bool HasReset,
+    bool CanReset,
+    AnnualLeaveResetRecordDto? ResetRecord,
+    int PreviewAffectedCount,
+    int PreviewUnchangedCount,
+    decimal PreviewTotalDeductedDays,
+    List<AnnualLeaveResetPreviewItemDto> PreviewItems
+);
+
+public record AnnualLeaveResetResultDto(
+    string Message,
+    AnnualLeaveResetRecordDto ResetRecord
+);
+
 public interface ILeaveService
 {
     Task<LeaveBalanceDetailDto> GetEmployeeLeaveBalanceAsync(int employeeId, int year, CancellationToken ct = default);
     Task<LeaveBalanceDetailDto> GetEmployeeLeaveBalanceAsync(int employeeId, int year, int? month, CancellationToken ct = default);
+    Task<LeaveBalanceDetailDto> GetEmployeeLeaveBalanceAsync(int employeeId, int year, int? month, int? excludeRequestId, CancellationToken ct = default);
     Task<List<LeaveBalanceDetailDto>> GetCompanyLeaveFundsAsync(int companyId, int year, CancellationToken ct = default);
     Task<List<LeaveBalanceDetailDto>> GetCompanyLeaveFundsAsync(int companyId, int year, int? month, CancellationToken ct = default);
     Task<List<LeaveLedgerItemDto>> GetEmployeeLedgerAsync(int employeeId, int year, CancellationToken ct = default);
@@ -53,10 +95,17 @@ public interface ILeaveService
     Task SyncPeriodLeaveDeductionsAsync(int periodId, int? onlyEmployeeId = null, CancellationToken ct = default);
     Task SyncCompanyLeaveLedgerForYearAsync(int companyId, short year, CancellationToken ct = default);
     Task ValidateLeaveRequestAllowedAsync(int employeeId, string leaveCode, decimal daysRequested, DateTime fromDate, int? companyId = null, CancellationToken ct = default);
+    Task ValidateLeaveRequestAllowedAsync(int employeeId, string leaveCode, decimal daysRequested, DateTime fromDate, int? companyId, int? excludeRequestId, CancellationToken ct = default);
+    Task<decimal> ResolvePriorYearCarryOverAsync(int employeeId, int year, CancellationToken ct = default);
+    Task<AnnualLeaveResetStatusDto> GetAnnualLeaveResetStatusAsync(int companyId, short year, DateTime? asOfDate = null, CancellationToken ct = default);
+    Task<AnnualLeaveResetResultDto> ExecuteAnnualLeaveResetAsync(int companyId, short year, string performedBy, string? note = null, DateTime? asOfDate = null, CancellationToken ct = default);
 }
 
 public class LeaveService : ILeaveService
 {
+    public const string CodeAnnualReset = "ANNUAL_RESET";
+    public const decimal AnnualResetCapDays = 3.0m;
+
     private readonly AppDbContext _db;
 
     public LeaveService(AppDbContext db)
@@ -64,10 +113,36 @@ public class LeaveService : ILeaveService
         _db = db;
     }
 
-    public Task<LeaveBalanceDetailDto> GetEmployeeLeaveBalanceAsync(int employeeId, int year, CancellationToken ct = default)
-        => GetEmployeeLeaveBalanceAsync(employeeId, year, null, ct);
+    private static bool ShouldAutoCarryPriorYear(LeaveFund? fund)
+        => fund == null || (fund.CarryOpening == 0m && fund.AnnualOpening == 0m && fund.CompOpening == 0m);
 
-    public async Task<LeaveBalanceDetailDto> GetEmployeeLeaveBalanceAsync(int employeeId, int year, int? month, CancellationToken ct = default)
+    public Task<decimal> ResolvePriorYearCarryOverAsync(int employeeId, int year, CancellationToken ct = default)
+        => ResolvePriorYearCarryOverInternalAsync(employeeId, year, 0, ct);
+
+    private async Task<decimal> ResolvePriorYearCarryOverInternalAsync(int employeeId, int year, int depth, CancellationToken ct)
+    {
+        if (year <= 2020 || depth >= 2) return 0m;
+
+        var prevYear = (short)(year - 1);
+        var hasPrevData = await _db.LeaveFunds.AsNoTracking().AnyAsync(f => f.EmployeeId == employeeId && f.Year == prevYear, ct)
+            || await _db.LeaveLedger.AsNoTracking().AnyAsync(l => l.EmployeeId == employeeId && l.Year == prevYear, ct);
+
+        if (!hasPrevData) return 0m;
+
+        var prevBalance = await GetEmployeeLeaveBalanceInternalAsync(employeeId, prevYear, null, null, depth + 1, ct);
+        return Math.Max(0m, prevBalance.AvailableBalance);
+    }
+
+    public Task<LeaveBalanceDetailDto> GetEmployeeLeaveBalanceAsync(int employeeId, int year, CancellationToken ct = default)
+        => GetEmployeeLeaveBalanceInternalAsync(employeeId, year, null, null, 0, ct);
+
+    public Task<LeaveBalanceDetailDto> GetEmployeeLeaveBalanceAsync(int employeeId, int year, int? month, CancellationToken ct = default)
+        => GetEmployeeLeaveBalanceInternalAsync(employeeId, year, month, null, 0, ct);
+
+    public Task<LeaveBalanceDetailDto> GetEmployeeLeaveBalanceAsync(int employeeId, int year, int? month, int? excludeRequestId, CancellationToken ct = default)
+        => GetEmployeeLeaveBalanceInternalAsync(employeeId, year, month, excludeRequestId, 0, ct);
+
+    private async Task<LeaveBalanceDetailDto> GetEmployeeLeaveBalanceInternalAsync(int employeeId, int year, int? month, int? excludeRequestId, int depth, CancellationToken ct = default)
     {
         var emp = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.Id == employeeId, ct)
             ?? throw AppException.NotFound("Không tìm thấy nhân viên.");
@@ -77,6 +152,12 @@ public class LeaveService : ILeaveService
         decimal annualOpening = fund?.AnnualOpening ?? 0m;
         decimal carryOpening = fund?.CarryOpening ?? 0m;
         decimal compOpening = fund?.CompOpening ?? 0m;
+
+        // Tự động chuyển phép tồn của năm cũ sang năm mới khi năm mới chưa được khởi tạo/cài đặt quỹ phép riêng
+        if (ShouldAutoCarryPriorYear(fund))
+        {
+            carryOpening = await ResolvePriorYearCarryOverInternalAsync(employeeId, year, depth, ct);
+        }
 
         var ledgerQuery = _db.LeaveLedger
             .AsNoTracking()
@@ -177,10 +258,16 @@ public class LeaveService : ILeaveService
         var pendingQuery = _db.EmployeeRequests
             .AsNoTracking()
             .Where(r => r.EmployeeCode == emp.EmployeeCode &&
+                        (r.CompanyId == null || r.CompanyId == emp.CompanyId) &&
                         r.RequestType == "LEAVE" &&
                         r.Status == "PENDING_HR" &&
                         r.FromDate.Year == year &&
                         r.LeaveCode != null && r.LeaveCode.StartsWith("P"));
+
+        if (excludeRequestId.HasValue)
+        {
+            pendingQuery = pendingQuery.Where(r => r.RequestId != excludeRequestId.Value);
+        }
 
         if (cutoffDate.HasValue)
         {
@@ -247,9 +334,12 @@ public class LeaveService : ILeaveService
     }
 
     public Task<List<LeaveBalanceDetailDto>> GetCompanyLeaveFundsAsync(int companyId, int year, CancellationToken ct = default)
-        => GetCompanyLeaveFundsAsync(companyId, year, null, ct);
+        => GetCompanyLeaveFundsInternalAsync(companyId, year, null, 0, ct);
 
-    public async Task<List<LeaveBalanceDetailDto>> GetCompanyLeaveFundsAsync(int companyId, int year, int? month, CancellationToken ct = default)
+    public Task<List<LeaveBalanceDetailDto>> GetCompanyLeaveFundsAsync(int companyId, int year, int? month, CancellationToken ct = default)
+        => GetCompanyLeaveFundsInternalAsync(companyId, year, month, 0, ct);
+
+    private async Task<List<LeaveBalanceDetailDto>> GetCompanyLeaveFundsInternalAsync(int companyId, int year, int? month, int depth, CancellationToken ct = default)
     {
         var employees = await _db.Employees
             .AsNoTracking()
@@ -264,6 +354,25 @@ public class LeaveService : ILeaveService
             .AsNoTracking()
             .Where(f => f.Year == year && empIds.Contains(f.EmployeeId))
             .ToDictionaryAsync(f => f.EmployeeId, ct);
+
+        // Nạp phép tồn năm trước (Year - 1) một lần duy nhất nếu có nhân viên cần tự động kết chuyển sang năm hiện tại
+        var autoCarryByEmpId = new Dictionary<int, decimal>();
+        if (year > 2020 && depth < 2 && employees.Any(e => ShouldAutoCarryPriorYear(funds.GetValueOrDefault(e.Id))))
+        {
+            var prevYear = (short)(year - 1);
+            var hasPrevYearData = empIds.Count > 0 && (
+                await _db.LeaveFunds.AsNoTracking().AnyAsync(f => f.Year == prevYear && empIds.Contains(f.EmployeeId), ct) ||
+                await _db.LeaveLedger.AsNoTracking().AnyAsync(l => l.Year == prevYear && empIds.Contains(l.EmployeeId), ct));
+
+            if (hasPrevYearData)
+            {
+                var prevFunds = await GetCompanyLeaveFundsInternalAsync(companyId, prevYear, null, depth + 1, ct);
+                foreach (var pf in prevFunds)
+                {
+                    autoCarryByEmpId[pf.EmployeeId] = Math.Max(0m, pf.AvailableBalance);
+                }
+            }
+        }
 
         // 1. Tải danh sách tất cả các kỳ công trong năm của hội sở (để xác định đúng ranh giới 26..25 của từng kỳ)
         var allYearPeriods = await _db.Periods
@@ -331,6 +440,10 @@ public class LeaveService : ILeaveService
             decimal annualOpening = fund?.AnnualOpening ?? 0m;
             decimal carryOpening = fund?.CarryOpening ?? 0m;
             decimal compOpening = fund?.CompOpening ?? 0m;
+            if (ShouldAutoCarryPriorYear(fund) && autoCarryByEmpId.TryGetValue(emp.Id, out var autoCarry))
+            {
+                carryOpening = autoCarry;
+            }
 
             decimal accrued = 0m;
             decimal annualUsed = 0m;
@@ -452,7 +565,12 @@ public class LeaveService : ILeaveService
     public async Task<List<LeaveLedgerItemDto>> GetEmployeeLedgerAsync(int employeeId, int year, CancellationToken ct = default)
     {
         var fund = await _db.LeaveFunds.AsNoTracking().FirstOrDefaultAsync(f => f.EmployeeId == employeeId && f.Year == year, ct);
-        decimal runningBalance = (fund?.AnnualOpening ?? 0m) + (fund?.CarryOpening ?? 0m) + (fund?.CompOpening ?? 0m);
+        decimal carryOpening = fund?.CarryOpening ?? 0m;
+        if (ShouldAutoCarryPriorYear(fund))
+        {
+            carryOpening = await ResolvePriorYearCarryOverInternalAsync(employeeId, year, 0, ct);
+        }
+        decimal runningBalance = (fund?.AnnualOpening ?? 0m) + carryOpening + (fund?.CompOpening ?? 0m);
 
         var list = await _db.LeaveLedger
             .AsNoTracking()
@@ -549,16 +667,17 @@ public class LeaveService : ILeaveService
 
             if (workedDays >= requiredWorkedDays)
             {
-                // Đảm bảo có bản ghi LeaveFunds trong năm
+                // Đảm bảo có bản ghi LeaveFunds trong năm (tự động chuyển phép tồn năm cũ nếu chưa có)
                 var hasFund = await _db.LeaveFunds.AnyAsync(f => f.EmployeeId == empId && f.Year == (short)period.Year, ct);
                 if (!hasFund)
                 {
+                    var carryFromPrev = await ResolvePriorYearCarryOverInternalAsync(empId, period.Year, 0, ct);
                     _db.LeaveFunds.Add(new LeaveFund
                     {
                         EmployeeId = empId,
                         Year = (short)period.Year,
                         AnnualOpening = 0m,
-                        CarryOpening = 0m,
+                        CarryOpening = carryFromPrev,
                         CompOpening = 0m
                     });
                 }
@@ -664,7 +783,7 @@ public class LeaveService : ILeaveService
         var oldLedgers = await _db.LeaveLedger
             .Where(l =>
                 ((l.PeriodId == period.Id && l.Amount < 0) ||
-                 (l.PeriodId == null && l.Amount < 0 && l.Date >= period.FromDate.Date && l.Date <= period.ToDate.Date)) &&
+                 (l.PeriodId == null && l.Amount < 0 && l.Code != CodeAnnualReset && l.Date >= period.FromDate.Date && l.Date <= period.ToDate.Date)) &&
                 empIds.Contains(l.EmployeeId))
             .ToListAsync(ct);
         if (oldLedgers.Count > 0)
@@ -681,7 +800,7 @@ public class LeaveService : ILeaveService
             .AsNoTracking()
             .Where(l => l.Year == period.Year && empIds.Contains(l.EmployeeId) &&
                         !(l.PeriodId == period.Id && l.Amount < 0) &&
-                        !(l.PeriodId == null && l.Amount < 0 && l.Date >= period.FromDate.Date && l.Date <= period.ToDate.Date))
+                        !(l.PeriodId == null && l.Amount < 0 && l.Code != CodeAnnualReset && l.Date >= period.FromDate.Date && l.Date <= period.ToDate.Date))
             .ToListAsync(ct);
         var otherLedgerMap = otherLedgers.GroupBy(l => l.EmployeeId).ToDictionary(g => g.Key, g => g.ToList());
 
@@ -709,7 +828,12 @@ public class LeaveService : ILeaveService
                 }
             }
 
-            decimal remCarry = Math.Max(0m, (fund?.CarryOpening ?? 0m) - otherCarryUsed);
+            decimal effectiveCarryOpen = fund?.CarryOpening ?? 0m;
+            if (ShouldAutoCarryPriorYear(fund))
+            {
+                effectiveCarryOpen = await ResolvePriorYearCarryOverInternalAsync(emp.Id, period.Year, 0, ct);
+            }
+            decimal remCarry = Math.Max(0m, effectiveCarryOpen - otherCarryUsed);
             decimal remComp = Math.Max(0m, (fund?.CompOpening ?? 0m) - otherCompUsed);
 
             foreach (var (dDate, dCode) in empDays)
@@ -854,7 +978,7 @@ public class LeaveService : ILeaveService
 
         var existingUnlinkedLedgers = await _db.LeaveLedger
             .AsNoTracking()
-            .Where(l => l.Year == year && empIds.Contains(l.EmployeeId) && l.PeriodId == null && l.Amount < 0)
+            .Where(l => l.Year == year && empIds.Contains(l.EmployeeId) && l.PeriodId == null && l.Amount < 0 && l.Code != CodeAnnualReset)
             .ToListAsync(ct);
         var ledgersByEmp = existingUnlinkedLedgers.GroupBy(l => l.EmployeeId).ToDictionary(g => g.Key, g => g.ToList());
 
@@ -1283,12 +1407,22 @@ public class LeaveService : ILeaveService
         return (inCalMonth, priorCalMonth);
     }
 
-    public async Task ValidateLeaveRequestAllowedAsync(
+    public Task ValidateLeaveRequestAllowedAsync(
         int employeeId,
         string leaveCode,
         decimal daysRequested,
         DateTime fromDate,
         int? companyId = null,
+        CancellationToken ct = default)
+        => ValidateLeaveRequestAllowedAsync(employeeId, leaveCode, daysRequested, fromDate, companyId, null, ct);
+
+    public async Task ValidateLeaveRequestAllowedAsync(
+        int employeeId,
+        string leaveCode,
+        decimal daysRequested,
+        DateTime fromDate,
+        int? companyId,
+        int? excludeRequestId,
         CancellationToken ct = default)
     {
         // Kiểm tra xem mã có thuộc nhóm trừ quỹ phép năm không
@@ -1298,7 +1432,7 @@ public class LeaveService : ILeaveService
             return; // Các loại nghỉ khác (KL: Nghỉ không lương, Ro: Chế độ, L: Lễ...) không bị chặn theo quỹ phép năm
         }
 
-        var balance = await GetEmployeeLeaveBalanceAsync(employeeId, fromDate.Year, ct);
+        var balance = await GetEmployeeLeaveBalanceAsync(employeeId, fromDate.Year, null, excludeRequestId, ct);
 
         if (balance.AvailableBalance <= 0m)
         {
@@ -1313,5 +1447,246 @@ public class LeaveService : ILeaveService
                 $"Số dư ngày phép năm không đủ (quỹ phép không đủ): Nhân viên {balance.FullName} chỉ còn {balance.AvailableBalance:0.##} ngày phép khả dụng, " +
                 $"nhưng yêu cầu {daysRequested:0.##} ngày. Vui lòng chọn loại nghỉ khác (ví dụ: Nghỉ không lương - KL) hoặc điều chỉnh lại thời gian nghỉ.");
         }
+    }
+
+    public async Task<AnnualLeaveResetStatusDto> GetAnnualLeaveResetStatusAsync(
+        int companyId,
+        short year,
+        DateTime? asOfDate = null,
+        CancellationToken ct = default)
+    {
+        var today = (asOfDate ?? DateTime.Today).Date;
+        var eligibleDate = new DateTime(year, 4, 1);
+        var isAfterMarch = today >= eligibleDate;
+
+        var existingReset = await _db.LeaveAnnualResets
+            .AsNoTracking()
+            .FirstOrDefaultAsync(r => r.CompanyId == companyId && r.Year == year, ct);
+
+        if (existingReset != null)
+        {
+            return new AnnualLeaveResetStatusDto(
+                year,
+                existingReset.CapDays,
+                eligibleDate.ToString("yyyy-MM-dd"),
+                isAfterMarch,
+                HasReset: true,
+                CanReset: false,
+                new AnnualLeaveResetRecordDto(
+                    existingReset.Id,
+                    existingReset.CompanyId,
+                    existingReset.Year,
+                    existingReset.CapDays,
+                    existingReset.AffectedEmployeesCount,
+                    existingReset.UnchangedEmployeesCount,
+                    existingReset.TotalDeductedDays,
+                    existingReset.ResetBy,
+                    existingReset.ResetAt,
+                    existingReset.Note),
+                existingReset.AffectedEmployeesCount,
+                existingReset.UnchangedEmployeesCount,
+                existingReset.TotalDeductedDays,
+                new List<AnnualLeaveResetPreviewItemDto>()
+            );
+        }
+
+        var activeEmpIds = (await _db.Employees
+            .AsNoTracking()
+            .Where(e => e.CompanyId == companyId &&
+                        e.EmploymentStatus != "RESIGNED" &&
+                        (e.EndDate == null || e.EndDate >= today))
+            .Select(e => e.Id)
+            .ToListAsync(ct))
+            .ToHashSet();
+
+        var companyFunds = await GetCompanyLeaveFundsAsync(companyId, year, null, ct);
+        var activeFunds = companyFunds.Where(f => activeEmpIds.Contains(f.EmployeeId)).ToList();
+
+        var previewItems = new List<AnnualLeaveResetPreviewItemDto>();
+        int unchangedCount = 0;
+        decimal totalDeducted = 0m;
+
+        foreach (var f in activeFunds)
+        {
+            decimal postedBalance = Math.Max(0m, (f.TotalAnnualEarned + f.CompOpening) - f.TotalUsed);
+            if (postedBalance > AnnualResetCapDays)
+            {
+                decimal deduct = Math.Round(postedBalance - AnnualResetCapDays, 2);
+                totalDeducted += deduct;
+                previewItems.Add(new AnnualLeaveResetPreviewItemDto(
+                    f.EmployeeId,
+                    f.EmployeeCode,
+                    f.FullName,
+                    Math.Round(postedBalance, 2),
+                    AnnualResetCapDays,
+                    deduct));
+            }
+            else
+            {
+                unchangedCount++;
+            }
+        }
+
+        return new AnnualLeaveResetStatusDto(
+            year,
+            AnnualResetCapDays,
+            eligibleDate.ToString("yyyy-MM-dd"),
+            isAfterMarch,
+            HasReset: false,
+            CanReset: isAfterMarch,
+            ResetRecord: null,
+            previewItems.Count,
+            unchangedCount,
+            Math.Round(totalDeducted, 2),
+            previewItems
+        );
+    }
+
+    public async Task<AnnualLeaveResetResultDto> ExecuteAnnualLeaveResetAsync(
+        int companyId,
+        short year,
+        string performedBy,
+        string? note = null,
+        DateTime? asOfDate = null,
+        CancellationToken ct = default)
+    {
+        var today = (asOfDate ?? DateTime.Today).Date;
+        var eligibleDate = new DateTime(year, 4, 1);
+
+        if (today < eligibleDate)
+        {
+            throw AppException.Bad($"Chỉ được thực hiện Reset phép năm {year} sau khi hết tháng 3 (từ ngày 01/04/{year}).");
+        }
+
+        var alreadyReset = await _db.LeaveAnnualResets
+            .AsNoTracking()
+            .AnyAsync(r => r.CompanyId == companyId && r.Year == year, ct);
+
+        if (alreadyReset)
+        {
+            throw AppException.Conflict($"Quỹ phép năm {year} đã được Reset trước đó. Nút Reset phép năm chỉ được phép thực hiện duy nhất 1 lần cho mỗi năm.");
+        }
+
+        await SyncCompanyLeaveLedgerForYearAsync(companyId, year, ct);
+
+        var activeEmployees = await _db.Employees
+            .AsNoTracking()
+            .Where(e => e.CompanyId == companyId &&
+                        e.EmploymentStatus != "RESIGNED" &&
+                        (e.EndDate == null || e.EndDate >= today))
+            .OrderBy(e => e.SortOrder)
+            .ThenBy(e => e.EmployeeCode)
+            .ToListAsync(ct);
+
+        var companyFunds = await GetCompanyLeaveFundsAsync(companyId, year, null, ct);
+        var fundBalanceMap = companyFunds.ToDictionary(f => f.EmployeeId);
+
+        var activeEmpIds = activeEmployees.Select(e => e.Id).ToList();
+        var existingFundsMap = await _db.LeaveFunds
+            .Where(f => f.Year == year && activeEmpIds.Contains(f.EmployeeId))
+            .ToDictionaryAsync(f => f.EmployeeId, ct);
+
+        var cleanNote = Text.Clean(note, 300);
+        int affectedCount = 0;
+        int unchangedCount = 0;
+        decimal totalDeducted = 0m;
+
+        foreach (var emp in activeEmployees)
+        {
+            if (!fundBalanceMap.TryGetValue(emp.Id, out var bal)) continue;
+
+            // Đảm bảo LeaveFund của năm được ghi nhận chính thức (kèm CarryOpening đã kết chuyển từ năm trước)
+            if (!existingFundsMap.TryGetValue(emp.Id, out var dbFund))
+            {
+                dbFund = new LeaveFund
+                {
+                    EmployeeId = emp.Id,
+                    Year = year,
+                    AnnualOpening = bal.AnnualOpening,
+                    CarryOpening = bal.CarryOpening,
+                    CompOpening = bal.CompOpening
+                };
+                _db.LeaveFunds.Add(dbFund);
+            }
+            else if (ShouldAutoCarryPriorYear(dbFund) && bal.CarryOpening > 0m)
+            {
+                dbFund.CarryOpening = bal.CarryOpening;
+            }
+
+            decimal postedBalance = Math.Round(Math.Max(0m, (bal.TotalAnnualEarned + bal.CompOpening) - bal.TotalUsed), 2);
+            if (postedBalance > AnnualResetCapDays)
+            {
+                decimal deduct = Math.Round(postedBalance - AnnualResetCapDays, 2);
+                affectedCount++;
+                totalDeducted += deduct;
+
+                var entryNote = $"Reset phép năm {year} sau hết tháng 3: tồn {postedBalance:0.##} ngày → còn {AnnualResetCapDays:0.##} ngày (khấu trừ {deduct:0.##} ngày)"
+                    + (string.IsNullOrWhiteSpace(cleanNote) ? "" : $" · {cleanNote}");
+
+                _db.LeaveLedger.Add(new LeaveLedgerEntry
+                {
+                    EmployeeId = emp.Id,
+                    Year = year,
+                    Fund = LeaveLedgerCalculator.FundAnnual,
+                    PeriodId = null,
+                    Date = today,
+                    Code = CodeAnnualReset,
+                    Amount = -deduct,
+                    Note = entryNote,
+                    CreatedAt = DateTime.Now
+                });
+            }
+            else
+            {
+                unchangedCount++;
+
+                var entryNote = $"Reset phép năm {year} sau hết tháng 3: giữ nguyên {postedBalance:0.##} ngày (≤ {AnnualResetCapDays:0.##} ngày)"
+                    + (string.IsNullOrWhiteSpace(cleanNote) ? "" : $" · {cleanNote}");
+
+                _db.LeaveLedger.Add(new LeaveLedgerEntry
+                {
+                    EmployeeId = emp.Id,
+                    Year = year,
+                    Fund = LeaveLedgerCalculator.FundAnnual,
+                    PeriodId = null,
+                    Date = today,
+                    Code = CodeAnnualReset,
+                    Amount = 0m,
+                    Note = entryNote,
+                    CreatedAt = DateTime.Now
+                });
+            }
+        }
+
+        var resetRecord = new LeaveAnnualReset
+        {
+            CompanyId = companyId,
+            Year = year,
+            CapDays = AnnualResetCapDays,
+            AffectedEmployeesCount = affectedCount,
+            UnchangedEmployeesCount = unchangedCount,
+            TotalDeductedDays = Math.Round(totalDeducted, 2),
+            ResetBy = string.IsNullOrWhiteSpace(performedBy) ? "HR/Admin" : performedBy.Trim(),
+            ResetAt = DateTime.Now,
+            Note = cleanNote
+        };
+        _db.LeaveAnnualResets.Add(resetRecord);
+        await _db.SaveChangesAsync(ct);
+
+        var recordDto = new AnnualLeaveResetRecordDto(
+            resetRecord.Id,
+            resetRecord.CompanyId,
+            resetRecord.Year,
+            resetRecord.CapDays,
+            resetRecord.AffectedEmployeesCount,
+            resetRecord.UnchangedEmployeesCount,
+            resetRecord.TotalDeductedDays,
+            resetRecord.ResetBy,
+            resetRecord.ResetAt,
+            resetRecord.Note);
+
+        return new AnnualLeaveResetResultDto(
+            $"Đã Reset phép năm {year} thành công: {affectedCount} nhân viên (> {AnnualResetCapDays:0.#} ngày) được đưa về {AnnualResetCapDays:0.#} ngày (khấu trừ tổng {totalDeducted:0.##} ngày), {unchangedCount} nhân viên (≤ {AnnualResetCapDays:0.#} ngày) được giữ nguyên.",
+            recordDto);
     }
 }

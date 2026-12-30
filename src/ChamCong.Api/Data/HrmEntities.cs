@@ -362,6 +362,9 @@ public class TaskItem
     public string? AttachmentUrl { get; set; }
     [System.Text.Json.Serialization.JsonIgnore]
     public string? AttachmentStoredFileName { get; set; }
+    public DateTime? TodayFocusDate { get; set; }
+    public string? TodayFocusNote { get; set; }
+    public DateTime? TodayMarkedAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
 

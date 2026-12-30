@@ -321,17 +321,18 @@ public class DeviceService : IDeviceService
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(macAddress)) return null;
-        var cleanMac = macAddress.Trim().ToUpperInvariant();
+        var cleanMac = macAddress.Trim().ToUpperInvariant().Replace("-", ":");
 
         var device = await _db.EmployeeDevices
             .FirstOrDefaultAsync(d => d.EmployeeCode == employeeCode && (companyId == null || d.CompanyId == null || d.CompanyId == companyId) && d.DeviceType == "PC" && d.IsActiveSlot, ct);
 
         if (device == null || device.ApprovalStatus != "APPROVED") return null;
 
-        // Nếu máy đã có MAC lưu trong FingerprintHash, bắt buộc phải khớp 100%
+        // Nếu máy đã có MAC lưu trong FingerprintHash, bắt buộc phải khớp 100% (bỏ khoảng trắng thừa do cột CHAR(64))
         if (!string.IsNullOrWhiteSpace(device.FingerprintHash))
         {
-            if (device.FingerprintHash.Trim().Equals(cleanMac, StringComparison.OrdinalIgnoreCase))
+            var normalizedStored = device.FingerprintHash.Trim().ToUpperInvariant().Replace("-", ":");
+            if (normalizedStored.Equals(cleanMac, StringComparison.OrdinalIgnoreCase))
             {
                 return device;
             }
@@ -364,7 +365,7 @@ public class DeviceService : IDeviceService
         int? companyId = null,
         CancellationToken ct = default)
     {
-        var cleanMac = macAddress.Trim().ToUpperInvariant();
+        var cleanMac = macAddress.Trim().ToUpperInvariant().Replace("-", ":");
 
         // 1. Kiểm tra xem địa chỉ MAC này đã thuộc về nhân viên khác trong cùng hội sở chưa (Cho phép cùng MAC ở các hội sở khác nhau)
         var isDuplicateMac = await _db.EmployeeDevices.AnyAsync(d =>
@@ -384,9 +385,10 @@ public class DeviceService : IDeviceService
         if (existing != null)
         {
             // Nếu nhân viên đã có MAC đăng ký trước đó nhưng khác MAC gửi lên -> Đây là máy lạ, không tự ý ghi đè!
-            if (!string.IsNullOrWhiteSpace(existing.FingerprintHash) && !existing.FingerprintHash.Equals(cleanMac, StringComparison.OrdinalIgnoreCase))
+            var existingTrimmed = existing.FingerprintHash?.Trim().ToUpperInvariant().Replace("-", ":");
+            if (!string.IsNullOrWhiteSpace(existingTrimmed) && !existingTrimmed.Equals(cleanMac, StringComparison.OrdinalIgnoreCase))
             {
-                throw AppException.Forbidden($"Thiết bị PC hiện tại (MAC: {cleanMac}) không khớp với máy tính đã đăng ký của bạn ({existing.FingerprintHash}). Vui lòng sử dụng máy tính đã đăng ký hoặc liên hệ HCNS để đổi máy.");
+                throw AppException.Forbidden($"Thiết bị PC hiện tại (MAC: {cleanMac}) không khớp với máy tính đã đăng ký của bạn ({existingTrimmed}). Vui lòng sử dụng máy tính đã đăng ký hoặc liên hệ HCNS để đổi máy.");
             }
 
             if (string.IsNullOrWhiteSpace(existing.FingerprintHash))

@@ -124,10 +124,8 @@ public class EmployeeProfilesController : ControllerBase
         var careerHistories = await _db.CareerHistories.AsNoTracking().Where(c => c.EmployeeId == id).OrderByDescending(c => c.EffectiveDate).ToListAsync(ct);
 
         short currentYear = (short)DateTime.Now.Year;
-        var leaveFund = await _db.LeaveFunds.AsNoTracking().FirstOrDefaultAsync(l => l.EmployeeId == id && l.Year == currentYear, ct);
-        var usedDays = await _db.LeaveLedger.AsNoTracking()
-            .Where(l => l.EmployeeId == id && l.Year == currentYear)
-            .SumAsync(l => (decimal?)l.Amount, ct) ?? 0;
+        var leaveService = new LeaveService(_db);
+        var leaveBalance = await leaveService.GetEmployeeLeaveBalanceAsync(id, currentYear, ct);
 
         // Lấy thông tin tài khoản đăng nhập
         var user = await _db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.EmployeeCode == emp.EmployeeCode && u.Companies.Any(c => c.CompanyId == emp.CompanyId), ct);
@@ -210,15 +208,17 @@ public class EmployeeProfilesController : ControllerBase
             insurance,
             insuranceHistories,
             careerHistories = careerHistoryViews,
-            leaveFund = leaveFund != null ? new
+            leaveFund = new
             {
-                leaveFund.Year,
-                leaveFund.AnnualOpening,
-                leaveFund.CarryOpening,
-                leaveFund.CompOpening,
-                TotalUsed = usedDays,
-                TotalAvailable = (leaveFund.AnnualOpening + leaveFund.CarryOpening + leaveFund.CompOpening) - usedDays
-            } : null
+                Year = (short)leaveBalance.Year,
+                leaveBalance.AnnualOpening,
+                leaveBalance.CarryOpening,
+                leaveBalance.CompOpening,
+                Accrued = leaveBalance.Accrued,
+                PendingDays = leaveBalance.PendingDays,
+                TotalUsed = leaveBalance.TotalUsed,
+                TotalAvailable = leaveBalance.AvailableBalance
+            }
         });
     }
 

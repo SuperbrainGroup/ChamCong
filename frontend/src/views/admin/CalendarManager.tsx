@@ -28,6 +28,7 @@ import {
 
 interface CalendarManagerProps {
   onBack?: () => void;
+  readOnlyCompanyOnly?: boolean;
 }
 
 const DAY_TYPES = [
@@ -38,13 +39,19 @@ const DAY_TYPES = [
   { value: 6, label: 'Nghỉ công ty (CompanyOff)', badgeClass: 'badge-primary', desc: 'Du lịch, teambuilding, nghỉ đột xuất' }
 ];
 
-export const CalendarManager: React.FC<CalendarManagerProps> = () => {
-  const { selectedCompany } = useAuth();
+export const CalendarManager: React.FC<CalendarManagerProps> = ({ onBack, readOnlyCompanyOnly = false }) => {
+  const { selectedCompany, user } = useAuth();
   const toast = useToast();
+  const normalizedRole = user?.role?.toUpperCase() || '';
+  const isAttendanceOperator = ['ADMIN', 'HR', 'OPERATOR'].includes(normalizedRole);
+  const canManageCalendar = !readOnlyCompanyOnly && isAttendanceOperator;
+  const canViewPartTimeTab = !readOnlyCompanyOnly && ['ADMIN', 'HR', 'OPERATOR', 'DIRECTOR'].includes(normalizedRole);
+  const targetCompanyId = selectedCompany?.id || user?.companyId || user?.assignedCompanyIds?.[0] || null;
   const today = new Date();
   const [currentYear, setCurrentYear] = useState<number>(today.getFullYear());
   const [currentMonth, setCurrentMonth] = useState<number>(today.getMonth() + 1);
   const [activeTab, setActiveTab] = useState<'company-calendar' | 'parttime-remote'>(() => {
+    if (!canViewPartTimeTab) return 'company-calendar';
     const preselect = sessionStorage.getItem('spb_calendar_tab');
     if (preselect === 'parttime-remote') {
       sessionStorage.removeItem('spb_calendar_tab');
@@ -84,20 +91,20 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
   const [overwriteExisting, setOverwriteExisting] = useState<boolean>(true);
   const [generating, setGenerating] = useState(false);
 
-  // Fetch codes for CompanyOff dropdown
+  // Fetch codes for CompanyOff dropdown (chỉ dùng cho HR/Admin khi chỉnh sửa lịch)
   useEffect(() => {
-    if (!selectedCompany) return;
-    api.get<AttendanceCode[]>(`/companies/${selectedCompany.id}/codes`)
+    if (!canManageCalendar || !targetCompanyId) return;
+    api.get<AttendanceCode[]>(`/companies/${targetCompanyId}/codes`)
       .then(res => setCodes(res.data))
       .catch(console.error);
-  }, [selectedCompany?.id]);
+  }, [canManageCalendar, targetCompanyId]);
 
   const getCodeTotalPaid = (c: AttendanceCode): number => {
     return Number(c.workValue || 0) + Number(c.holidayValue || 0) + Number(c.annualLeaveValue || 0) + Number(c.paidLeaveValue || 0);
   };
 
   const fetchCalendar = async () => {
-    if (!selectedCompany) return;
+    if (!targetCompanyId) return;
     setLoading(true);
     setMessage(null);
     try {
@@ -106,7 +113,7 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
       const fromStr = `${from.getFullYear()}-${String(from.getMonth() + 1).padStart(2, '0')}-01`;
       const toStr = `${to.getFullYear()}-${String(to.getMonth() + 1).padStart(2, '0')}-${String(to.getDate()).padStart(2, '0')}`;
 
-      const res = await api.get<CalendarDay[]>(`/companies/${selectedCompany.id}/calendar?from=${fromStr}&to=${toStr}`);
+      const res = await api.get<CalendarDay[]>(`/companies/${targetCompanyId}/calendar?from=${fromStr}&to=${toStr}`);
       setDays(res.data);
     } catch (err: any) {
       console.error(err);
@@ -118,7 +125,7 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
 
   useEffect(() => {
     fetchCalendar();
-  }, [selectedCompany?.id, currentYear, currentMonth]);
+  }, [targetCompanyId, currentYear, currentMonth]);
 
   const handlePrevMonth = () => {
     if (currentMonth === 1) {
@@ -288,10 +295,10 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
     return cells;
   }, [currentYear, currentMonth, daysByDate]);
 
-  if (!selectedCompany) {
+  if (!targetCompanyId) {
     return (
       <div style={{ padding: '40px', textAlign: 'center', color: 'var(--neutral-500)' }}>
-        Vui lòng chọn một Hội sở làm việc trên thanh Navbar để quản lý lịch làm việc và ngày lễ.
+        Chưa xác định Hội sở làm việc để hiển thị lịch làm việc và ngày lễ.
       </div>
     );
   }
@@ -302,11 +309,26 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
       <PageHeader
         className="admin-page-header"
         icon={CalendarIcon}
-        title="Quản Lý Lịch Làm Việc & Nghỉ Lễ"
-        subtitle="Cấu hình mô hình làm việc chuẩn, ngày lễ và theo dõi lịch đăng ký của nhân sự Part-time / Remote"
+        title={canManageCalendar ? 'Quản Lý Lịch Làm Việc & Nghỉ Lễ' : 'Lịch Làm Việc & Nghỉ Lễ Của Hội Sở'}
+        subtitle={
+          canManageCalendar
+            ? 'Cấu hình mô hình làm việc chuẩn, ngày lễ và theo dõi lịch đăng ký của nhân sự Part-time / Remote'
+            : `Tra cứu lịch làm việc chuẩn, ngày làm nửa buổi và lịch nghỉ lễ của ${selectedCompany?.name || 'hội sở'}`
+        }
         actions={
-          activeTab === 'company-calendar' ? (
+          (!canViewPartTimeTab || activeTab === 'company-calendar') ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            {readOnlyCompanyOnly && onBack && (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={onBack}
+                style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: '12px' }}
+              >
+                <ChevronLeft size={14} />
+                <span>Quay lại</span>
+              </button>
+            )}
             {/* View Mode Switcher */}
             <div style={{ display: 'flex', backgroundColor: '#f1f5f9', padding: '3px', borderRadius: '8px', marginRight: '6px' }}>
               <button
@@ -329,28 +351,35 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
               </button>
             </div>
 
-            <button
-              className="btn btn-primary btn-sm"
-              onClick={handleOpenAddHoliday}
-              style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
-            >
-              <CalendarPlus size={15} />
-              <span>Thiết lập Ngày Nghỉ Lễ</span>
-            </button>
+            {canManageCalendar && (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={handleOpenAddHoliday}
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <CalendarPlus size={15} />
+                  <span>Thiết lập Ngày Nghỉ Lễ</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    setBatchYear(currentYear);
+                    setShowBatchModal(true);
+                  }}
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <Sparkles size={15} color="#d97706" />
+                  <span>Khởi tạo lịch năm tự động</span>
+                </button>
+              </>
+            )}
 
             <button
-              className="btn btn-secondary btn-sm"
-              onClick={() => {
-                setBatchYear(currentYear);
-                setShowBatchModal(true);
-              }}
-              style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
-            >
-              <Sparkles size={15} color="#d97706" />
-              <span>Khởi tạo lịch năm tự động</span>
-            </button>
-
-            <button
+              type="button"
               className="btn btn-secondary btn-sm"
               onClick={fetchCalendar}
               disabled={loading}
@@ -364,17 +393,19 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
         }
       />
 
-      <TabsSwitcher<'company-calendar' | 'parttime-remote'>
-        ariaLabel="Chuyển đổi phân mục lịch làm việc"
-        activeId={activeTab}
-        onChange={setActiveTab}
-        tabs={[
-          { id: 'company-calendar', label: 'Lịch Công Chuẩn & Nghỉ Lễ', icon: CalendarIcon },
-          { id: 'parttime-remote', label: 'Lịch Nhân Sự Part-time & Remote', icon: Users },
-        ]}
-      />
+      {canViewPartTimeTab && (
+        <TabsSwitcher<'company-calendar' | 'parttime-remote'>
+          ariaLabel="Chuyển đổi phân mục lịch làm việc"
+          activeId={activeTab}
+          onChange={setActiveTab}
+          tabs={[
+            { id: 'company-calendar', label: 'Lịch Công Chuẩn & Nghỉ Lễ', icon: CalendarIcon },
+            { id: 'parttime-remote', label: 'Lịch Nhân Sự Part-time & Remote', icon: Users },
+          ]}
+        />
+      )}
 
-      {activeTab === 'parttime-remote' ? (
+      {canViewPartTimeTab && activeTab === 'parttime-remote' && selectedCompany ? (
         <PartTimeRemoteCalendarTab companyId={selectedCompany.id} companyName={selectedCompany.name} />
       ) : (
         <>
@@ -476,7 +507,11 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
             <EmptyState
               icon={CalendarIcon}
               title={`Chưa có lịch làm việc tháng ${currentMonth}/${currentYear}`}
-              description='Nhấn "Khởi tạo lịch năm tự động" ở thanh tiêu đề để tạo nhanh theo mô hình của hội sở bạn.'
+              description={
+                canManageCalendar
+                  ? 'Nhấn "Khởi tạo lịch năm tự động" ở thanh tiêu đề để tạo nhanh theo mô hình của hội sở bạn.'
+                  : 'Hội sở chưa thiết lập lịch làm việc cho tháng này. Vui lòng liên hệ HCNS.'
+              }
             />
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: '8px' }}>
@@ -521,15 +556,19 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
                 return (
                   <div
                     key={cell.dateStr}
-                    onClick={() => {
-                      if (d) handleOpenEdit(d);
-                      else {
-                        setEditingDay(null);
-                        setEditDateStr(cell.dateStr);
-                        setEditDayType(1);
-                        setShowAddHolidayModal(true);
-                      }
-                    }}
+                    onClick={
+                      canManageCalendar
+                        ? () => {
+                            if (d) handleOpenEdit(d);
+                            else {
+                              setEditingDay(null);
+                              setEditDateStr(cell.dateStr);
+                              setEditDayType(1);
+                              setShowAddHolidayModal(true);
+                            }
+                          }
+                        : undefined
+                    }
                     style={{
                       minHeight: '105px',
                       backgroundColor: cellBg,
@@ -539,13 +578,13 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
                       display: 'flex',
                       flexDirection: 'column',
                       justifyContent: 'space-between',
-                      cursor: 'pointer',
+                      cursor: canManageCalendar ? 'pointer' : 'default',
                       transition: 'all 0.15s ease',
                       boxShadow: isHoliday ? '0 1px 3px rgba(225,29,72,0.1)' : 'none'
                     }}
-                    onMouseEnter={(e) => (e.currentTarget.style.transform = 'translateY(-2px)')}
-                    onMouseLeave={(e) => (e.currentTarget.style.transform = 'translateY(0)')}
-                    title="Nhấn để xem hoặc hiệu chỉnh chế độ ngày này"
+                    onMouseEnter={canManageCalendar ? (e) => (e.currentTarget.style.transform = 'translateY(-2px)') : undefined}
+                    onMouseLeave={canManageCalendar ? (e) => (e.currentTarget.style.transform = 'translateY(0)') : undefined}
+                    title={canManageCalendar ? 'Nhấn để xem hoặc hiệu chỉnh chế độ ngày này' : d?.note || undefined}
                   >
                     <div>
                       {/* Top: Day number & Badge */}
@@ -575,10 +614,10 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
                           ) : isCompanyOff ? (
                             (() => {
                               const found = codes.find(c => c.code === d.companyOffCode);
-                              const paid = found ? getCodeTotalPaid(found) : 1.0;
+                              const paid = d.companyOffPaidValue ?? (found ? getCodeTotalPaid(found) : 1.0);
                               return (
                                 <span style={{ fontWeight: 700, color: '#2563eb' }}>
-                                  Mã {d.companyOffCode || 'CT'} ({paid.toFixed(1)} công)
+                                  Mã {d.companyOffCode || 'CT'} ({Number(paid).toFixed(1)} công)
                                 </span>
                               );
                             })()
@@ -628,11 +667,11 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
           loading={loading}
           loadingText={`Đang tải lịch làm việc tháng ${currentMonth}/${currentYear}...`}
           emptyMessage={`Chưa có lịch cho tháng ${currentMonth}/${currentYear}.`}
-          emptySubMessage='Nhấn "Khởi tạo lịch năm tự động" ở trên để tạo nhanh.'
+          emptySubMessage={canManageCalendar ? 'Nhấn "Khởi tạo lịch năm tự động" ở trên để tạo nhanh.' : undefined}
           rowKey={(d) => d.id}
           defaultPageSize={15}
           itemLabel="ngày"
-          onRowClick={(d) => handleOpenEdit(d)}
+          onRowClick={canManageCalendar ? (d) => handleOpenEdit(d) : undefined}
           columns={[
             {
               key: 'date',
@@ -715,10 +754,10 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
                 }
                 if (isCompanyOff) {
                   const found = codes.find((c) => c.code === d.companyOffCode);
-                  const paid = found ? getCodeTotalPaid(found) : 1.0;
+                  const paid = d.companyOffPaidValue ?? (found ? getCodeTotalPaid(found) : 1.0);
                   return (
                     <span className="badge badge-primary" style={{ fontWeight: 800 }}>
-                      {d.companyOffCode || 'CT'} ({paid.toFixed(1)} công)
+                      {d.companyOffCode || 'CT'} ({Number(paid).toFixed(1)} công)
                     </span>
                   );
                 }
@@ -737,25 +776,29 @@ export const CalendarManager: React.FC<CalendarManagerProps> = () => {
                 );
               },
             },
-            {
-              key: 'actions',
-              header: 'Thao tác',
-              width: 80,
-              align: 'right',
-              nowrap: true,
-              render: (d) => (
-                <TableActionButtons
-                  onEdit={() => handleOpenEdit(d)}
-                  editTitle="Hiệu chỉnh ngày này"
-                />
-              ),
-            },
+            ...(canManageCalendar
+              ? [
+                  {
+                    key: 'actions',
+                    header: 'Thao tác',
+                    width: 80,
+                    align: 'right' as const,
+                    nowrap: true,
+                    render: (d: CalendarDay) => (
+                      <TableActionButtons
+                        onEdit={() => handleOpenEdit(d)}
+                        editTitle="Hiệu chỉnh ngày này"
+                      />
+                    ),
+                  },
+                ]
+              : []),
           ] as DataTableColumn<CalendarDay>[]}
         />
       )}
 
       {/* Modal 1: Hiệu chỉnh / Thêm ngày Nghỉ Lễ */}
-      {(editingDay || showAddHolidayModal) && (
+      {canManageCalendar && (editingDay || showAddHolidayModal) && (
         <div className="modal-overlay">
           <div className="modal-content" style={{ maxWidth: '520px' }}>
             <div className="modal-header">

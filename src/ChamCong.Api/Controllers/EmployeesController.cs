@@ -628,7 +628,7 @@ public class EmployeesController : ControllerBase
         var deviceBindingIds = devices.Select(d => (int?)d.DeviceBindingId).ToList();
 
         var webLogs = await _db.WebAttendanceLogs
-            .Where(w => w.EmployeeCode == emp.EmployeeCode || (deviceBindingIntIds.Count > 0 && deviceBindingIntIds.Contains(w.DeviceBindingId)))
+            .Where(w => w.EmployeeCode == emp.EmployeeCode || (deviceBindingIntIds.Count > 0 && w.DeviceBindingId.HasValue && deviceBindingIntIds.Contains(w.DeviceBindingId.Value)))
             .ToListAsync(ct);
         if (webLogs.Count > 0) _db.WebAttendanceLogs.RemoveRange(webLogs);
 

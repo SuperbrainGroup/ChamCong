@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { getLocalDeviceMac } from '../utils/deviceMac';
 import type {
   PunchState,
   PunchItem,
@@ -49,8 +50,8 @@ api.interceptors.request.use(
       config.headers['X-Device-Secret'] = deviceSecret;
     }
 
-    // Inject Device MAC từ kho lưu trữ thiết bị
-    const deviceMac = localStorage.getItem('device_mac_address');
+    // Inject Device MAC cục bộ của chính máy tính hiện tại
+    const deviceMac = getLocalDeviceMac();
     if (deviceMac && config.headers) {
       config.headers['X-Device-Mac'] = deviceMac;
     }

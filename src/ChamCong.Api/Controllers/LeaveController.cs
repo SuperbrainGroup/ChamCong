@@ -18,19 +18,22 @@ public class LeaveController : ControllerBase
     private readonly AuditService _audit;
     private readonly ILeaveService _leaveService;
     private readonly IEmployeeRequestService _requestService;
+    private readonly INotificationService _notifications;
 
     public LeaveController(
         AppDbContext db,
         AccessService access,
         AuditService audit,
         ILeaveService leaveService,
-        IEmployeeRequestService requestService)
+        IEmployeeRequestService requestService,
+        INotificationService? notifications = null)
     {
         _db = db;
         _access = access;
         _audit = audit;
         _leaveService = leaveService;
         _requestService = requestService;
+        _notifications = notifications ?? new NotificationService(_db);
     }
 
     // ===============================================
@@ -394,7 +397,8 @@ public class LeaveController : ControllerBase
         bool IsExhausted,
         int? Month = null,         // Tháng đang lọc (null nếu cả năm)
         decimal MonthUsed = 0m,    // Số ngày phép đã sử dụng trong riêng tháng đó
-        decimal MonthAnnualUsed = 0m // Số ngày phép năm đã sử dụng trong riêng tháng đó
+        decimal MonthAnnualUsed = 0m, // Số ngày phép năm đã sử dụng trong riêng tháng đó
+        decimal PendingDays = 0m   // Số ngày đang chờ HR duyệt
     );
 
     public record SaveLeaveFundDto(
@@ -403,6 +407,12 @@ public class LeaveController : ControllerBase
         decimal AnnualOpening,
         decimal CarryOpening,
         decimal CompOpening);
+
+    public record AddCompensatoryLeaveDto(
+        List<int> EmployeeIds,
+        DateTime EventDate,
+        decimal Days,
+        string Reason);
 
     [HttpGet("funds")]
     public async Task<IActionResult> GetFunds(int companyId, [FromQuery] short year, [FromQuery] int? month = null, CancellationToken ct = default)
@@ -451,7 +461,8 @@ public class LeaveController : ControllerBase
             f.IsExhausted,
             f.Month,
             f.MonthUsed,
-            f.MonthAnnualUsed
+            f.MonthAnnualUsed,
+            f.PendingDays
         )).ToList();
 
         return Ok(dtos);
@@ -494,6 +505,155 @@ public class LeaveController : ControllerBase
         return Ok(new { message = "Lưu quỹ phép đầu kỳ thành công." });
     }
 
+    /// <summary>HR cộng thêm phép bù (từ sự kiện làm ngoài giờ) trực tiếp vào quỹ phép năm mà không cần sửa cài đặt đầu kỳ.</summary>
+    [HttpPost("compensatory-grants")]
+    public async Task<IActionResult> AddCompensatoryLeave(int companyId, [FromBody] AddCompensatoryLeaveDto dto, CancellationToken ct)
+    {
+        _access.EnsureHR();
+        await _access.EnsureCompanyAsync(companyId, ct);
+
+        var targetEmpIds = (dto.EmployeeIds ?? new List<int>()).Where(id => id > 0).Distinct().ToList();
+        if (targetEmpIds.Count == 0)
+        {
+            return BadRequest(new { message = "Vui lòng chọn ít nhất 1 nhân viên để cộng phép bù." });
+        }
+
+        if (dto.Days <= 0m || dto.Days > 30m)
+        {
+            return BadRequest(new { message = "Số ngày phép bù cộng thêm phải lớn hơn 0 và không vượt quá 30 ngày mỗi lần." });
+        }
+
+        var cleanReason = Text.Required(dto.Reason, "Lý do / Sự kiện làm ngoài giờ", 200).Trim();
+        var eventDate = dto.EventDate == default ? DateTime.Today : dto.EventDate.Date;
+        var year = (short)eventDate.Year;
+        var roundedDays = Math.Round(dto.Days, 2);
+
+        var employees = await _db.Employees
+            .AsNoTracking()
+            .Where(e => e.CompanyId == companyId && targetEmpIds.Contains(e.Id))
+            .ToListAsync(ct);
+
+        if (employees.Count == 0)
+        {
+            return NotFound(new { message = "Không tìm thấy nhân viên hợp lệ thuộc hội sở này." });
+        }
+
+        var existingFundEmpIds = (await _db.LeaveFunds
+            .AsNoTracking()
+            .Where(f => f.Year == year && targetEmpIds.Contains(f.EmployeeId))
+            .Select(f => f.EmployeeId)
+            .ToListAsync(ct))
+            .ToHashSet();
+
+        var createdEntries = new List<LeaveLedgerEntry>();
+        foreach (var emp in employees)
+        {
+            if (!existingFundEmpIds.Contains(emp.Id))
+            {
+                var carryFromPrev = await _leaveService.ResolvePriorYearCarryOverAsync(emp.Id, year, ct);
+                _db.LeaveFunds.Add(new LeaveFund
+                {
+                    EmployeeId = emp.Id,
+                    Year = year,
+                    AnnualOpening = 0m,
+                    CarryOpening = carryFromPrev,
+                    CompOpening = 0m
+                });
+            }
+
+            var entry = new LeaveLedgerEntry
+            {
+                EmployeeId = emp.Id,
+                PeriodId = null,
+                Year = year,
+                Fund = "ANNUAL",
+                Date = eventDate,
+                Code = "COMP_ADD",
+                Amount = roundedDays,
+                Note = $"Cộng phép bù vào phép năm ({eventDate:dd/MM/yyyy}): {cleanReason}",
+                CreatedAt = DateTime.Now
+            };
+            _db.LeaveLedger.Add(entry);
+            createdEntries.Add(entry);
+
+            await _notifications.NotifyEmployeeAsync(
+                companyId,
+                emp.EmployeeCode,
+                null,
+                "Bạn được cộng thêm phép bù vào phép năm",
+                $"HCNS vừa cộng +{roundedDays:0.##} ngày phép bù (sự kiện ngày {eventDate:dd/MM/yyyy}: {cleanReason}) vào quỹ phép năm {year} của bạn.",
+                "LEAVE",
+                null,
+                saveChanges: false,
+                ct: ct);
+        }
+
+        _audit.Log(
+            "LeaveLedger",
+            employees.Count == 1 ? employees[0].Id : null,
+            "AddCompensatoryLeave",
+            new
+            {
+                employeeCodes = employees.Select(e => e.EmployeeCode).ToList(),
+                year,
+                eventDate = eventDate.ToString("yyyy-MM-dd"),
+                days = roundedDays,
+                reason = cleanReason
+            },
+            companyId: companyId);
+
+        await _db.SaveChangesAsync(ct);
+
+        return Ok(new
+        {
+            message = employees.Count == 1
+                ? $"Đã cộng +{roundedDays:0.##} ngày phép bù vào phép năm {year} cho {employees[0].FullName}."
+                : $"Đã cộng +{roundedDays:0.##} ngày phép bù vào phép năm {year} cho {employees.Count} nhân viên.",
+            count = employees.Count,
+            year,
+            days = roundedDays,
+            entryIds = createdEntries.Select(e => e.Id).ToList()
+        });
+    }
+
+    /// <summary>HR xóa giao dịch cộng phép bù thủ công nếu nhập nhầm.</summary>
+    [HttpDelete("ledger/{entryId:long}")]
+    public async Task<IActionResult> DeleteCompensatoryLedgerEntry(int companyId, long entryId, CancellationToken ct)
+    {
+        _access.EnsureHR();
+        await _access.EnsureCompanyAsync(companyId, ct);
+
+        var entry = await _db.LeaveLedger.FirstOrDefaultAsync(l => l.Id == entryId, ct);
+        if (entry == null)
+        {
+            return NotFound(new { message = "Không tìm thấy giao dịch sổ cái phép." });
+        }
+
+        var emp = await _db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.Id == entry.EmployeeId && e.CompanyId == companyId, ct);
+        if (emp == null)
+        {
+            return NotFound(new { message = "Giao dịch không thuộc hội sở hiện tại." });
+        }
+
+        if (entry.PeriodId != null || !string.Equals(entry.Code, "COMP_ADD", StringComparison.OrdinalIgnoreCase) || entry.Amount <= 0)
+        {
+            return BadRequest(new { message = "Chỉ có thể xóa các giao dịch cộng phép bù thủ công." });
+        }
+
+        _db.LeaveLedger.Remove(entry);
+        _audit.Log("LeaveLedger", (int)Math.Min(entry.Id, int.MaxValue), "DeleteCompensatoryLeave", new
+        {
+            emp = emp.EmployeeCode,
+            entry.Year,
+            entry.Date,
+            entry.Amount,
+            entry.Note
+        }, companyId: companyId);
+        await _db.SaveChangesAsync(ct);
+
+        return Ok(new { message = "Đã xóa giao dịch cộng phép bù thành công." });
+    }
+
     [HttpGet("ledger/{employeeId}")]
     public async Task<IActionResult> GetLedger(int companyId, int employeeId, [FromQuery] short year, CancellationToken ct)
     {
@@ -515,5 +675,50 @@ public class LeaveController : ControllerBase
 
         var list = await _leaveService.GetEmployeeLedgerAsync(employeeId, year, ct);
         return Ok(list);
+    }
+
+    public record ExecuteAnnualResetDto(short Year, string? Note = null);
+
+    /// <summary>Kiểm tra trạng thái & danh sách xem trước Reset phép năm sau hết tháng 3.</summary>
+    [HttpGet("annual-reset-status")]
+    public async Task<IActionResult> GetAnnualResetStatus(int companyId, [FromQuery] short year, CancellationToken ct)
+    {
+        _access.EnsureStaffOrAbove();
+        await _access.EnsureCompanyAsync(companyId, ct);
+
+        var status = await _leaveService.GetAnnualLeaveResetStatusAsync(companyId, year, null, ct);
+        return Ok(status);
+    }
+
+    /// <summary>HR / Admin bấm Reset phép năm (chỉ 1 lần/năm, áp dụng sau hết tháng 3: > 3.0 về 3.0, <= 3.0 giữ nguyên).</summary>
+    [HttpPost("annual-reset")]
+    public async Task<IActionResult> ExecuteAnnualReset(int companyId, [FromBody] ExecuteAnnualResetDto dto, CancellationToken ct)
+    {
+        if (!User.IsAttendanceOperator())
+        {
+            return StatusCode(403, new { message = "Chỉ Quản trị viên (Admin) hoặc Nhân sự (HR) mới có quyền thực hiện Reset phép năm." });
+        }
+
+        await _access.EnsureCompanyAsync(companyId, ct);
+
+        var result = await _leaveService.ExecuteAnnualLeaveResetAsync(companyId, dto.Year, _access.Username, dto.Note, null, ct);
+
+        _audit.Log(
+            "LeaveAnnualReset",
+            result.ResetRecord.Id,
+            "AnnualLeaveReset",
+            new
+            {
+                year = dto.Year,
+                capDays = result.ResetRecord.CapDays,
+                affected = result.ResetRecord.AffectedEmployeesCount,
+                unchanged = result.ResetRecord.UnchangedEmployeesCount,
+                totalDeducted = result.ResetRecord.TotalDeductedDays,
+                note = dto.Note
+            },
+            companyId: companyId);
+        await _db.SaveChangesAsync(ct);
+
+        return Ok(result);
     }
 }

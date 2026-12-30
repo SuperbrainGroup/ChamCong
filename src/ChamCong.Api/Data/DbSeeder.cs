@@ -394,6 +394,62 @@ public static class DbSeeder
                           ALTER TABLE dbo.Companies ADD Address NVARCHAR(500) NULL;
                       IF COL_LENGTH(N'dbo.Companies', N'Hotline') IS NULL
                           ALTER TABLE dbo.Companies ADD Hotline VARCHAR(50) NULL;
+                  END",
+                @"IF OBJECT_ID(N'dbo.WebAttendanceLogs', N'U') IS NOT NULL
+                  BEGIN
+                      IF EXISTS (
+                          SELECT 1
+                          FROM sys.foreign_keys fk
+                          WHERE fk.name = N'FK_Log_Dev'
+                            AND fk.parent_object_id = OBJECT_ID(N'dbo.WebAttendanceLogs')
+                            AND fk.delete_referential_action <> 2
+                      )
+                          ALTER TABLE dbo.WebAttendanceLogs DROP CONSTRAINT FK_Log_Dev;
+
+                      IF EXISTS (
+                          SELECT 1
+                          FROM sys.columns c
+                          WHERE c.object_id = OBJECT_ID(N'dbo.WebAttendanceLogs')
+                            AND c.name = N'DeviceBindingID'
+                            AND c.is_nullable = 0
+                      )
+                          ALTER TABLE dbo.WebAttendanceLogs ALTER COLUMN DeviceBindingID INT NULL;
+
+                      IF NOT EXISTS (
+                          SELECT 1
+                          FROM sys.foreign_keys fk
+                          WHERE fk.name = N'FK_Log_Dev'
+                            AND fk.parent_object_id = OBJECT_ID(N'dbo.WebAttendanceLogs')
+                      )
+                          ALTER TABLE dbo.WebAttendanceLogs
+                              ADD CONSTRAINT FK_Log_Dev FOREIGN KEY (DeviceBindingID)
+                              REFERENCES dbo.EmployeeDevices(DeviceBindingID) ON DELETE SET NULL;
+                  END",
+                @"IF OBJECT_ID(N'dbo.Tasks', N'U') IS NOT NULL
+                  BEGIN
+                      IF COL_LENGTH(N'dbo.Tasks', N'TodayFocusDate') IS NULL
+                          ALTER TABLE dbo.Tasks ADD TodayFocusDate DATE NULL;
+                      IF COL_LENGTH(N'dbo.Tasks', N'TodayFocusNote') IS NULL
+                          ALTER TABLE dbo.Tasks ADD TodayFocusNote NVARCHAR(500) NULL;
+                      IF COL_LENGTH(N'dbo.Tasks', N'TodayMarkedAt') IS NULL
+                          ALTER TABLE dbo.Tasks ADD TodayMarkedAt DATETIME2(0) NULL;
+                  END",
+                @"IF OBJECT_ID(N'dbo.LeaveAnnualResets', N'U') IS NULL
+                  BEGIN
+                      CREATE TABLE dbo.LeaveAnnualResets (
+                          Id                      INT IDENTITY(1,1) PRIMARY KEY,
+                          CompanyId               INT           NOT NULL,
+                          Year                    SMALLINT      NOT NULL,
+                          CapDays                 DECIMAL(5,2)  NOT NULL CONSTRAINT DF_LeaveAnnualResets_Cap DEFAULT (3.00),
+                          AffectedEmployeesCount  INT           NOT NULL CONSTRAINT DF_LeaveAnnualResets_Aff DEFAULT (0),
+                          UnchangedEmployeesCount INT           NOT NULL CONSTRAINT DF_LeaveAnnualResets_Unc DEFAULT (0),
+                          TotalDeductedDays       DECIMAL(8,2)  NOT NULL CONSTRAINT DF_LeaveAnnualResets_Ded DEFAULT (0.00),
+                          ResetBy                 NVARCHAR(100) NOT NULL,
+                          ResetAt                 DATETIME2(0)  NOT NULL CONSTRAINT DF_LeaveAnnualResets_At DEFAULT (GETDATE()),
+                          Note                    NVARCHAR(500) NULL,
+                          CONSTRAINT UQ_LeaveAnnualResets_Company_Year UNIQUE (CompanyId, Year),
+                          CONSTRAINT FK_LeaveAnnualResets_Company FOREIGN KEY (CompanyId) REFERENCES dbo.Companies(Id) ON DELETE CASCADE
+                      );
                   END"
             };
 

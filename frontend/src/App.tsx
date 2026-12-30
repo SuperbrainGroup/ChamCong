@@ -84,6 +84,7 @@ const allowedHrViews = [
   'admin-codes',
   'admin-parameters',
   'ess-portal',
+  'ess-calendar',
   'ess-tasks',
   'ess-schedules',
   'ess-history',
@@ -111,6 +112,7 @@ const allowedDirectorViews = [
   'admin-contracts-insurance',
   'admin-offboarding',
   'ess-portal',
+  'ess-calendar',
   'ess-tasks',
   'ess-schedules',
   'ess-history',
@@ -124,6 +126,7 @@ const allowedDirectorViews = [
 
 const allowedEmployeeViews = [
   'ess-portal',
+  'ess-calendar',
   'ess-tasks',
   'ess-schedules',
   'ess-history',
@@ -330,6 +333,10 @@ const MainLayout: React.FC = () => {
 
     if (currentView === 'ess-forms') {
       return <EssFormsView />;
+    }
+
+    if (currentView === 'ess-calendar') {
+      return <CalendarManager readOnlyCompanyOnly onBack={() => navigateToView('ess-portal')} />;
     }
 
     if (currentView === 'ess-recurring-services' || currentView === 'admin-recurring-services') {

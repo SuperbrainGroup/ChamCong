@@ -355,6 +355,13 @@ public class CompaniesController : ControllerBase
                         await _db.SaveChangesAsync(ct);
                     }
 
+                    var annualResets = await _db.LeaveAnnualResets.Where(r => r.CompanyId == id).ToListAsync(ct);
+                    if (annualResets.Count > 0)
+                    {
+                        _db.LeaveAnnualResets.RemoveRange(annualResets);
+                        await _db.SaveChangesAsync(ct);
+                    }
+
                     var pNotes = await _db.PeriodNotes.Where(pn => empIds.Contains(pn.EmployeeId)).ToListAsync(ct);
                     if (pNotes.Count > 0)
                     {
@@ -401,7 +408,7 @@ public class CompaniesController : ControllerBase
                     .Where(w => w.CompanyId == id 
                              || (w.DetectedBranchCode != null && w.DetectedBranchCode == comp.Code) 
                              || empCodes.Contains(w.EmployeeCode)
-                             || (bindingIntIds.Count > 0 && bindingIntIds.Contains(w.DeviceBindingId)))
+                             || (bindingIntIds.Count > 0 && w.DeviceBindingId.HasValue && bindingIntIds.Contains(w.DeviceBindingId.Value)))
                     .ToListAsync(ct);
                 if (webLogs.Count > 0)
                 {

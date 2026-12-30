@@ -18,6 +18,7 @@ import type {
   EmployeeDevice
 } from '../../types';
 import { convertMultipleImagesToWebP } from '../../utils/imageToWebp';
+import { getLocalDeviceMac, refreshLocalDeviceMac, normalizeMacAddress } from '../../utils/deviceMac';
 import { DateInput } from '../../components/DateInput';
 import { EvidenceUpload } from '../../components/EvidenceUpload';
 import { PersonalTimesheetView } from './PersonalTimesheetView';
@@ -181,16 +182,13 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
     return () => clearInterval(timer);
   }, []);
 
-  // 2. Lấy hoặc sinh MAC Address cho máy tính PC
-  const getOrInitMacAddress = (): string => {
-    let mac = localStorage.getItem('device_mac_address');
-    if (!mac) {
-      const hex = '0123456789ABCDEF';
-      const randomByte = () => hex[Math.floor(Math.random() * 16)] + hex[Math.floor(Math.random() * 16)];
-      mac = `02:${randomByte()}:${randomByte()}:${randomByte()}:${randomByte()}:${randomByte()}`;
-      localStorage.setItem('device_mac_address', mac);
-    }
-    return mac;
+  // 2. Tự nhận diện MAC Address cục bộ của chính máy tính đang sử dụng (không ghi đè từ MAC đã đăng ký trên server)
+  const getOrInitMacAddress = (): string => getLocalDeviceMac();
+
+  const handleRefreshMac = () => {
+    const refreshedMac = refreshLocalDeviceMac();
+    setMacAddress(refreshedMac);
+    addToast(`Đã nhận diện lại địa chỉ MAC của máy tính này: ${refreshedMac}`, 'info');
   };
 
   useEffect(() => {
@@ -216,10 +214,6 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
       if (stateRes.status === 'fulfilled') setPunchState(stateRes.value);
       if (devRes.status === 'fulfilled') {
         setMyDevices(devRes.value);
-        if (devRes.value.pc?.fingerprintHash) {
-          setMacAddress(devRes.value.pc.fingerprintHash);
-          localStorage.setItem('device_mac_address', devRes.value.pc.fingerprintHash);
-        }
       }
       if (balRes.status === 'fulfilled') setLeaveBalance(balRes.value);
     } catch (err) {
@@ -271,11 +265,11 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
     return () => clearInterval(interval);
   }, [punchCooldownSeconds]);
 
-  // Thông tin MAC và trạng thái ràng buộc
-  const registeredMac = myDevices.pc?.fingerprintHash;
+  // Thông tin MAC và trạng thái ràng buộc (chuẩn hóa & trim bỏ khoảng trắng CHAR(64) từ SQL Server)
+  const registeredMac = normalizeMacAddress(myDevices.pc?.fingerprintHash);
   const isMacRegistered = !!registeredMac;
-  const currentMac = macAddress || getOrInitMacAddress();
-  const isMacMatch = isMacRegistered && registeredMac.toUpperCase() === currentMac.toUpperCase();
+  const currentMac = normalizeMacAddress(macAddress || getOrInitMacAddress());
+  const isMacMatch = isMacRegistered && registeredMac === currentMac;
   const isMacMismatch = isMacRegistered && !isMacMatch;
 
   // Đăng ký MAC Address cho máy tính PC này
@@ -290,10 +284,6 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
       addToast(res.message || 'Đăng ký địa chỉ MAC cho máy tính thành công!', 'success');
       const devs = await devicesApi.getMyDevices();
       setMyDevices(devs);
-      if (devs.pc?.fingerprintHash) {
-        setMacAddress(devs.pc.fingerprintHash);
-        localStorage.setItem('device_mac_address', devs.pc.fingerprintHash);
-      }
     } catch (err: any) {
       const msg = err.response?.data?.message || 'Không thể đăng ký MAC Address. Vui lòng kiểm tra lại!';
       addToast(msg, 'error');
@@ -812,8 +802,31 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
                   </div>
                 </div>
 
-                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '4px' }}>
-                  {currentMac || 'Đang nhận diện...'}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px', flexWrap: 'wrap' }}>
+                  <span style={{ fontFamily: 'monospace', fontWeight: 800, fontSize: '15px', color: '#0F172A' }}>
+                    {currentMac || 'Đang nhận diện...'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleRefreshMac}
+                    style={{
+                      backgroundColor: '#EFF6FF',
+                      border: '1px solid #BFDBFE',
+                      borderRadius: '6px',
+                      padding: '5px 10px',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      color: '#0056B3',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '4px'
+                    }}
+                    title="Nhận diện lại địa chỉ MAC của máy tính hiện tại"
+                  >
+                    <RefreshCw size={13} />
+                    Làm mới MAC
+                  </button>
                   <button
                     type="button"
                     onClick={handleCopyMac}
@@ -1758,9 +1771,32 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '13px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                     <span style={{ color: '#64748B' }}>Địa chỉ MAC máy này:</span>
-                    <span style={{ fontFamily: 'monospace', fontWeight: 800, color: '#0056B3' }}>{currentMac || '—'}</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      <span style={{ fontFamily: 'monospace', fontWeight: 800, color: '#0056B3' }}>{currentMac || '—'}</span>
+                      <button
+                        type="button"
+                        onClick={handleRefreshMac}
+                        title="Quét lại địa chỉ MAC của máy tính hiện tại"
+                        style={{
+                          backgroundColor: '#EFF6FF',
+                          border: '1px solid #BFDBFE',
+                          borderRadius: '6px',
+                          padding: '3px 8px',
+                          fontSize: '11px',
+                          fontWeight: 700,
+                          color: '#0056B3',
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '4px'
+                        }}
+                      >
+                        <RefreshCw size={12} />
+                        Refresh MAC
+                      </button>
+                    </div>
                   </div>
                   {isMacRegistered && (
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -1840,31 +1876,56 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
                       </span>
                     </div>
                   ) : !isMacRegistered ? (
-                    <button
-                      type="button"
-                      onClick={handleRegisterMac}
-                      disabled={registeringMac}
-                      style={{
-                        backgroundColor: '#0056B3',
-                        color: '#FFFFFF',
-                        border: 'none',
-                        borderRadius: '8px',
-                        padding: '12px 18px',
-                        fontSize: '13px',
-                        fontWeight: 800,
-                        cursor: registeringMac ? 'not-allowed' : 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '8px',
-                        boxShadow: '0 2px 6px rgba(0, 86, 179, 0.25)'
-                      }}
-                    >
-                      {registeringMac ? <RefreshCw size={16} className="spin" /> : <ShieldCheck size={16} />}
-                      {registeringMac ? 'Đang lưu MAC Address...' : 'Đăng Ký MAC Address Cho Máy Tính Này'}
-                    </button>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'stretch', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        onClick={handleRegisterMac}
+                        disabled={registeringMac}
+                        style={{
+                          flex: 1,
+                          backgroundColor: '#0056B3',
+                          color: '#FFFFFF',
+                          border: 'none',
+                          borderRadius: '8px',
+                          padding: '12px 18px',
+                          fontSize: '13px',
+                          fontWeight: 800,
+                          cursor: registeringMac ? 'not-allowed' : 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '8px',
+                          boxShadow: '0 2px 6px rgba(0, 86, 179, 0.25)'
+                        }}
+                      >
+                        {registeringMac ? <RefreshCw size={16} className="spin" /> : <ShieldCheck size={16} />}
+                        {registeringMac ? 'Đang lưu MAC Address...' : 'Đăng Ký MAC Address Cho Máy Tính Này'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleRefreshMac}
+                        title="Làm mới để nhận diện lại đúng địa chỉ MAC của máy tính này"
+                        style={{
+                          backgroundColor: '#FFFFFF',
+                          border: '1px solid #BFDBFE',
+                          borderRadius: '8px',
+                          padding: '10px 14px',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          color: '#0056B3',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '6px'
+                        }}
+                      >
+                        <RefreshCw size={14} />
+                        Làm mới MAC
+                      </button>
+                    </div>
                   ) : (
-                    <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+                    <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                       <span style={{
                         backgroundColor: isMacMatch ? '#DCFCE7' : '#FEE2E2',
                         color: isMacMatch ? '#166534' : '#991B1B',
@@ -1878,6 +1939,28 @@ export const PcCheckinView: React.FC<PcCheckinViewProps> = ({
                       }}>
                         {isMacMatch ? '🔒 Đã đăng ký máy chính chủ — Cho phép chấm công' : '⚠️ Sai máy tính — Vui lòng dùng máy đã đăng ký'}
                       </span>
+                      <button
+                        type="button"
+                        onClick={handleRefreshMac}
+                        title="Làm mới để nhận diện lại địa chỉ MAC của máy tính hiện tại"
+                        style={{
+                          backgroundColor: '#EFF6FF',
+                          border: '1px solid #BFDBFE',
+                          borderRadius: '8px',
+                          padding: '8px 12px',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          color: '#0056B3',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '6px'
+                        }}
+                      >
+                        <RefreshCw size={14} />
+                        Refresh MAC
+                      </button>
                       <button
                         type="button"
                         onClick={handleCopyMac}

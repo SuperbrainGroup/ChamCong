@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { api } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { Project, ProjectDeliverable, TaskItem, TaskChecklistItem, Employee, Department, PositionRequirementItem } from '../../types';
+import { Project, ProjectDeliverable, TaskItem, TaskChecklistItem, Employee, Department, PositionRequirementItem, TodayWorkReportResponse } from '../../types';
 import { PageHeader } from '../../components/PageHeader';
 import { DateInput } from '../../components/DateInput';
 import { DataTable, DataTableColumn } from '../../components/DataTable';
@@ -31,6 +31,8 @@ import {
   TrendingUp,
   Play,
   Eye,
+  Sun,
+  Users,
 } from 'lucide-react';
 
 const PROJECT_STATUS_META: Record<Project['status'], { label: string; badgeClass: string }> = {
@@ -160,7 +162,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
     return project?.status === 'ACTIVE' && (canManageTasks || isProjectOwner(project));
   };
 
-  const [viewMode, setViewMode] = useState<'kanban' | 'list' | 'projects'>('kanban');
+  const [viewMode, setViewMode] = useState<'kanban' | 'list' | 'today' | 'projects'>('kanban');
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -174,7 +176,17 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
   const [filterProjectId, setFilterProjectId] = useState<string>('ALL');
   const [filterAssigneeId, setFilterAssigneeId] = useState<string>('ALL');
   const [filterPriority, setFilterPriority] = useState<string>('ALL');
+  const [filterOnlyToday, setFilterOnlyToday] = useState<boolean>(false);
   const [searchTerm, setSearchTerm] = useState('');
+
+  // Today Focus & Manager/Director Daily Report
+  const [togglingTodayId, setTogglingTodayId] = useState<number | null>(null);
+  const [todayNoteDraft, setTodayNoteDraft] = useState('');
+  const [todayReport, setTodayReport] = useState<TodayWorkReportResponse | null>(null);
+  const [loadingTodayReport, setLoadingTodayReport] = useState(false);
+  const [todayReportDate, setTodayReportDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
+  const [todayReportDeptId, setTodayReportDeptId] = useState<string>('ALL');
+  const [todayReportStatusFilter, setTodayReportStatusFilter] = useState<'ALL' | 'WITH_TASKS' | 'WITHOUT_TASKS' | 'BLOCKED'>('ALL');
 
   // Task Modal (Create / Edit)
   const [showTaskModal, setShowTaskModal] = useState(false);
@@ -194,7 +206,9 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
     dueDate: new Date(Date.now() + 86400000).toISOString().split('T')[0],
     priority: 'MEDIUM',
     status: 'TODO',
-    requireAttachment: false
+    requireAttachment: false,
+    markForToday: false,
+    todayFocusNote: ''
   });
   const [savingTask, setSavingTask] = useState(false);
 
@@ -383,6 +397,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
   // Open Task Detail Modal
   const openTaskDetail = async (task: TaskItem) => {
     setSelectedTask(task);
+    setTodayNoteDraft(task.todayFocusNote || '');
     setDetailAttachmentMode('FILE');
     setDetailAttachmentFile(null);
     setDetailAttachmentLink('');
@@ -403,7 +418,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
     try {
       const res = await api.put<{ item: TaskChecklistItem; task: TaskItem }>(`/hrm/tasks/${selectedTask.id}/checklists/${checklistId}/toggle`, {});
       setChecklists(prev => prev.map(c => c.id === checklistId ? res.data.item : c));
-      setSelectedTask(res.data.task);
+      setSelectedTask(prev => prev ? { ...prev, ...res.data.task } : res.data.task);
       setTasks(prev => prev.map(t => t.id === selectedTask.id ? { ...t, ...res.data.task } : t));
     } catch {
       toast.error('Lỗi cập nhật tiến độ checklist.');
@@ -567,6 +582,66 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
     setDragOverColumnId(null);
   };
 
+  // Fetch Today Work Report (for Managers / Directors / Staff)
+  const fetchTodayReport = useCallback(async () => {
+    setLoadingTodayReport(true);
+    try {
+      const companyId = !isGlobalScope
+        ? user?.companyId || user?.assignedCompanyIds[0]
+        : selectedCompany?.id || user?.companyId || user?.assignedCompanyIds[0];
+      const params: Record<string, string | number> = { date: todayReportDate };
+      if (isGlobalScope && companyId) params.companyId = companyId;
+      if (todayReportDeptId !== 'ALL') params.departmentId = Number(todayReportDeptId);
+      const res = await api.get<TodayWorkReportResponse>('/hrm/tasks/today-report', { params });
+      setTodayReport(res.data);
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Không thể tải báo cáo công việc hôm nay.');
+    } finally {
+      setLoadingTodayReport(false);
+    }
+  }, [isGlobalScope, selectedCompany?.id, user?.companyId, user?.assignedCompanyIds, todayReportDate, todayReportDeptId, toast]);
+
+  useEffect(() => {
+    if (viewMode === 'today') {
+      void fetchTodayReport();
+    }
+  }, [viewMode, fetchTodayReport]);
+
+  // Đánh dấu / bỏ đánh dấu công việc làm hôm nay (1-click)
+  const handleToggleTodayFocus = async (task: TaskItem, nextIsToday: boolean, note?: string) => {
+    if (!canEditTask(task)) return;
+    setTogglingTodayId(task.id);
+    try {
+      const payload: { isToday: boolean; note?: string } = { isToday: nextIsToday };
+      if (note !== undefined) payload.note = note;
+      const res = await api.patch<{
+        id: number;
+        todayFocusDate?: string | null;
+        todayFocusNote?: string | null;
+        todayMarkedAt?: string | null;
+        isMarkedToday: boolean;
+        message: string;
+      }>(`/hrm/tasks/${task.id}/today-focus`, payload);
+
+      const patch = {
+        todayFocusDate: res.data.todayFocusDate ?? null,
+        todayFocusNote: res.data.todayFocusNote ?? null,
+        todayMarkedAt: res.data.todayMarkedAt ?? null,
+        isMarkedToday: res.data.isMarkedToday,
+      };
+      setTasks(prev => prev.map(t => t.id === task.id ? { ...t, ...patch } : t));
+      setSelectedTask(prev => prev && prev.id === task.id ? { ...prev, ...patch } : prev);
+      toast.success(res.data.message);
+      if (viewMode === 'today') {
+        void fetchTodayReport();
+      }
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Không thể cập nhật đánh dấu công việc hôm nay.');
+    } finally {
+      setTogglingTodayId(null);
+    }
+  };
+
   // Submit Blocker
   const handleSubmitBlocker = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -610,7 +685,9 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
       dueDate: new Date(Date.now() + 86400000).toISOString().split('T')[0],
       priority: 'MEDIUM',
       status: defaultStatus,
-      requireAttachment: false
+      requireAttachment: false,
+      markForToday: viewMode === 'today',
+      todayFocusNote: ''
     });
     setShowTaskModal(true);
   };
@@ -634,7 +711,9 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
       dueDate: task.dueDate ? new Date(task.dueDate).toISOString().split('T')[0] : new Date(Date.now() + 86400000).toISOString().split('T')[0],
       priority: task.priority || 'MEDIUM',
       status: task.status || 'TODO',
-      requireAttachment: task.requireAttachment
+      requireAttachment: task.requireAttachment,
+      markForToday: !!task.isMarkedToday,
+      todayFocusNote: task.todayFocusNote || ''
     });
     setShowTaskModal(true);
   };
@@ -899,6 +978,7 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
     if (filterProjectId !== 'ALL' && t.projectId?.toString() !== filterProjectId) return false;
     if (filterAssigneeId !== 'ALL' && t.assigneeId?.toString() !== filterAssigneeId) return false;
     if (filterPriority !== 'ALL' && t.priority !== filterPriority) return false;
+    if (filterOnlyToday && !t.isMarkedToday) return false;
     if (searchTerm) {
       const s = searchTerm.toLowerCase();
       const matchTitle = t.title?.toLowerCase().includes(s);
@@ -917,16 +997,19 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
   const inProgressTasksCount = visibleTasks.filter(t => t.status === 'IN_PROGRESS').length;
   const blockedTasksCount = visibleTasks.filter(t => t.status === 'BLOCKED').length;
   const overdueTasksCount = visibleTasks.filter(t => t.isOverdue).length;
+  const todayMarkedTasksCount = visibleTasks.filter(t => t.isMarkedToday).length;
 
   const hasActiveFilters = filterProjectId !== 'ALL'
     || filterAssigneeId !== 'ALL'
     || filterPriority !== 'ALL'
+    || filterOnlyToday
     || searchTerm.trim() !== '';
 
   const clearFilters = () => {
     setFilterProjectId('ALL');
     setFilterAssigneeId('ALL');
     setFilterPriority('ALL');
+    setFilterOnlyToday(false);
     setSearchTerm('');
   };
 
@@ -974,6 +1057,17 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
               >
                 <List className="w-3.5 h-3.5" />
                 <span>Danh sách</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('today')}
+                aria-pressed={viewMode === 'today'}
+                className={`btn btn-sm ${viewMode === 'today' ? 'btn-primary' : 'btn-secondary'}`}
+                style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+                title="Theo dõi danh sách công việc nhân viên đánh dấu thực hiện hôm nay"
+              >
+                <Sun className="w-3.5 h-3.5" />
+                <span>Hôm nay ({todayMarkedTasksCount})</span>
               </button>
               <button
                 type="button"
@@ -1155,6 +1249,20 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
             </select>
           </div>
 
+          <button
+            type="button"
+            onClick={() => setFilterOnlyToday(prev => !prev)}
+            aria-pressed={filterOnlyToday}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold border transition cursor-pointer whitespace-nowrap ${
+              filterOnlyToday
+                ? 'bg-amber-500 text-white border-amber-600 shadow-xs'
+                : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+            }`}
+          >
+            <Sun className="w-3.5 h-3.5" />
+            <span>Việc hôm nay ({todayMarkedTasksCount})</span>
+          </button>
+
           {hasActiveFilters && (
             <button
               onClick={clearFilters}
@@ -1257,6 +1365,41 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                           {task.title}
                         </h4>
 
+                        {/* Today Focus Badge / 1-click toggle */}
+                        <div className="mb-2 flex items-center justify-between gap-1.5">
+                          {canEditTask(task) ? (
+                            <button
+                              type="button"
+                              aria-pressed={!!task.isMarkedToday}
+                              disabled={togglingTodayId === task.id}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleToggleTodayFocus(task, !task.isMarkedToday);
+                              }}
+                              title={task.isMarkedToday ? 'Bỏ đánh dấu công việc hôm nay' : 'Đánh dấu là công việc làm hôm nay (báo cáo Trưởng phòng / BGĐ)'}
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer ${
+                                task.isMarkedToday
+                                  ? 'bg-amber-100 text-amber-900 border-amber-300 hover:bg-amber-200'
+                                  : 'bg-slate-50 text-slate-500 border-slate-200 hover:bg-amber-50 hover:text-amber-800 hover:border-amber-200'
+                              }`}
+                            >
+                              <Sun className="w-3 h-3" />
+                              <span>{task.isMarkedToday ? 'Làm hôm nay' : 'Đánh dấu hôm nay'}</span>
+                            </button>
+                          ) : task.isMarkedToday ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                              <Sun className="w-3 h-3" />
+                              <span>Làm hôm nay</span>
+                            </span>
+                          ) : null}
+                        </div>
+
+                        {task.isMarkedToday && task.todayFocusNote && (
+                          <div className="mb-2 px-2 py-1.5 rounded-lg bg-amber-50/80 border border-amber-200/80 text-[10.5px] text-amber-900 font-medium line-clamp-2">
+                            📌 {task.todayFocusNote}
+                          </div>
+                        )}
+
                         {/* Blocker Reason Alert if any */}
                         {task.status === 'BLOCKED' && task.blockerReason && (
                           <div className="mb-2.5 p-2 bg-red-50 border border-red-200 rounded-lg text-[11px] text-red-800 font-semibold flex items-start gap-1.5">
@@ -1332,11 +1475,19 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
               render: (t) => (
                 <div>
                   <div
-                    className="font-extrabold text-slate-900 cursor-pointer hover:text-[#0056B3] transition-colors"
+                    className="font-extrabold text-slate-900 cursor-pointer hover:text-[#0056B3] transition-colors flex items-center gap-1.5 flex-wrap"
                     onClick={() => openTaskDetail(t)}
                   >
-                    {t.title}
+                    <span>{t.title}</span>
+                    {t.isMarkedToday && (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                        <Sun className="w-2.5 h-2.5" /> Hôm nay
+                      </span>
+                    )}
                   </div>
+                  {t.isMarkedToday && t.todayFocusNote && (
+                    <div className="text-[11px] text-amber-800 mt-0.5">📌 {t.todayFocusNote}</div>
+                  )}
                   <div className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-2">
                     <span className="font-semibold text-slate-600">{t.taskType}</span>
                     <span>•</span>
@@ -1422,6 +1573,14 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                   editTitle="Chỉnh sửa công việc"
                   extraActions={[
                     {
+                      key: 'toggle-today',
+                      label: t.isMarkedToday ? 'Bỏ đánh dấu việc hôm nay' : 'Đánh dấu làm hôm nay',
+                      icon: <Sun size={14} />,
+                      variant: t.isMarkedToday ? 'warning' : 'success',
+                      hidden: !canEditTask(t),
+                      onClick: () => void handleToggleTodayFocus(t, !t.isMarkedToday),
+                    },
+                    {
                       key: 'detail',
                       label: 'Xem chi tiết & Checklist',
                       icon: <Eye size={14} />,
@@ -1434,6 +1593,276 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
             },
           ] as DataTableColumn<TaskItem>[]}
         />
+      )}
+
+      {/* ========================================================================= */}
+      {/* 2.5. TODAY FOCUS REPORT VIEW (BÁO CÁO CÔNG VIỆC HÔM NAY CHO QUẢN LÝ / BGĐ) */}
+      {/* ========================================================================= */}
+      {viewMode === 'today' && (
+        <div className="space-y-4">
+          {/* Toolbar & Filters */}
+          <div className="card p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <div>
+                <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                  <Sun className="w-4 h-4 text-amber-500" />
+                  Báo cáo công việc hôm nay theo nhân sự
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Theo dõi nhanh các đầu việc nhân viên đã đánh dấu thực hiện trong ngày (phục vụ Trưởng phòng & Ban Giám Đốc).
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <div className="flex items-center gap-1.5">
+                <label htmlFor="today-report-date" className="font-semibold text-slate-600 whitespace-nowrap">Ngày:</label>
+                <DateInput
+                  id="today-report-date"
+                  value={todayReportDate}
+                  onChange={setTodayReportDate}
+                  className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-700 bg-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => setTodayReportDate(new Date().toISOString().split('T')[0])}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-bold transition"
+                >
+                  Hôm nay
+                </button>
+              </div>
+
+              {safeDepartments.length > 1 && (
+                <select
+                  aria-label="Lọc theo bộ phận"
+                  value={todayReportDeptId}
+                  onChange={(e) => setTodayReportDeptId(e.target.value)}
+                  className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-700 bg-white"
+                >
+                  <option value="ALL">Tất cả bộ phận</option>
+                  {safeDepartments.map((d) => (
+                    <option key={d.id} value={d.id.toString()}>{d.name}</option>
+                  ))}
+                </select>
+              )}
+
+              <select
+                aria-label="Lọc trạng thái báo cáo"
+                value={todayReportStatusFilter}
+                onChange={(e) => setTodayReportStatusFilter(e.target.value as 'ALL' | 'WITH_TASKS' | 'WITHOUT_TASKS' | 'BLOCKED')}
+                className="border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-bold text-slate-700 bg-white"
+              >
+                <option value="ALL">Tất cả nhân sự</option>
+                <option value="WITH_TASKS">Đã đánh dấu việc</option>
+                <option value="WITHOUT_TASKS">Chưa đánh dấu việc</option>
+                <option value="BLOCKED">Đang có vướng mắc</option>
+              </select>
+
+              <button
+                type="button"
+                onClick={() => void fetchTodayReport()}
+                disabled={loadingTodayReport}
+                className="p-1.5 border border-slate-200 bg-white rounded-lg hover:bg-slate-50 text-slate-600 transition"
+                title="Làm mới báo cáo hôm nay"
+              >
+                <RefreshCw className={`w-4 h-4 ${loadingTodayReport ? 'animate-spin text-[#0056B3]' : ''}`} />
+              </button>
+            </div>
+          </div>
+
+          {/* Summary KPI Row */}
+          {todayReport && (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="card p-3.5 flex items-center justify-between">
+                <div>
+                  <div className="text-[11px] font-bold text-slate-500 uppercase">Nhân sự đã đánh dấu</div>
+                  <div className="text-xl font-black text-[#0056B3] mt-0.5">
+                    {todayReport.employeesWithTodayTasks}
+                    <span className="text-xs font-semibold text-slate-400 ml-1">/ {todayReport.totalEmployeesInScope}</span>
+                  </div>
+                </div>
+                <div className="w-9 h-9 rounded-lg bg-blue-50 text-[#0056B3] flex items-center justify-center">
+                  <Users className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="card p-3.5 flex items-center justify-between">
+                <div>
+                  <div className="text-[11px] font-bold text-slate-500 uppercase">Tổng việc hôm nay</div>
+                  <div className="text-xl font-black text-amber-700 mt-0.5">{todayReport.totalTodayTasks}</div>
+                </div>
+                <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+                  <Sun className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="card p-3.5 flex items-center justify-between">
+                <div>
+                  <div className="text-[11px] font-bold text-slate-500 uppercase">Đã hoàn thành</div>
+                  <div className="text-xl font-black text-emerald-700 mt-0.5">{todayReport.completedTodayTasks}</div>
+                </div>
+                <div className="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center">
+                  <CheckCircle2 className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="card p-3.5 flex items-center justify-between">
+                <div>
+                  <div className="text-[11px] font-bold text-slate-500 uppercase">Chưa đánh dấu / Nghẽn</div>
+                  <div className="text-xl font-black text-rose-700 mt-0.5">
+                    {todayReport.employeesWithoutTodayTasks}
+                    <span className="text-xs font-semibold text-slate-400 ml-1">NV · {todayReport.blockedTodayTasks} nghẽn</span>
+                  </div>
+                </div>
+                <div className="w-9 h-9 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center">
+                  <AlertTriangle className="w-4 h-4" />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Employee Daily Work List */}
+          {loadingTodayReport ? (
+            <div className="card p-10 text-center text-xs text-slate-500 font-semibold">
+              Đang tải báo cáo công việc ngày {formatDateVN(todayReportDate)}...
+            </div>
+          ) : !todayReport || todayReport.employees.length === 0 ? (
+            <div className="card p-10 text-center text-xs text-slate-500">
+              Không có nhân sự nào trong phạm vi hiển thị.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {todayReport.employees
+                .filter((emp) => {
+                  if (todayReportStatusFilter === 'WITH_TASKS') return emp.hasTodayTasks;
+                  if (todayReportStatusFilter === 'WITHOUT_TASKS') return !emp.hasTodayTasks;
+                  if (todayReportStatusFilter === 'BLOCKED') return emp.blockedCount > 0;
+                  return true;
+                })
+                .filter((emp) => {
+                  const q = searchTerm.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    emp.fullName.toLowerCase().includes(q) ||
+                    emp.employeeCode.toLowerCase().includes(q) ||
+                    emp.departmentName.toLowerCase().includes(q) ||
+                    emp.tasks.some((t) => t.title.toLowerCase().includes(q))
+                  );
+                })
+                .map((emp) => (
+                  <div
+                    key={emp.employeeId}
+                    className={`bg-white rounded-2xl border p-4 shadow-xs flex flex-col gap-3 ${
+                      emp.blockedCount > 0
+                        ? 'border-red-200 border-l-4 border-l-red-500'
+                        : emp.hasTodayTasks
+                        ? 'border-slate-200 border-l-4 border-l-amber-400'
+                        : 'border-slate-200/80 bg-slate-50/40'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-100">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className={`w-9 h-9 rounded-full flex items-center justify-center font-black text-xs shrink-0 ${
+                          emp.hasTodayTasks ? 'bg-blue-100 text-[#0056B3]' : 'bg-slate-200 text-slate-500'
+                        }`}>
+                          {emp.fullName.charAt(0)}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-sm font-extrabold text-slate-900 truncate">
+                            {emp.fullName} <span className="text-xs font-mono text-slate-400">({emp.employeeCode})</span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 truncate">
+                            {emp.departmentName}{emp.positionTitle ? ` · ${emp.positionTitle}` : ''}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {emp.hasTodayTasks ? (
+                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-900 border border-amber-300">
+                            {emp.totalTodayTasks} việc · {emp.avgProgress}%
+                          </span>
+                        ) : (
+                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500 border border-slate-200">
+                            Chưa đánh dấu
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {emp.tasks.length === 0 ? (
+                      <div className="text-xs text-slate-400 italic py-2">
+                        Nhân viên chưa đánh dấu công việc nào cho ngày {formatDateVN(todayReportDate)}.
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {emp.tasks.map((item) => {
+                          const statusMeta = TASK_STATUS_OPTIONS.find((s) => s.id === item.status);
+                          const fullTask = tasks.find((t) => t.id === item.id);
+                          return (
+                            <div
+                              key={item.id}
+                              onClick={() => fullTask && openTaskDetail(fullTask)}
+                              className={`p-2.5 rounded-xl border border-slate-200/80 bg-slate-50/60 hover:bg-white hover:border-[#0056B3]/40 transition ${
+                                fullTask ? 'cursor-pointer' : ''
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                                    <span className={`px-1.5 py-0.5 rounded text-[9.5px] font-black uppercase ${
+                                      item.priority === 'URGENT' ? 'bg-red-600 text-white' :
+                                      item.priority === 'HIGH' ? 'bg-rose-50 text-rose-700 border border-rose-200' :
+                                      item.priority === 'MEDIUM' ? 'bg-amber-50 text-amber-800 border border-amber-200' :
+                                      'bg-slate-100 text-slate-600'
+                                    }`}>
+                                      {item.priority}
+                                    </span>
+                                    {item.projectName && (
+                                      <span className="text-[10px] font-bold text-[#0056B3] bg-blue-50 border border-blue-100 px-1.5 py-0.5 rounded truncate max-w-[160px]">
+                                        {item.projectCode || item.projectName}
+                                      </span>
+                                    )}
+                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${statusMeta?.listBadgeColor || 'bg-slate-100 text-slate-700'}`}>
+                                      {statusMeta?.label || item.status}
+                                    </span>
+                                  </div>
+                                  <div className="text-xs font-extrabold text-slate-900 leading-snug">
+                                    {item.title}
+                                  </div>
+                                  {item.todayFocusNote && (
+                                    <div className="text-[11px] text-amber-900 bg-amber-50/90 border border-amber-200/80 rounded-md px-2 py-1 mt-1.5">
+                                      📌 {item.todayFocusNote}
+                                    </div>
+                                  )}
+                                  {item.status === 'BLOCKED' && item.blockerReason && (
+                                    <div className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-md px-2 py-1 mt-1.5 font-semibold">
+                                      ⚠️ Vướng mắc: {item.blockerReason}
+                                    </div>
+                                  )}
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <div className="text-xs font-black text-slate-900">{item.progressPercent}%</div>
+                                  <div className="w-14 h-1.5 bg-slate-200 rounded-full mt-1 overflow-hidden">
+                                    <div
+                                      className={`h-full rounded-full ${item.progressPercent === 100 ? 'bg-emerald-500' : 'bg-[#0056B3]'}`}
+                                      style={{ width: `${item.progressPercent}%` }}
+                                    />
+                                  </div>
+                                  {item.totalChecklists > 0 && (
+                                    <div className="text-[10px] text-slate-500 mt-1">
+                                      ✓ {item.completedChecklists}/{item.totalChecklists}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                ))}
+            </div>
+          )}
+        </div>
       )}
 
       {/* ========================================================================= */}
@@ -1660,6 +2089,60 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                     {selectedTask.description}
                   </p>
                 )}
+              </div>
+
+              {/* Đánh dấu công việc hôm nay (báo cáo Trưởng phòng / BGĐ) */}
+              <div className={`rounded-xl border p-3 space-y-2 ${
+                selectedTask.isMarkedToday ? 'bg-amber-50/70 border-amber-200' : 'bg-slate-50 border-slate-200'
+              }`}>
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-slate-800">
+                    <Sun className={`w-4 h-4 ${selectedTask.isMarkedToday ? 'text-amber-500' : 'text-slate-400'}`} />
+                    <span>
+                      {selectedTask.isMarkedToday
+                        ? 'Đã đánh dấu là công việc thực hiện hôm nay'
+                        : 'Chưa đánh dấu làm hôm nay'}
+                    </span>
+                  </div>
+                  {canEditTask(selectedTask) && (
+                    <button
+                      type="button"
+                      disabled={togglingTodayId === selectedTask.id}
+                      onClick={() => void handleToggleTodayFocus(selectedTask, !selectedTask.isMarkedToday, todayNoteDraft)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
+                        selectedTask.isMarkedToday
+                          ? 'bg-white border border-amber-300 text-amber-800 hover:bg-amber-100'
+                          : 'bg-amber-500 text-white hover:bg-amber-600'
+                      }`}
+                    >
+                      {selectedTask.isMarkedToday ? 'Bỏ đánh dấu hôm nay' : 'Đánh dấu làm hôm nay'}
+                    </button>
+                  )}
+                </div>
+                {canEditTask(selectedTask) ? (
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      placeholder="Ghi chú ngắn mục tiêu hôm nay (tùy chọn)..."
+                      value={todayNoteDraft}
+                      onChange={(e) => setTodayNoteDraft(e.target.value)}
+                      maxLength={500}
+                      className="flex-1 px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs"
+                    />
+                    {selectedTask.isMarkedToday && (
+                      <button
+                        type="button"
+                        disabled={togglingTodayId === selectedTask.id}
+                        onClick={() => void handleToggleTodayFocus(selectedTask, true, todayNoteDraft)}
+                        className="px-2.5 py-1.5 rounded-lg bg-[#0056B3] text-white text-xs font-bold hover:bg-[#004494]"
+                      >
+                        Lưu ghi chú
+                      </button>
+                    )}
+                  </div>
+                ) : selectedTask.todayFocusNote ? (
+                  <p className="text-xs text-amber-900">📌 {selectedTask.todayFocusNote}</p>
+                ) : null}
               </div>
 
               {selectedTask.status === 'BLOCKED' && selectedTask.blockerReason && (
@@ -2092,6 +2575,33 @@ export const WorkProjectsManager: React.FC<WorkProjectsManagerProps> = ({ onBack
                     </span>
                   </span>
                 </label>
+              </div>
+
+              <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3 space-y-2">
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={taskForm.markForToday}
+                    onChange={event => setTaskForm({ ...taskForm, markForToday: event.target.checked })}
+                    className="mt-0.5 h-4 w-4 rounded border-amber-300 text-amber-600 focus:ring-amber-500"
+                  />
+                  <span>
+                    <span className="block text-sm font-bold text-amber-900">Đánh dấu là công việc làm hôm nay</span>
+                    <span className="mt-0.5 block text-xs text-amber-800/80">
+                      Hiển thị trong báo cáo công việc hôm nay để Trưởng phòng và Ban Giám Đốc theo dõi tiến độ trong ngày.
+                    </span>
+                  </span>
+                </label>
+                {taskForm.markForToday && (
+                  <input
+                    type="text"
+                    maxLength={500}
+                    placeholder="Ghi chú ngắn mục tiêu cần làm hôm nay (tùy chọn)..."
+                    value={taskForm.todayFocusNote}
+                    onChange={(e) => setTaskForm({ ...taskForm, todayFocusNote: e.target.value })}
+                    className="w-full px-3 py-1.5 bg-white border border-amber-200 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-amber-400"
+                  />
+                )}
               </div>
 
               <div>

@@ -63,6 +63,15 @@ public class TasksController : ControllerBase
         public string? RecurrenceRule { get; set; }
         public bool IsTemplate { get; set; }
         public bool RequireAttachment { get; set; }
+        public bool? MarkForToday { get; set; }
+        public string? TodayFocusNote { get; set; }
+    }
+
+    public class ToggleTodayFocusDto
+    {
+        public bool IsToday { get; set; }
+        public DateTime? FocusDate { get; set; }
+        public string? Note { get; set; }
     }
 
     public class UpdateTaskStatusDto
@@ -86,15 +95,17 @@ public class TasksController : ControllerBase
 
     [HttpGet]
     public async Task<IActionResult> GetAll(
-        [FromQuery] int? projectId,
-        [FromQuery] int? companyId,
-        [FromQuery] int? departmentId,
-        [FromQuery] int? assigneeId,
-        [FromQuery] string? status,
-        [FromQuery] string? taskType,
-        [FromQuery] string? priority,
-        [FromQuery] bool? isTemplate,
-        CancellationToken ct = default)
+        [FromQuery] int? projectId = null,
+        [FromQuery] int? companyId = null,
+        [FromQuery] int? departmentId = null,
+        [FromQuery] int? assigneeId = null,
+        [FromQuery] string? status = null,
+        [FromQuery] string? taskType = null,
+        [FromQuery] string? priority = null,
+        [FromQuery] bool? isTemplate = null,
+        CancellationToken ct = default,
+        [FromQuery] bool? onlyToday = null,
+        [FromQuery] string? focusDate = null)
     {
         var scope = await _access.ResolveWorkAccessScopeAsync(ct);
         var currentEmp = scope.CurrentEmployee;
@@ -174,6 +185,17 @@ public class TasksController : ControllerBase
         if (!string.IsNullOrWhiteSpace(priority)) q = q.Where(x => x.Task.Priority == priority.Trim());
         if (isTemplate.HasValue) q = q.Where(x => x.Task.IsTemplate == isTemplate.Value);
 
+        var targetFocusDate = DateTime.Today;
+        if (!string.IsNullOrWhiteSpace(focusDate) &&
+            DateTime.TryParseExact(focusDate.Trim(), "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var parsedFocusDate))
+        {
+            targetFocusDate = parsedFocusDate.Date;
+        }
+        if (onlyToday == true)
+        {
+            q = q.Where(x => x.Task.TodayFocusDate.HasValue && x.Task.TodayFocusDate.Value.Date == targetFocusDate);
+        }
+
         var rawList = await q.OrderBy(x => x.Task.DueDate).ToListAsync(ct);
         var taskIds = rawList.Select(x => x.Task.Id).ToList();
 
@@ -229,6 +251,10 @@ public class TasksController : ControllerBase
                 x.Task.AttachmentType,
                 x.Task.AttachmentName,
                 x.Task.AttachmentUrl,
+                x.Task.TodayFocusDate,
+                x.Task.TodayFocusNote,
+                x.Task.TodayMarkedAt,
+                IsMarkedToday = x.Task.TodayFocusDate.HasValue && x.Task.TodayFocusDate.Value.Date == targetFocusDate,
                 x.Task.CreatedAt,
                 TotalChecklists = stat?.Total ?? 0,
                 CompletedChecklists = stat?.Completed ?? 0,
@@ -237,6 +263,278 @@ public class TasksController : ControllerBase
         });
 
         return Ok(result);
+    }
+
+    /// <summary>
+    /// Đánh dấu hoặc bỏ đánh dấu công việc làm hôm nay để báo cáo cho Trưởng phòng / Ban Giám Đốc.
+    /// </summary>
+    [HttpPatch("{id:int}/today-focus")]
+    public async Task<IActionResult> ToggleTodayFocus(int id, [FromBody] ToggleTodayFocusDto dto, CancellationToken ct)
+    {
+        var task = await _db.Tasks.FirstOrDefaultAsync(t => t.Id == id, ct);
+        if (task == null) return NotFound(new { message = "Không tìm thấy công việc." });
+
+        await EnsureTaskEditAccessAsync(task, ct);
+
+        var targetDate = (dto.FocusDate ?? DateTime.Today).Date;
+        if (dto.IsToday)
+        {
+            task.TodayFocusDate = targetDate;
+            task.TodayMarkedAt = DateTime.UtcNow;
+            if (dto.Note != null)
+            {
+                task.TodayFocusNote = Text.Clean(dto.Note, 500);
+            }
+        }
+        else
+        {
+            task.TodayFocusDate = null;
+            task.TodayMarkedAt = null;
+            if (dto.Note != null)
+            {
+                task.TodayFocusNote = Text.Clean(dto.Note, 500);
+            }
+        }
+
+        await _db.SaveChangesAsync(ct);
+
+        _audit.Log(
+            "TaskItem",
+            task.Id,
+            dto.IsToday ? "MarkTodayFocus" : "UnmarkTodayFocus",
+            new { task.Title, TodayFocusDate = task.TodayFocusDate?.ToString("yyyy-MM-dd"), task.TodayFocusNote },
+            companyId: task.CompanyId);
+
+        return Ok(new
+        {
+            id = task.Id,
+            todayFocusDate = task.TodayFocusDate,
+            todayFocusNote = task.TodayFocusNote,
+            todayMarkedAt = task.TodayMarkedAt,
+            isMarkedToday = task.TodayFocusDate.HasValue && task.TodayFocusDate.Value.Date == DateTime.Today,
+            message = dto.IsToday
+                ? $"Đã đánh dấu \"{task.Title}\" là công việc làm hôm nay ({targetDate:dd/MM/yyyy})."
+                : $"Đã bỏ đánh dấu công việc hôm nay cho \"{task.Title}\"."
+        });
+    }
+
+    /// <summary>
+    /// Báo cáo công việc hôm nay theo nhân viên cho Trưởng phòng / Ban Giám Đốc theo dõi nhân sự hôm nay đang làm gì.
+    /// </summary>
+    [HttpGet("today-report")]
+    public async Task<IActionResult> GetTodayReport(
+        [FromQuery] int? companyId,
+        [FromQuery] int? departmentId,
+        [FromQuery] string? date,
+        CancellationToken ct = default)
+    {
+        var scope = await _access.ResolveWorkAccessScopeAsync(ct);
+        var currentEmp = scope.CurrentEmployee;
+
+        var targetDate = DateTime.Today;
+        if (!string.IsNullOrWhiteSpace(date) &&
+            DateTime.TryParseExact(date.Trim(), "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var parsedDate))
+        {
+            targetDate = parsedDate.Date;
+        }
+
+        if (scope.Level == WorkScopeLevel.Self && currentEmp == null)
+        {
+            return Ok(new
+            {
+                date = targetDate.ToString("yyyy-MM-dd"),
+                totalEmployeesInScope = 0,
+                employeesWithTodayTasks = 0,
+                employeesWithoutTodayTasks = 0,
+                totalTodayTasks = 0,
+                completedTodayTasks = 0,
+                inProgressTodayTasks = 0,
+                blockedTodayTasks = 0,
+                employees = Array.Empty<object>()
+            });
+        }
+
+        // 1. Lọc danh sách nhân sự trong phạm vi quản lý
+        var empQuery = _db.Employees.AsNoTracking()
+            .Where(e => (e.EndDate == null || e.EndDate >= targetDate) && e.EmploymentStatus != "RESIGNED");
+
+        if (companyId.HasValue)
+        {
+            if (scope.Level == WorkScopeLevel.Global)
+            {
+                await _access.EnsureCompanyAsync(companyId.Value, ct);
+                empQuery = empQuery.Where(e => e.CompanyId == companyId.Value);
+            }
+            else if (scope.LockedCompanyId.HasValue)
+            {
+                if (scope.LockedCompanyId.Value != companyId.Value)
+                {
+                    return Ok(new
+                    {
+                        date = targetDate.ToString("yyyy-MM-dd"),
+                        totalEmployeesInScope = 0,
+                        employeesWithTodayTasks = 0,
+                        employeesWithoutTodayTasks = 0,
+                        totalTodayTasks = 0,
+                        completedTodayTasks = 0,
+                        inProgressTodayTasks = 0,
+                        blockedTodayTasks = 0,
+                        employees = Array.Empty<object>()
+                    });
+                }
+                empQuery = empQuery.Where(e => e.CompanyId == scope.LockedCompanyId.Value);
+            }
+        }
+        else
+        {
+            if (scope.Level == WorkScopeLevel.Global)
+            {
+                var allowed = await _access.AllowedCompanyIdsAsync(ct);
+                if (allowed != null) empQuery = empQuery.Where(e => allowed.Contains(e.CompanyId));
+            }
+            else if (scope.LockedCompanyId.HasValue)
+            {
+                empQuery = empQuery.Where(e => e.CompanyId == scope.LockedCompanyId.Value);
+            }
+        }
+
+        if (scope.Level == WorkScopeLevel.PositionManager && currentEmp != null)
+        {
+            var managedPosIds = scope.ManagedPositionIds;
+            var isTopMgr = scope.IsTopDepartmentManager;
+            var lockedDeptId = scope.LockedDepartmentId;
+            empQuery = empQuery.Where(e =>
+                e.Id == currentEmp.Id ||
+                (e.PositionId.HasValue && managedPosIds.Contains(e.PositionId.Value)) ||
+                (!e.PositionId.HasValue && isTopMgr && lockedDeptId.HasValue && e.DepartmentId == lockedDeptId.Value));
+        }
+        else if (scope.Level == WorkScopeLevel.Self && currentEmp != null)
+        {
+            empQuery = empQuery.Where(e => e.Id == currentEmp.Id);
+        }
+
+        if (departmentId.HasValue && departmentId.Value > 0)
+        {
+            empQuery = empQuery.Where(e => e.DepartmentId == departmentId.Value);
+        }
+
+        var employees = await empQuery
+            .OrderBy(e => e.DepartmentId)
+            .ThenBy(e => e.SortOrder)
+            .ThenBy(e => e.FullName)
+            .ToListAsync(ct);
+
+        var empIds = employees.Select(e => e.Id).ToList();
+        var deptIds = employees.Where(e => e.DepartmentId.HasValue).Select(e => e.DepartmentId!.Value).Distinct().ToList();
+        var deptMap = deptIds.Count > 0
+            ? await _db.Departments.AsNoTracking()
+                .Where(d => deptIds.Contains(d.Id))
+                .ToDictionaryAsync(d => d.Id, d => d.Name, ct)
+            : new Dictionary<int, string>();
+
+        // 2. Lấy toàn bộ task được đánh dấu làm trong ngày targetDate của các nhân sự trong phạm vi
+        var markedTasks = empIds.Count > 0
+            ? await (from t in _db.Tasks.AsNoTracking()
+                     join p in _db.Projects.AsNoTracking() on t.ProjectId equals p.Id into projGrp
+                     from proj in projGrp.DefaultIfEmpty()
+                     where !t.IsTemplate &&
+                           t.TodayFocusDate.HasValue &&
+                           t.TodayFocusDate.Value.Date == targetDate &&
+                           (empIds.Contains(t.AssigneeId) || (t.BackupAssigneeId.HasValue && empIds.Contains(t.BackupAssigneeId.Value)))
+                     orderby t.Priority == "URGENT" ? 0 : t.Priority == "HIGH" ? 1 : t.Priority == "MEDIUM" ? 2 : 3, t.DueDate
+                     select new
+                     {
+                         Task = t,
+                         ProjectName = proj != null ? proj.Name : null,
+                         ProjectCode = proj != null ? proj.Code : null
+                     }).ToListAsync(ct)
+            : new();
+
+        var taskIds = markedTasks.Select(x => x.Task.Id).ToList();
+        var checklistStats = taskIds.Count > 0
+            ? await _db.TaskChecklists.AsNoTracking()
+                .Where(c => taskIds.Contains(c.TaskId))
+                .GroupBy(c => c.TaskId)
+                .Select(g => new { TaskId = g.Key, Total = g.Count(), Completed = g.Count(c => c.IsCompleted) })
+                .ToDictionaryAsync(x => x.TaskId, ct)
+            : new();
+
+        var today = DateTime.Today;
+        var tasksByEmpId = new Dictionary<int, List<object>>();
+        foreach (var item in markedTasks)
+        {
+            checklistStats.TryGetValue(item.Task.Id, out var stat);
+            var formatted = new
+            {
+                item.Task.Id,
+                item.Task.Title,
+                item.Task.Description,
+                item.Task.ProjectId,
+                item.ProjectName,
+                item.ProjectCode,
+                item.Task.Status,
+                item.Task.Priority,
+                item.Task.ProgressPercent,
+                item.Task.DueDate,
+                item.Task.BlockerReason,
+                item.Task.TodayFocusDate,
+                item.Task.TodayFocusNote,
+                item.Task.TodayMarkedAt,
+                IsMarkedToday = item.Task.TodayFocusDate.HasValue && item.Task.TodayFocusDate.Value.Date == today,
+                IsOverdue = item.Task.Status != "DONE" && item.Task.DueDate < today,
+                TotalChecklists = stat?.Total ?? 0,
+                CompletedChecklists = stat?.Completed ?? 0
+            };
+
+            if (!tasksByEmpId.TryGetValue(item.Task.AssigneeId, out var list))
+            {
+                list = new List<object>();
+                tasksByEmpId[item.Task.AssigneeId] = list;
+            }
+            list.Add(formatted);
+        }
+
+        var empItems = employees.Select(e =>
+        {
+            tasksByEmpId.TryGetValue(e.Id, out var eTasks);
+            var empMarkedRaw = markedTasks.Where(x => x.Task.AssigneeId == e.Id).ToList();
+            string deptName = e.DepartmentId.HasValue && deptMap.TryGetValue(e.DepartmentId.Value, out var dn) ? dn : "Chưa phân bộ phận";
+
+            return new
+            {
+                employeeId = e.Id,
+                employeeCode = e.EmployeeCode,
+                fullName = e.FullName,
+                departmentId = e.DepartmentId,
+                departmentName = deptName,
+                positionTitle = e.PositionTitle ?? "",
+                hasTodayTasks = empMarkedRaw.Count > 0,
+                totalTodayTasks = empMarkedRaw.Count,
+                completedCount = empMarkedRaw.Count(x => x.Task.Status == "DONE"),
+                inProgressCount = empMarkedRaw.Count(x => x.Task.Status == "IN_PROGRESS"),
+                blockedCount = empMarkedRaw.Count(x => x.Task.Status == "BLOCKED"),
+                avgProgress = empMarkedRaw.Count > 0 ? (int)Math.Round(empMarkedRaw.Average(x => x.Task.ProgressPercent)) : 0,
+                tasks = eTasks ?? new List<object>()
+            };
+        })
+        .OrderByDescending(x => x.hasTodayTasks)
+        .ThenByDescending(x => x.blockedCount)
+        .ThenBy(x => x.departmentName)
+        .ThenBy(x => x.fullName)
+        .ToList();
+
+        return Ok(new
+        {
+            date = targetDate.ToString("yyyy-MM-dd"),
+            totalEmployeesInScope = empItems.Count,
+            employeesWithTodayTasks = empItems.Count(x => x.hasTodayTasks),
+            employeesWithoutTodayTasks = empItems.Count(x => !x.hasTodayTasks),
+            totalTodayTasks = markedTasks.Count,
+            completedTodayTasks = markedTasks.Count(x => x.Task.Status == "DONE"),
+            inProgressTodayTasks = markedTasks.Count(x => x.Task.Status == "IN_PROGRESS"),
+            blockedTodayTasks = markedTasks.Count(x => x.Task.Status == "BLOCKED"),
+            employees = empItems
+        });
     }
 
     [HttpGet("department-assignees")]
@@ -645,6 +943,9 @@ public class TasksController : ControllerBase
             RecurrenceRule = dto.RecurrenceRule?.Trim(),
             IsTemplate = dto.IsTemplate,
             RequireAttachment = dto.RequireAttachment,
+            TodayFocusDate = dto.MarkForToday == true ? DateTime.Today : null,
+            TodayFocusNote = dto.MarkForToday == true ? Text.Clean(dto.TodayFocusNote, 500) : null,
+            TodayMarkedAt = dto.MarkForToday == true ? DateTime.UtcNow : null,
             CreatedAt = DateTime.UtcNow
         };
 
@@ -780,6 +1081,31 @@ public class TasksController : ControllerBase
         task.RecurrenceRule = dto.RecurrenceRule?.Trim();
         task.IsTemplate = dto.IsTemplate;
         task.RequireAttachment = dto.RequireAttachment;
+        if (dto.MarkForToday.HasValue)
+        {
+            if (dto.MarkForToday.Value)
+            {
+                task.TodayFocusDate = task.TodayFocusDate?.Date == DateTime.Today ? task.TodayFocusDate : DateTime.Today;
+                task.TodayMarkedAt ??= DateTime.UtcNow;
+                if (dto.TodayFocusNote != null)
+                {
+                    task.TodayFocusNote = Text.Clean(dto.TodayFocusNote, 500);
+                }
+            }
+            else
+            {
+                task.TodayFocusDate = null;
+                task.TodayMarkedAt = null;
+                if (dto.TodayFocusNote != null)
+                {
+                    task.TodayFocusNote = Text.Clean(dto.TodayFocusNote, 500);
+                }
+            }
+        }
+        else if (dto.TodayFocusNote != null)
+        {
+            task.TodayFocusNote = Text.Clean(dto.TodayFocusNote, 500);
+        }
 
         if (task.Status == "DONE" && task.CompletedAt == null)
         {

@@ -446,12 +446,12 @@ export const HrAttendanceView: React.FC = () => {
     }
   };
 
-  // Admin xóa hoàn toàn thiết bị đã thu hồi (Revoked) khỏi cơ sở dữ liệu
-  const handleDeleteRevokedDevice = async (id: number, label?: string) => {
-    if (!confirm(`Bạn có chắc chắn muốn XÓA HOÀN TOÀN thiết bị này (${label || `#${id}`}) khỏi hệ thống?\n\nThao tác này sẽ xóa vĩnh viễn dữ liệu thiết bị đã thu hồi khỏi cơ sở dữ liệu.`)) return;
+  // Xóa hoàn toàn thiết bị khỏi cơ sở dữ liệu (giữ nguyên toàn bộ dữ liệu chấm công hợp lệ trước đó)
+  const handleDeleteDevice = async (id: number, label?: string) => {
+    if (!confirm(`Bạn có chắc chắn muốn XÓA HOÀN TOÀN thiết bị này (${label || `#${id}`}) khỏi hệ thống?\n\nNhân viên sẽ có thể đăng ký lại thiết bị mới. Dữ liệu chấm công hợp lệ trước đó sẽ KHÔNG bị ảnh hưởng.`)) return;
     try {
-      await devicesApi.deleteDevice(id);
-      addToast('Đã xóa hoàn toàn thiết bị đã thu hồi khỏi hệ thống.', 'success');
+      const res = await devicesApi.deleteDevice(id);
+      addToast(res?.message || 'Đã xóa hoàn toàn thiết bị khỏi hệ thống. Dữ liệu chấm công trước đó được giữ nguyên.', 'success');
       setDevices(prev => prev.filter(d => d.deviceBindingId !== id));
       loadData();
     } catch (err: any) {
@@ -1956,7 +1956,7 @@ export const HrAttendanceView: React.FC = () => {
               nowrap: true,
               render: (d) => (
                 <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#0056B3', fontSize: 12 }}>
-                  {d.fingerprintHash || '—'}
+                  {d.fingerprintHash?.trim() || '—'}
                 </span>
               ),
             },
@@ -2019,16 +2019,13 @@ export const HrAttendanceView: React.FC = () => {
                       : undefined
                   }
                   editTitle="Chỉnh sửa / Gán địa chỉ MAC"
-                  onDelete={
-                    (d.approvalStatus === 'REVOKED' || d.approvalStatus === 'REJECTED') && isAdmin
-                      ? () =>
-                          handleDeleteRevokedDevice(
-                            d.deviceBindingId,
-                            `${d.employeeCode} - ${d.deviceName || (d.deviceType === 'PC' ? 'Máy tính PC' : 'Điện thoại')}`
-                          )
-                      : undefined
+                  onDelete={() =>
+                    handleDeleteDevice(
+                      d.deviceBindingId,
+                      `${d.employeeCode} - ${d.deviceName || (d.deviceType === 'PC' ? 'Máy tính PC' : 'Điện thoại')}`
+                    )
                   }
-                  deleteTitle="Xóa hoàn toàn thiết bị khỏi hệ thống"
+                  deleteTitle="Xóa hoàn toàn thiết bị khỏi hệ thống (giữ nguyên dữ liệu chấm công)"
                   extraActions={[
                     {
                       key: 'approve',

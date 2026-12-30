@@ -25,6 +25,7 @@ public class AppDbContext : DbContext
     public DbSet<PeriodNote> PeriodNotes => Set<PeriodNote>();
     public DbSet<LeaveFund> LeaveFunds => Set<LeaveFund>();
     public DbSet<LeaveLedgerEntry> LeaveLedger => Set<LeaveLedgerEntry>();
+    public DbSet<LeaveAnnualReset> LeaveAnnualResets => Set<LeaveAnnualReset>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<ExportHistory> ExportHistory => Set<ExportHistory>();
 
@@ -191,6 +192,15 @@ public class AppDbContext : DbContext
             e.Property(x => x.Date).HasColumnType("date");
             e.Property(x => x.Amount).HasColumnType("decimal(5,2)");
         });
+        b.Entity<LeaveAnnualReset>(e =>
+        {
+            e.ToTable("LeaveAnnualResets");
+            e.Property(x => x.CapDays).HasColumnType("decimal(5,2)");
+            e.Property(x => x.TotalDeductedDays).HasColumnType("decimal(8,2)");
+            e.Property(x => x.ResetBy).HasMaxLength(100);
+            e.Property(x => x.Note).HasMaxLength(500);
+            e.HasIndex(x => new { x.CompanyId, x.Year }).IsUnique();
+        });
         b.Entity<AuditLog>().ToTable("AuditLogs");
         b.Entity<ExportHistory>(e =>
         {
@@ -209,6 +219,10 @@ public class AppDbContext : DbContext
         b.Entity<EmployeeDevice>(e =>
         {
             e.ToTable("EmployeeDevices").HasKey(x => x.DeviceBindingId);
+            // Cột FingerprintHash trong SQL Server là CHAR(64) nên luôn bị pad khoảng trắng ở cuối -> tự động Trim khi đọc/ghi
+            e.Property(x => x.FingerprintHash).HasConversion(
+                v => string.IsNullOrWhiteSpace(v) ? null : v.Trim(),
+                v => string.IsNullOrWhiteSpace(v) ? null : v.Trim());
             e.Property(x => x.RequestedAtUtc).HasColumnType("datetime2(0)");
             e.Property(x => x.DecidedAtUtc).HasColumnType("datetime2(0)");
             e.Property(x => x.LastUsedAtUtc).HasColumnType("datetime2(0)");
@@ -515,6 +529,9 @@ public class AppDbContext : DbContext
             e.Property(x => x.AttachmentName).HasMaxLength(255);
             e.Property(x => x.AttachmentUrl).HasMaxLength(1000);
             e.Property(x => x.AttachmentStoredFileName).HasMaxLength(100);
+            e.Property(x => x.TodayFocusDate).HasColumnType("date");
+            e.Property(x => x.TodayFocusNote).HasMaxLength(500);
+            e.Property(x => x.TodayMarkedAt).HasColumnType("datetime2(0)");
             e.HasOne<ProjectDeliverable>().WithMany().HasForeignKey(x => x.DeliverableId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<PositionRequirementItem>().WithMany().HasForeignKey(x => x.RequirementItemId).OnDelete(DeleteBehavior.Restrict);
         });

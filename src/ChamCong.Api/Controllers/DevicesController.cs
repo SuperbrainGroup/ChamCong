@@ -255,8 +255,8 @@ public class DevicesController : ControllerBase
                 mobile.ApprovalStatus,
                 mobile.RequestedAtUtc,
                 mobile.LastUsedAtUtc,
-                fingerprintHash = mobile.FingerprintHash,
-                macAddress = mobile.FingerprintHash
+                fingerprintHash = mobile.FingerprintHash?.Trim(),
+                macAddress = mobile.FingerprintHash?.Trim()
             },
             mobileDevices = activeMobiles.Select(m => new
             {
@@ -267,8 +267,8 @@ public class DevicesController : ControllerBase
                 m.ApprovalStatus,
                 m.RequestedAtUtc,
                 m.LastUsedAtUtc,
-                fingerprintHash = m.FingerprintHash,
-                macAddress = m.FingerprintHash
+                fingerprintHash = m.FingerprintHash?.Trim(),
+                macAddress = m.FingerprintHash?.Trim()
             }),
             pc = pc == null ? null : new
             {
@@ -279,8 +279,8 @@ public class DevicesController : ControllerBase
                 pc.ApprovalStatus,
                 pc.RequestedAtUtc,
                 pc.LastUsedAtUtc,
-                fingerprintHash = pc.FingerprintHash,
-                macAddress = pc.FingerprintHash
+                fingerprintHash = pc.FingerprintHash?.Trim(),
+                macAddress = pc.FingerprintHash?.Trim()
             }
         });
     }
@@ -348,8 +348,30 @@ public class HrDevicesController : ControllerBase
             q = q.Where(d => d.ApprovalStatus == status);
         }
 
-        var devices = await q.OrderByDescending(d => d.RequestedAtUtc).Take(100).ToListAsync(ct);
-        return Ok(devices);
+        // Mỗi nhân viên chỉ hiển thị tối đa 1 thiết bị cho mỗi loại (1 PC & 1 Mobile)
+        // Ưu tiên thiết bị đang hoạt động (IsActiveSlot), đã duyệt (APPROVED), chờ duyệt (PENDING), mới nhất
+        var allDevices = await q
+            .OrderByDescending(d => d.IsActiveSlot)
+            .ThenByDescending(d => d.ApprovalStatus == "APPROVED")
+            .ThenByDescending(d => d.ApprovalStatus == "PENDING")
+            .ThenByDescending(d => d.LastUsedAtUtc ?? d.RequestedAtUtc)
+            .ThenByDescending(d => d.DeviceBindingId)
+            .ToListAsync(ct);
+
+        var dedupedDevices = allDevices
+            .GroupBy(d => new
+            {
+                EmpCode = (d.EmployeeCode ?? string.Empty).Trim().ToUpperInvariant(),
+                d.CompanyId,
+                Type = (d.DeviceType ?? string.Empty).Trim().ToUpperInvariant()
+            })
+            .Select(g => g.First())
+            .OrderByDescending(d => d.RequestedAtUtc)
+            .ThenByDescending(d => d.DeviceBindingId)
+            .Take(500)
+            .ToList();
+
+        return Ok(dedupedDevices);
     }
 
     /// <summary>HCNS duyệt hoặc từ chối thiết bị.</summary>
@@ -450,7 +472,7 @@ public class HrDevicesController : ControllerBase
         return Ok(new { message = "Đã xóa hoàn toàn địa chỉ MAC của thiết bị thành công." });
     }
 
-    /// <summary>HCNS xóa hoàn toàn thiết bị khỏi hệ thống.</summary>
+    /// <summary>HCNS xóa hoàn toàn thiết bị khỏi hệ thống mà không ảnh hưởng dữ liệu chấm công hợp lệ trước đó.</summary>
     [HttpDelete("{id}")]
     public async Task<IActionResult> DeleteDevice(int id, CancellationToken ct)
     {
@@ -461,13 +483,48 @@ public class HrDevicesController : ControllerBase
 
         await _access.EnsureEmployeeCodeAsync(devTarget.EmployeeCode, devTarget.CompanyId, ct);
 
-        var tokens = await _db.RefreshTokens.Where(t => t.DeviceBindingId == id).ToListAsync(ct);
-        _db.RefreshTokens.RemoveRange(tokens);
-        _db.EmployeeDevices.Remove(devTarget);
+        // Xóa toàn bộ các bản ghi thiết bị cùng khe (EmployeeCode + CompanyId + DeviceType) để không còn bản ghi cũ/thu hồi lặp lại
+        var sameSlotDevices = await _db.EmployeeDevices
+            .Where(d => d.EmployeeCode == devTarget.EmployeeCode &&
+                        d.CompanyId == devTarget.CompanyId &&
+                        d.DeviceType == devTarget.DeviceType)
+            .ToListAsync(ct);
+
+        if (!sameSlotDevices.Any(d => d.DeviceBindingId == devTarget.DeviceBindingId))
+        {
+            sameSlotDevices.Add(devTarget);
+        }
+
+        var deleteIds = sameSlotDevices.Select(d => d.DeviceBindingId).Distinct().ToList();
+
+        // 1. Gỡ liên kết DeviceBindingId trên WebAttendanceLogs (SET NULL) để giữ nguyên 100% lịch sử chấm công hợp lệ
+        var linkedLogs = await _db.WebAttendanceLogs
+            .Where(l => l.DeviceBindingId.HasValue && deleteIds.Contains(l.DeviceBindingId.Value))
+            .ToListAsync(ct);
+        foreach (var log in linkedLogs)
+        {
+            log.DeviceBindingId = null;
+        }
+
+        // 2. Thu hồi / xóa RefreshTokens gắn với thiết bị này
+        var tokens = await _db.RefreshTokens
+            .Where(t => t.DeviceBindingId.HasValue && deleteIds.Contains(t.DeviceBindingId.Value))
+            .ToListAsync(ct);
+        if (tokens.Count > 0)
+        {
+            _db.RefreshTokens.RemoveRange(tokens);
+        }
+
+        // 3. Xóa hoàn toàn thiết bị khỏi EmployeeDevices
+        _db.EmployeeDevices.RemoveRange(sameSlotDevices);
         await _db.SaveChangesAsync(ct);
 
-        _audit.Log("Device", id, "DeleteDevice", $"Xóa hoàn toàn thiết bị #{id} ({devTarget.DeviceType} - {devTarget.DeviceName}) của NV {devTarget.EmployeeCode}");
-        return Ok(new { message = "Đã xóa hoàn toàn thiết bị thành công." });
+        _audit.Log("Device", id, "DeleteDevice", $"Xóa hoàn toàn thiết bị #{id} ({devTarget.DeviceType} - {devTarget.DeviceName}) của NV {devTarget.EmployeeCode} (giữ nguyên {linkedLogs.Count} lượt chấm công)");
+        return Ok(new
+        {
+            message = "Đã xóa hoàn toàn thiết bị thành công. Dữ liệu chấm công hợp lệ trước đó vẫn được giữ nguyên.",
+            preservedAttendanceLogs = linkedLogs.Count
+        });
     }
 
     /// <summary>HCNS thu hồi (Reset) thiết bị cũ khi nhân viên đổi máy hoặc mất máy.</summary>

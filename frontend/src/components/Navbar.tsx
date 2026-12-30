@@ -175,7 +175,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
 
     // 9. Lịch làm việc / Ngày lễ
     if (linkType === 'CALENDAR' || title.includes('ngày lễ')) {
-      return isManager ? 'admin-calendar' : 'ess-portal';
+      return isManager ? 'admin-calendar' : 'ess-calendar';
     }
 
     // Mặc định
@@ -362,6 +362,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentView, onNavigate, onOpenC
 
   const employeeNavItems = [
     { id: 'ess-portal', label: 'Điểm Danh & Chấm Công (PC)', icon: Monitor },
+    { id: 'ess-calendar', label: 'Lịch Làm Việc Hội Sở', icon: Calendar },
     { id: 'ess-forms', label: 'Biểu Mẫu & In Trình Ký', icon: Printer },
     { id: 'ess-recurring-services', label: 'Dịch Vụ & Chi Phí Của Tôi', icon: CreditCard },
     { id: 'ess-training', label: 'Đào Tạo & Trắc Nghiệm', icon: GraduationCap },

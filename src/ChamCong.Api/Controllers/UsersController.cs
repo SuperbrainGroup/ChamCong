@@ -336,6 +336,7 @@ public class UsersController : ControllerBase
         user.MustChangePassword = true;
         user.FailedLoginCount = 0;
         user.IsLocked = false;
+        user.LockedUntilUtc = null;
 
         _audit.Log("User", user.Id, "ResetPassword", "Đặt lại mật khẩu");
         await _db.SaveChangesAsync(ct);
@@ -368,6 +369,7 @@ public class UsersController : ControllerBase
         if (!user.IsLocked)
         {
             user.FailedLoginCount = 0;
+            user.LockedUntilUtc = null;
         }
 
         _audit.Log("User", user.Id, user.IsLocked ? "LockUser" : "UnlockUser", user.IsLocked ? "Khóa tài khoản" : "Mở khóa tài khoản");

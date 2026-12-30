@@ -490,7 +490,7 @@ public class AttendanceController : ControllerBase
             branchCode = targetBranchCode,
             hasBranchNetworks = hasNetworks,
             isRemoteEmployee = isRemoteUser,
-            pcMacAddress = pcDevice?.FingerprintHash,
+            pcMacAddress = pcDevice?.FingerprintHash?.Trim(),
             pcApprovalStatus = pcDevice?.ApprovalStatus,
             allowCheckoutWithExplanation = needExplanation,
             shift = new
@@ -886,10 +886,16 @@ public class HrAttendanceController : ControllerBase
             .ToListAsync(ct);
         var locMap = locList.GroupBy(l => l.BranchCode).ToDictionary(g => g.Key, g => g.First());
 
-        var devIds = logs.Select(l => l.DeviceBindingId).Distinct().ToList();
-        var devMap = await _db.EmployeeDevices.AsNoTracking()
-            .Where(d => devIds.Contains(d.DeviceBindingId))
-            .ToDictionaryAsync(d => d.DeviceBindingId, ct);
+        var devIds = logs
+            .Where(l => l.DeviceBindingId.HasValue)
+            .Select(l => l.DeviceBindingId!.Value)
+            .Distinct()
+            .ToList();
+        var devMap = devIds.Count > 0
+            ? await _db.EmployeeDevices.AsNoTracking()
+                .Where(d => devIds.Contains(d.DeviceBindingId))
+                .ToDictionaryAsync(d => d.DeviceBindingId, ct)
+            : new Dictionary<int, EmployeeDevice>();
 
         var result = logs.Select(l =>
         {
@@ -905,10 +911,11 @@ public class HrAttendanceController : ControllerBase
             }
             BranchLocation? loc = null;
             if (l.DetectedBranchCode != null) locMap.TryGetValue(l.DetectedBranchCode, out loc);
-            devMap.TryGetValue(l.DeviceBindingId, out var dev);
+            EmployeeDevice? dev = null;
+            if (l.DeviceBindingId.HasValue) devMap.TryGetValue(l.DeviceBindingId.Value, out dev);
 
             string devInfoFormatted = dev != null
-                ? $"{dev.DeviceName} ({(dev.DeviceType == "PC" ? (!string.IsNullOrEmpty(dev.FingerprintHash) ? $"MAC: {dev.FingerprintHash}" : "Chưa gán MAC") : $"{dev.OperatingSystem} / {dev.BrowserInfo}")})"
+                ? $"{dev.DeviceName} ({(dev.DeviceType == "PC" ? (!string.IsNullOrWhiteSpace(dev.FingerprintHash) ? $"MAC: {dev.FingerprintHash.Trim()}" : "Chưa gán MAC") : $"{dev.OperatingSystem} / {dev.BrowserInfo}")})"
                 : (l.Channel == "PC_WEB" ? "Máy tính (PC)" : "Điện thoại (Mobile)");
 
             string sumKey = l.CompanyId.HasValue ? $"{l.CompanyId}_{l.EmployeeCode}_{l.WorkDate:yyyy-MM-dd}" : $"1_{l.EmployeeCode}_{l.WorkDate:yyyy-MM-dd}";
@@ -948,7 +955,7 @@ public class HrAttendanceController : ControllerBase
                 deviceInfo = devInfoFormatted,
                 deviceName = dev?.DeviceName,
                 deviceType = dev?.DeviceType ?? (l.Channel == "PC_WEB" ? "PC" : "MOBILE"),
-                deviceMac = dev?.FingerprintHash,
+                deviceMac = dev?.FingerprintHash?.Trim(),
                 operatingSystem = dev?.OperatingSystem,
                 browserInfo = dev?.BrowserInfo,
                 l.ReviewNote

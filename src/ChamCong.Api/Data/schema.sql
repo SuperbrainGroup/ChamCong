@@ -649,7 +649,7 @@ CREATE TABLE dbo.WebAttendanceLogs (
     WebLogID           BIGINT IDENTITY(1,1) PRIMARY KEY,
     ClientRequestId    UNIQUEIDENTIFIER NOT NULL,
     EmployeeCode       NVARCHAR(30)  NOT NULL,
-    DeviceBindingID    INT           NOT NULL,
+    DeviceBindingID    INT           NULL,
     Channel            VARCHAR(10)   NOT NULL,             -- 'MOBILE_PWA' | 'PC_WEB'
     CheckTimeUtc       DATETIME2(3)  NOT NULL CONSTRAINT DF_Log_Time DEFAULT (SYSUTCDATETIME()),
     WorkDate           DATE          NOT NULL,
@@ -674,7 +674,7 @@ CREATE TABLE dbo.WebAttendanceLogs (
     CONSTRAINT CK_Log_Gps     CHECK (GpsState IN ('OK','OUT','LOW_ACC','MISSING','NA')),
     CONSTRAINT CK_Log_Verif   CHECK (VerificationStatus IN ('VALID','REVIEW','OUT_OF_OFFICE')),
     CONSTRAINT CK_Log_Review  CHECK (ReviewState IN ('NONE','PENDING','ACCEPTED','REJECTED')),
-    CONSTRAINT FK_Log_Dev     FOREIGN KEY (DeviceBindingID) REFERENCES dbo.EmployeeDevices(DeviceBindingID),
+    CONSTRAINT FK_Log_Dev     FOREIGN KEY (DeviceBindingID) REFERENCES dbo.EmployeeDevices(DeviceBindingID) ON DELETE SET NULL,
     CONSTRAINT FK_Log_RevUser FOREIGN KEY (ReviewedByUserID) REFERENCES dbo.Users(Id)
 );
 GO
@@ -1875,6 +1875,67 @@ IF COL_LENGTH(N'dbo.Tasks', N'AttachmentStoredFileName') IS NULL
     ALTER TABLE dbo.Tasks ADD AttachmentStoredFileName VARCHAR(100) NULL;
 IF COL_LENGTH(N'dbo.Tasks', N'RequireAttachment') IS NULL
     ALTER TABLE dbo.Tasks ADD RequireAttachment BIT NOT NULL CONSTRAINT DF_hrm_Tasks_RequireAttachment DEFAULT (0);
+IF COL_LENGTH(N'dbo.Tasks', N'TodayFocusDate') IS NULL
+    ALTER TABLE dbo.Tasks ADD TodayFocusDate DATE NULL;
+IF COL_LENGTH(N'dbo.Tasks', N'TodayFocusNote') IS NULL
+    ALTER TABLE dbo.Tasks ADD TodayFocusNote NVARCHAR(500) NULL;
+IF COL_LENGTH(N'dbo.Tasks', N'TodayMarkedAt') IS NULL
+    ALTER TABLE dbo.Tasks ADD TodayMarkedAt DATETIME2(0) NULL;
+GO
+
+IF OBJECT_ID(N'dbo.LeaveAnnualResets', N'U') IS NULL
+CREATE TABLE dbo.LeaveAnnualResets (
+    Id                      INT IDENTITY(1,1) PRIMARY KEY,
+    CompanyId               INT           NOT NULL,
+    Year                    SMALLINT      NOT NULL,
+    CapDays                 DECIMAL(5,2)  NOT NULL CONSTRAINT DF_LeaveAnnualResets_Cap DEFAULT (3.00),
+    AffectedEmployeesCount  INT           NOT NULL CONSTRAINT DF_LeaveAnnualResets_Aff DEFAULT (0),
+    UnchangedEmployeesCount INT           NOT NULL CONSTRAINT DF_LeaveAnnualResets_Unc DEFAULT (0),
+    TotalDeductedDays       DECIMAL(8,2)  NOT NULL CONSTRAINT DF_LeaveAnnualResets_Ded DEFAULT (0.00),
+    ResetBy                 NVARCHAR(100) NOT NULL,
+    ResetAt                 DATETIME2(0)  NOT NULL CONSTRAINT DF_LeaveAnnualResets_At DEFAULT (GETDATE()),
+    Note                    NVARCHAR(500) NULL,
+    CONSTRAINT UQ_LeaveAnnualResets_Company_Year UNIQUE (CompanyId, Year),
+    CONSTRAINT FK_LeaveAnnualResets_Company FOREIGN KEY (CompanyId) REFERENCES dbo.Companies(Id) ON DELETE CASCADE
+);
+GO
+
+IF OBJECT_ID(N'dbo.WebAttendanceLogs', N'U') IS NOT NULL
+BEGIN
+    IF EXISTS (
+        SELECT 1
+        FROM sys.foreign_keys fk
+        WHERE fk.name = N'FK_Log_Dev'
+          AND fk.parent_object_id = OBJECT_ID(N'dbo.WebAttendanceLogs')
+          AND fk.delete_referential_action <> 2 -- SET_NULL
+    )
+    BEGIN
+        ALTER TABLE dbo.WebAttendanceLogs DROP CONSTRAINT FK_Log_Dev;
+    END
+
+    IF EXISTS (
+        SELECT 1
+        FROM sys.columns c
+        WHERE c.object_id = OBJECT_ID(N'dbo.WebAttendanceLogs')
+          AND c.name = N'DeviceBindingID'
+          AND c.is_nullable = 0
+    )
+    BEGIN
+        ALTER TABLE dbo.WebAttendanceLogs ALTER COLUMN DeviceBindingID INT NULL;
+    END
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM sys.foreign_keys fk
+        WHERE fk.name = N'FK_Log_Dev'
+          AND fk.parent_object_id = OBJECT_ID(N'dbo.WebAttendanceLogs')
+    )
+    BEGIN
+        ALTER TABLE dbo.WebAttendanceLogs
+            ADD CONSTRAINT FK_Log_Dev FOREIGN KEY (DeviceBindingID)
+            REFERENCES dbo.EmployeeDevices(DeviceBindingID) ON DELETE SET NULL;
+    END
+END
 GO
 
 IF NOT EXISTS (SELECT 1 FROM sys.foreign_keys WHERE name = N'FK_Tasks_ProjectDeliverables_DeliverableId')

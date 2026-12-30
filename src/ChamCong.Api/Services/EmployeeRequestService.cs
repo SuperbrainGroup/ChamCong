@@ -410,16 +410,14 @@ public class EmployeeRequestService : IEmployeeRequestService
             daysRequested = (decimal)(dto.ToDate - dto.FromDate).TotalDays + 1m;
         }
 
-        // Kiểm tra số dư phép nếu là nghỉ phép năm (P)
+        // Kiểm tra số dư phép nếu là nghỉ phép năm (P) - loại trừ chính đơn đang chỉnh sửa khỏi số ngày đang giữ chỗ (Pending)
         if (dto.LeaveCode.StartsWith("P", StringComparison.OrdinalIgnoreCase))
         {
-            var available = await GetAvailableLeaveBalanceAsync(employeeCode, dto.FromDate.Year, companyId, ct);
-            // Cộng lại số ngày của chính đơn này đang giữ (nếu trước đó đã tính giữ chỗ)
-            var currentHeld = (req.LeaveCode != null && req.LeaveCode.StartsWith("P", StringComparison.OrdinalIgnoreCase)) ? req.DaysRequested : 0m;
-            if (daysRequested > (available + currentHeld))
-            {
-                throw AppException.Bad($"Số dư quỹ phép không đủ ({(available + currentHeld):0.#} ngày khả dụng, cần {daysRequested:0.#} ngày). Vui lòng điều chỉnh thời gian.");
-            }
+            var empQuery = _db.Employees.AsNoTracking().Where(e => e.EmployeeCode == employeeCode);
+            if (companyId.HasValue) empQuery = empQuery.Where(e => e.CompanyId == companyId.Value);
+            var emp = await empQuery.FirstOrDefaultAsync(ct) ?? throw AppException.NotFound("Không tìm thấy nhân viên.");
+
+            await _leaveService.ValidateLeaveRequestAllowedAsync(emp.Id, dto.LeaveCode, daysRequested, dto.FromDate, companyId, req.RequestId, ct);
         }
 
         // Kiểm tra trùng lặp ngày với đơn khác (loại trừ chính đơn này)
@@ -615,10 +613,11 @@ public class EmployeeRequestService : IEmployeeRequestService
                     ? "P/2"
                     : (reqCode ?? "P");
 
-                // Kiểm tra nếu là nghỉ phép năm: Chặn duyệt nếu nhân viên đã hết phép năm
+                // Kiểm tra nếu là nghỉ phép năm: Loại trừ chính đơn đang duyệt khỏi số ngày tạm giữ (Pending)
+                // để tránh tình trạng nhân viên còn 1.0 phép -> nộp đơn 1.0 ngày -> số dư tạm tính còn 0.0 khiến HR không duyệt được.
                 if (effectiveCode.StartsWith("P", StringComparison.OrdinalIgnoreCase))
                 {
-                    await _leaveService.ValidateLeaveRequestAllowedAsync(emp.Id, effectiveCode, req.DaysRequested, req.FromDate, req.CompanyId, ct);
+                    await _leaveService.ValidateLeaveRequestAllowedAsync(emp.Id, effectiveCode, req.DaysRequested, req.FromDate, req.CompanyId, req.RequestId, ct);
                 }
 
                 // 1. Tạo ngoại lệ ngày nghỉ cho từng ngày trong khoảng

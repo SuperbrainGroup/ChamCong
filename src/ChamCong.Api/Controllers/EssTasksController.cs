@@ -97,13 +97,16 @@ public class EssTasksController : ControllerBase
                 t.AttachmentType,
                 t.AttachmentName,
                 t.AttachmentUrl,
+                t.TodayFocusDate,
+                t.TodayFocusNote,
+                IsMarkedToday = t.TodayFocusDate.HasValue && t.TodayFocusDate.Value.Date == today,
                 IsBackup = isBackup,
                 Checklists = chkList ?? new List<TaskChecklistItem>(),
                 TotalChecklists = chkList?.Count ?? 0,
                 CompletedChecklists = chkList?.Count(c => c.IsCompleted) ?? 0,
                 IsOverdue = t.Status != "DONE" && t.DueDate.Date < today,
-                IsToday = t.DueDate.Date == today,
-                IsUpcoming = t.DueDate.Date > today
+                IsToday = t.DueDate.Date == today || (t.TodayFocusDate.HasValue && t.TodayFocusDate.Value.Date == today),
+                IsUpcoming = t.DueDate.Date > today && !(t.TodayFocusDate.HasValue && t.TodayFocusDate.Value.Date == today)
             };
         }).ToList();
 

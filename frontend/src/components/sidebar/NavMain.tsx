@@ -120,6 +120,7 @@ export const NavMain: React.FC<NavMainProps> = ({ currentView, onNavigate, isCol
       label: 'CÁ NHÂN',
       items: [
         { id: 'ess-portal', label: 'Điểm Danh & Chấm Công', icon: Monitor },
+        ...(!isAttendanceOperator ? [{ id: 'ess-calendar', label: 'Lịch Làm Việc Hội Sở', icon: Calendar }] : []),
         { id: 'ess-forms', label: 'Biểu Mẫu & In Trình Ký', icon: Printer },
         { id: 'ess-training', label: 'Đào Tạo & Trắc Nghiệm', icon: GraduationCap },
         ...(normalizedRole !== 'ADMIN'

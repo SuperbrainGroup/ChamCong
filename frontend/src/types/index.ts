@@ -602,6 +602,7 @@ export interface CalendarDay {
   shiftStartText?: string;
   shiftEndText?: string;
   companyOffCode?: string;
+  companyOffPaidValue?: number | null;
   note?: string;
 }
 
@@ -666,6 +667,42 @@ export interface LeaveLedgerItem {
   reason?: string;
   note?: string;
   createdAt: string;
+}
+
+export interface AnnualLeaveResetPreviewItem {
+  employeeId: number;
+  employeeCode: string;
+  fullName: string;
+  currentBalance: number;
+  afterResetBalance: number;
+  deductedDays: number;
+}
+
+export interface AnnualLeaveResetRecord {
+  id: number;
+  companyId: number;
+  year: number;
+  capDays: number;
+  affectedEmployeesCount: number;
+  unchangedEmployeesCount: number;
+  totalDeductedDays: number;
+  resetBy: string;
+  resetAt: string;
+  note?: string | null;
+}
+
+export interface AnnualLeaveResetStatus {
+  year: number;
+  capDays: number;
+  eligibleDate: string;
+  isAfterMarch: boolean;
+  hasReset: boolean;
+  canReset: boolean;
+  resetRecord?: AnnualLeaveResetRecord | null;
+  previewAffectedCount: number;
+  previewUnchangedCount: number;
+  previewTotalDeductedDays: number;
+  previewItems: AnnualLeaveResetPreviewItem[];
 }
 
 export interface AuditLogItem {
@@ -1176,10 +1213,63 @@ export interface TaskItem {
   attachmentType?: 'FILE' | 'LINK' | null;
   attachmentName?: string | null;
   attachmentUrl?: string | null;
+  todayFocusDate?: string | null;
+  todayFocusNote?: string | null;
+  todayMarkedAt?: string | null;
+  isMarkedToday?: boolean;
   createdAt: string;
   totalChecklists?: number;
   completedChecklists?: number;
   isOverdue?: boolean;
+}
+
+export interface TodayWorkReportTask {
+  id: number;
+  title: string;
+  description?: string;
+  projectId?: number;
+  projectName?: string;
+  projectCode?: string;
+  status: 'BACKLOG' | 'TODO' | 'IN_PROGRESS' | 'BLOCKED' | 'DONE';
+  priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+  progressPercent: number;
+  dueDate: string;
+  blockerReason?: string;
+  todayFocusDate?: string | null;
+  todayFocusNote?: string | null;
+  todayMarkedAt?: string | null;
+  isMarkedToday?: boolean;
+  isOverdue?: boolean;
+  totalChecklists: number;
+  completedChecklists: number;
+}
+
+export interface TodayWorkReportEmployee {
+  employeeId: number;
+  employeeCode: string;
+  fullName: string;
+  departmentId?: number | null;
+  departmentName: string;
+  positionTitle: string;
+  hasTodayTasks: boolean;
+  totalTodayTasks: number;
+  completedCount: number;
+  inProgressCount: number;
+  blockedCount: number;
+  avgProgress: number;
+  tasks: TodayWorkReportTask[];
+}
+
+export interface TodayWorkReportResponse {
+  date: string;
+  totalEmployeesInScope: number;
+  employeesWithTodayTasks: number;
+  employeesWithoutTodayTasks: number;
+  totalTodayTasks: number;
+  completedTodayTasks: number;
+  inProgressTodayTasks: number;
+  blockedTodayTasks: number;
+  employees: TodayWorkReportEmployee[];
 }
 
 // =========================================================================

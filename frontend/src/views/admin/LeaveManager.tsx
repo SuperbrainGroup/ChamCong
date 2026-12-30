@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import { LeaveRequest, LeaveFund, LeaveLedgerItem, Employee, AttendanceCode, UserRequestItem, Period } from '../../types';
+import { LeaveRequest, LeaveFund, LeaveLedgerItem, Employee, AttendanceCode, UserRequestItem, Period, AnnualLeaveResetStatus } from '../../types';
 import { api, requestsApi } from '../../api/client';
 import { formatDateVN, formatDateTimeVN, formatDateRangeVN } from '../../utils/dateFormat';
 import {
@@ -24,7 +24,8 @@ import {
   Paperclip,
   Eye,
   Download,
-  ShieldCheck
+  ShieldCheck,
+  RotateCcw
 } from 'lucide-react';
 import { DateInput } from '../../components/DateInput';
 import { PageHeader } from '../../components/PageHeader';
@@ -38,9 +39,13 @@ interface LeaveManagerProps {
 }
 
 export const LeaveManager: React.FC<LeaveManagerProps> = () => {
-  const { selectedCompany } = useAuth();
+  const { selectedCompany, user } = useAuth();
   const toast = useToast();
   const today = new Date();
+  const canExecuteAnnualReset =
+    user?.role === 'Admin' ||
+    user?.role === 'HR' ||
+    (user?.roles || []).some(r => ['Admin', 'ADMIN', 'HR', 'OPERATOR', 'Operator'].includes(r));
 
   // Active tab: 'approvals' | 'requests' | 'funds'
   const [activeTab, setActiveTab] = useState<'approvals' | 'requests' | 'funds'>('approvals');
@@ -68,12 +73,32 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
   const [loadingEvidence, setLoadingEvidence] = useState(false);
   const [lightboxImage, setLightboxImage] = useState<{ url: string; name: string } | null>(null);
 
+  // Compensatory Leave Grant Modal (Cộng phép bù vào phép năm)
+  const [showCompGrantModal, setShowCompGrantModal] = useState(false);
+  const [compGrantEmpIds, setCompGrantEmpIds] = useState<number[]>([]);
+  const [compGrantDate, setCompGrantDate] = useState<string>(today.toISOString().substring(0, 10));
+  const [compGrantDays, setCompGrantDays] = useState<number>(1);
+  const [compGrantReason, setCompGrantReason] = useState<string>('');
+  const [compGrantSearch, setCompGrantSearch] = useState<string>('');
+  const [savingCompGrant, setSavingCompGrant] = useState(false);
+
+  // Annual Leave Reset (Reset phép năm sau hết tháng 3 - chỉ 1 lần/năm, cap về 3.0)
+  const [annualResetStatus, setAnnualResetStatus] = useState<AnnualLeaveResetStatus | null>(null);
+  const [loadingResetStatus, setLoadingResetStatus] = useState(false);
+  const [showAnnualResetModal, setShowAnnualResetModal] = useState(false);
+  const [annualResetNote, setAnnualResetNote] = useState('');
+  const [executingAnnualReset, setExecutingAnnualReset] = useState(false);
+
   // Lắng nghe phím ESC để đóng popup modal
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (lightboxImage) {
           setLightboxImage(null);
+        } else if (showAnnualResetModal) {
+          setShowAnnualResetModal(false);
+        } else if (showCompGrantModal) {
+          setShowCompGrantModal(false);
         } else if (viewingEvidenceReq) {
           setViewingEvidenceReq(null);
         } else if (selectedRequestForDecision) {
@@ -84,7 +109,7 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [lightboxImage, viewingEvidenceReq, selectedRequestForDecision]);
+  }, [lightboxImage, showAnnualResetModal, showCompGrantModal, viewingEvidenceReq, selectedRequestForDecision]);
 
   // 1. LEAVE REQUESTS STATE (Dữ liệu ngoại lệ ngày nghỉ đã lưu / nhập tay)
   const [reqFrom, setReqFrom] = useState<string>(
@@ -306,21 +331,63 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
     }
   };
 
+  // Fetch Annual Reset Status
+  const fetchAnnualResetStatus = async () => {
+    if (!selectedCompany) return;
+    setLoadingResetStatus(true);
+    try {
+      const res = await api.get<AnnualLeaveResetStatus>(
+        `/companies/${selectedCompany.id}/leave/annual-reset-status?year=${fundYear}`
+      );
+      setAnnualResetStatus(res.data);
+    } catch {
+      setAnnualResetStatus(null);
+    } finally {
+      setLoadingResetStatus(false);
+    }
+  };
+
   // Fetch Funds
   const fetchFunds = async () => {
     if (!selectedCompany) return;
     setLoadingFunds(true);
     try {
       const monthParam = fundMonth === 'ALL' ? '' : `&month=${fundMonth}`;
-      const res = await api.get<LeaveFund[]>(
-        `/companies/${selectedCompany.id}/leave/funds?year=${fundYear}${monthParam}`
-      );
+      const [res] = await Promise.all([
+        api.get<LeaveFund[]>(`/companies/${selectedCompany.id}/leave/funds?year=${fundYear}${monthParam}`),
+        fetchAnnualResetStatus()
+      ]);
       setFunds(res.data);
     } catch (err: any) {
       console.error(err);
       setMessage({ text: err.response?.data?.message || 'Không thể tải quỹ phép.', type: 'error' });
     } finally {
       setLoadingFunds(false);
+    }
+  };
+
+  const handleOpenAnnualResetModal = async () => {
+    await fetchAnnualResetStatus();
+    setAnnualResetNote('');
+    setShowAnnualResetModal(true);
+  };
+
+  const handleExecuteAnnualReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCompany) return;
+    setExecutingAnnualReset(true);
+    try {
+      const res = await api.post(`/companies/${selectedCompany.id}/leave/annual-reset`, {
+        year: fundYear,
+        note: annualResetNote.trim() || null
+      });
+      toast.success(res.data?.message || `Đã Reset phép năm ${fundYear} thành công!`);
+      setShowAnnualResetModal(false);
+      await fetchFunds();
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Không thể thực hiện Reset phép năm.');
+    } finally {
+      setExecutingAnnualReset(false);
     }
   };
 
@@ -452,6 +519,77 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
       console.error(err);
     } finally {
       setLoadingLedger(false);
+    }
+  };
+
+  // Mở modal Cộng phép bù vào phép năm (có thể chọn 1 hoặc nhiều nhân viên)
+  const handleOpenCompGrantModal = (preselectedEmpId?: number) => {
+    setCompGrantEmpIds(preselectedEmpId ? [preselectedEmpId] : []);
+    setCompGrantDate(new Date().toISOString().substring(0, 10));
+    setCompGrantDays(1);
+    setCompGrantReason('');
+    setCompGrantSearch('');
+    setShowCompGrantModal(true);
+  };
+
+  const toggleCompGrantEmp = (empId: number) => {
+    setCompGrantEmpIds((prev) =>
+      prev.includes(empId) ? prev.filter((id) => id !== empId) : [...prev, empId]
+    );
+  };
+
+  const handleSaveCompGrant = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCompany) return;
+    if (compGrantEmpIds.length === 0) {
+      toast.warning('Vui lòng chọn ít nhất 1 nhân viên để cộng phép bù.');
+      return;
+    }
+    if (!compGrantDays || compGrantDays <= 0) {
+      toast.warning('Số ngày phép bù cộng thêm phải lớn hơn 0.');
+      return;
+    }
+    if (!compGrantReason.trim()) {
+      toast.warning('Vui lòng nhập tên sự kiện / lý do làm ngoài giờ.');
+      return;
+    }
+    setSavingCompGrant(true);
+    try {
+      const res = await api.post(`/companies/${selectedCompany.id}/leave/compensatory-grants`, {
+        employeeIds: compGrantEmpIds,
+        eventDate: compGrantDate,
+        days: compGrantDays,
+        reason: compGrantReason.trim()
+      });
+      toast.success(res.data?.message || 'Đã cộng phép bù vào phép năm thành công!');
+      setShowCompGrantModal(false);
+      fetchFunds();
+      if (viewingLedgerEmp && compGrantEmpIds.includes(viewingLedgerEmp.id)) {
+        const ledgerRes = await api.get<LeaveLedgerItem[]>(
+          `/companies/${selectedCompany.id}/leave/ledger/${viewingLedgerEmp.id}?year=${fundYear}`
+        );
+        setLedgerItems(ledgerRes.data);
+      }
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Không thể cộng phép bù vào phép năm.');
+    } finally {
+      setSavingCompGrant(false);
+    }
+  };
+
+  const handleDeleteCompGrantEntry = async (entry: LeaveLedgerItem) => {
+    if (!selectedCompany || !viewingLedgerEmp) return;
+    if (!confirm(`Bạn có chắc chắn muốn xóa giao dịch cộng phép bù +${entry.amount} ngày (${formatDateVN(entry.date)})?`)) return;
+    try {
+      await api.delete(`/companies/${selectedCompany.id}/leave/ledger/${entry.id}`);
+      toast.success('Đã xóa giao dịch cộng phép bù thành công.');
+      const res = await api.get<LeaveLedgerItem[]>(
+        `/companies/${selectedCompany.id}/leave/ledger/${viewingLedgerEmp.id}?year=${fundYear}`
+      );
+      setLedgerItems(res.data);
+      fetchFunds();
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Không thể xóa giao dịch cộng phép bù.');
     }
   };
 
@@ -1122,14 +1260,16 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                   <input
                     type="number"
                     min={2020}
-                    max={today.getFullYear()}
+                    max={today.getFullYear() + 1}
                     value={fundYear}
                     onChange={e => {
                       const y = Number(e.target.value);
                       setFundYear(y);
                       const curYear = today.getFullYear();
                       const curMonth = today.getMonth() + 1;
-                      if (y >= curYear && fundMonth !== 'ALL' && fundMonth > curMonth) {
+                      if (y > curYear) {
+                        setFundMonth('ALL');
+                      } else if (y === curYear && fundMonth !== 'ALL' && fundMonth > curMonth) {
                         setFundMonth(curMonth);
                       }
                     }}
@@ -1185,8 +1325,65 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                 </div>
               </div>
 
-              <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 <button
+                  type="button"
+                  onClick={() => handleOpenCompGrantModal()}
+                  className="btn btn-primary btn-sm"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}
+                  title="Cộng thêm ngày nghỉ bù sự kiện làm ngoài giờ trực tiếp vào phép năm"
+                >
+                  <Plus size={14} />
+                  <span>Cộng phép bù</span>
+                </button>
+                {canExecuteAnnualReset && (
+                  <button
+                    type="button"
+                    onClick={handleOpenAnnualResetModal}
+                    disabled={loadingResetStatus || !annualResetStatus?.canReset}
+                    className="btn btn-sm"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      fontWeight: 700,
+                      backgroundColor: annualResetStatus?.hasReset
+                        ? '#F1F5F9'
+                        : annualResetStatus?.canReset
+                        ? '#FEF2F2'
+                        : '#F8FAFC',
+                      color: annualResetStatus?.hasReset
+                        ? '#64748B'
+                        : annualResetStatus?.canReset
+                        ? '#B91C1C'
+                        : '#94A3B8',
+                      border: annualResetStatus?.hasReset
+                        ? '1px solid #CBD5E1'
+                        : annualResetStatus?.canReset
+                        ? '1px solid #FCA5A5'
+                        : '1px solid #E2E8F0',
+                      cursor: annualResetStatus?.canReset ? 'pointer' : 'not-allowed'
+                    }}
+                    title={
+                      annualResetStatus?.hasReset
+                        ? `Đã thực hiện Reset phép năm ${fundYear} lúc ${formatDateTimeVN(annualResetStatus.resetRecord?.resetAt)} bởi ${annualResetStatus.resetRecord?.resetBy} (chỉ thực hiện 1 lần/năm)`
+                        : annualResetStatus?.isAfterMarch
+                        ? `Reset phép năm ${fundYear} (chỉ 1 lần/năm): nhân viên > 3.0 ngày về 3.0 ngày, ≤ 3.0 ngày giữ nguyên`
+                        : `Chỉ được thực hiện Reset phép năm ${fundYear} sau khi hết tháng 3 (từ 01/04/${fundYear})`
+                    }
+                  >
+                    <RotateCcw size={14} />
+                    <span>
+                      {annualResetStatus?.hasReset
+                        ? `Đã Reset phép năm ${fundYear}`
+                        : annualResetStatus?.isAfterMarch
+                        ? 'Reset phép năm (≤ 3.0)'
+                        : `Reset phép năm (từ 01/04/${fundYear})`}
+                    </span>
+                  </button>
+                )}
+                <button
+                  type="button"
                   onClick={fetchFunds}
                   disabled={loadingFunds}
                   className="btn btn-secondary btn-sm"
@@ -1197,6 +1394,29 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                 </button>
               </div>
             </div>
+
+            {annualResetStatus?.hasReset && annualResetStatus.resetRecord && (
+              <div
+                style={{
+                  borderTop: '1px solid #BFDBFE',
+                  padding: '9px 1.25rem',
+                  backgroundColor: '#EFF6FF',
+                  fontSize: '12.5px',
+                  color: '#1E3A8A',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  fontWeight: 500
+                }}
+              >
+                <CheckCircle2 size={16} color="#1D4ED8" />
+                <span>
+                  <strong>Đã hoàn tất Reset phép năm {fundYear}</strong> ngày{' '}
+                  <strong>{formatDateTimeVN(annualResetStatus.resetRecord.resetAt)}</strong> bởi{' '}
+                  <strong>{annualResetStatus.resetRecord.resetBy}</strong>: {annualResetStatus.resetRecord.affectedEmployeesCount} nhân viên (&gt; 3.0 ngày) đưa về 3.0 ngày (khấu trừ {annualResetStatus.resetRecord.totalDeductedDays} ngày), {annualResetStatus.resetRecord.unchangedEmployeesCount} nhân viên (≤ 3.0 ngày) giữ nguyên.
+                </span>
+              </div>
+            )}
 
             {closedPeriods.filter(p => p.year === fundYear).length === 0 ? (
               <div
@@ -1380,37 +1600,54 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                       align: 'center',
                       render: (f) => {
                         const available = f.availableBalance ?? f.totalRemaining ?? 0;
+                        const pending = f.pendingDays ?? 0;
                         const isExhausted = f.isExhausted ?? available <= 0;
-                        return isExhausted ? (
-                          <span
-                            className="badge"
-                            style={{
-                              backgroundColor: '#FEE2E2',
-                              color: '#991B1B',
-                              border: '1px solid #F87171',
-                              fontSize: '12px',
-                              padding: '3px 8px',
-                              fontWeight: 700,
-                            }}
-                          >
-                            ⚠️ Hết phép (0)
-                          </span>
-                        ) : (
-                          <span className="badge badge-success" style={{ fontSize: '12px', padding: '3px 8px', fontWeight: 700 }}>
-                            {available.toFixed(1)} ngày
-                          </span>
+                        return (
+                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
+                            {isExhausted ? (
+                              <span
+                                className="badge"
+                                style={{
+                                  backgroundColor: '#FEE2E2',
+                                  color: '#991B1B',
+                                  border: '1px solid #F87171',
+                                  fontSize: '12px',
+                                  padding: '3px 8px',
+                                  fontWeight: 700,
+                                }}
+                              >
+                                ⚠️ Hết phép (0)
+                              </span>
+                            ) : (
+                              <span className="badge badge-success" style={{ fontSize: '12px', padding: '3px 8px', fontWeight: 700 }}>
+                                {available.toFixed(1)} ngày
+                              </span>
+                            )}
+                            {pending > 0 && (
+                              <span style={{ fontSize: '10.5px', color: '#B45309', fontWeight: 600 }}>
+                                (Đang chờ duyệt: {pending.toFixed(1)})
+                              </span>
+                            )}
+                          </div>
                         );
                       },
                     },
                     {
                       key: 'actions',
                       header: 'Thao tác',
-                      width: 85,
+                      width: 110,
                       align: 'right',
                       nowrap: true,
                       render: (f) => (
                         <TableActionButtons
                           extraActions={[
+                            {
+                              key: 'add-comp',
+                              label: 'Cộng phép bù vào phép năm',
+                              icon: <Plus size={14} />,
+                              variant: 'success',
+                              onClick: () => handleOpenCompGrantModal(f.employeeId),
+                            },
                             {
                               key: 'ledger',
                               label: 'Xem sổ cái chi tiết',
@@ -1493,37 +1730,54 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                       align: 'center',
                       render: (f) => {
                         const available = f.availableBalance ?? f.totalRemaining ?? 0;
+                        const pending = f.pendingDays ?? 0;
                         const isExhausted = f.isExhausted ?? available <= 0;
-                        return isExhausted ? (
-                          <span
-                            className="badge"
-                            style={{
-                              backgroundColor: '#FEE2E2',
-                              color: '#991B1B',
-                              border: '1px solid #F87171',
-                              fontSize: '12px',
-                              padding: '3px 8px',
-                              fontWeight: 700,
-                            }}
-                          >
-                            ⚠️ Hết phép (0)
-                          </span>
-                        ) : (
-                          <span className="badge badge-success" style={{ fontSize: '12px', padding: '3px 8px', fontWeight: 700 }}>
-                            {available.toFixed(1)} ngày
-                          </span>
+                        return (
+                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '3px' }}>
+                            {isExhausted ? (
+                              <span
+                                className="badge"
+                                style={{
+                                  backgroundColor: '#FEE2E2',
+                                  color: '#991B1B',
+                                  border: '1px solid #F87171',
+                                  fontSize: '12px',
+                                  padding: '3px 8px',
+                                  fontWeight: 700,
+                                }}
+                              >
+                                ⚠️ Hết phép (0)
+                              </span>
+                            ) : (
+                              <span className="badge badge-success" style={{ fontSize: '12px', padding: '3px 8px', fontWeight: 700 }}>
+                                {available.toFixed(1)} ngày
+                              </span>
+                            )}
+                            {pending > 0 && (
+                              <span style={{ fontSize: '10.5px', color: '#B45309', fontWeight: 600 }}>
+                                (Đang chờ duyệt: {pending.toFixed(1)})
+                              </span>
+                            )}
+                          </div>
                         );
                       },
                     },
                     {
                       key: 'actions',
                       header: 'Thao tác',
-                      width: 85,
+                      width: 110,
                       align: 'right',
                       nowrap: true,
                       render: (f) => (
                         <TableActionButtons
                           extraActions={[
+                            {
+                              key: 'add-comp',
+                              label: 'Cộng phép bù vào phép năm',
+                              icon: <Plus size={14} />,
+                              variant: 'success',
+                              onClick: () => handleOpenCompGrantModal(f.employeeId),
+                            },
                             {
                               key: 'ledger',
                               label: 'Xem sổ cái chi tiết',
@@ -1907,7 +2161,13 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                       render: (item) => (
                         <span
                           className={`badge ${
-                            item.amount > 0
+                            item.code === 'ANNUAL_RESET'
+                              ? item.amount < 0
+                                ? 'badge-warning'
+                                : 'badge-neutral'
+                              : item.code === 'COMP_ADD'
+                              ? 'badge-success'
+                              : item.amount > 0
                               ? 'badge-success'
                               : item.fund === 'ANNUAL'
                               ? 'badge-primary'
@@ -1916,7 +2176,11 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                               : 'badge-neutral'
                           }`}
                         >
-                          {item.amount > 0
+                          {item.code === 'ANNUAL_RESET'
+                            ? '🔄 Reset phép năm'
+                            : item.code === 'COMP_ADD'
+                            ? '+ Phép bù'
+                            : item.amount > 0
                             ? '★ Tích lũy (+1)'
                             : item.fund === 'ANNUAL'
                             ? 'Phép năm'
@@ -1936,7 +2200,7 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                           style={{
                             fontWeight: 700,
                             fontFamily: 'monospace',
-                            color: item.amount < 0 ? '#e11d48' : '#16a34a',
+                            color: item.amount < 0 ? '#e11d48' : item.amount > 0 ? '#16a34a' : '#64748b',
                           }}
                         >
                           {item.amount > 0 ? `+${item.amount}` : item.amount}
@@ -1954,9 +2218,22 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                       key: 'reason',
                       header: 'Lý do',
                       render: (item) => (
-                        <span style={{ fontSize: '12px', color: '#475569' }}>
-                          {item.note || item.reason || (item.code === 'ACCRUAL' ? 'Cộng 1 ngày phép năm do làm việc đủ >= 14 ngày công' : '-')}
-                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                          <span style={{ fontSize: '12px', color: '#475569' }}>
+                            {item.note || item.reason || (item.code === 'ACCRUAL' ? 'Cộng 1 ngày phép năm do làm việc đủ >= 14 ngày công' : '-')}
+                          </span>
+                          {item.code === 'COMP_ADD' && !item.periodId && item.amount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCompGrantEntry(item)}
+                              title="Xóa giao dịch cộng phép bù này"
+                              className="btn btn-sm btn-secondary"
+                              style={{ padding: '2px 6px', color: '#dc2626', flexShrink: 0 }}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </div>
                       ),
                     },
                   ] as DataTableColumn<LeaveLedgerItem>[]}
@@ -1973,6 +2250,373 @@ export const LeaveManager: React.FC<LeaveManagerProps> = () => {
                 Đóng
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 5: CỘNG PHÉP BÙ VÀO PHÉP NĂM */}
+      {showCompGrantModal && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="comp-grant-modal-title"
+          onClick={() => !savingCompGrant && setShowCompGrantModal(false)}
+        >
+          <div
+            className="modal-content"
+            style={{ maxWidth: '560px', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <div>
+                <h2 id="comp-grant-modal-title" className="card-title" style={{ margin: 0 }}>
+                  Cộng Phép Bù Vào Quỹ Phép Năm
+                </h2>
+                <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#64748b' }}>
+                  Ghi nhận ngày nghỉ bù từ sự kiện làm ngoài giờ trực tiếp vào sổ phép năm (không cần chỉnh sửa Cài đặt ngày phép)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCompGrantModal(false)}
+                className="btn btn-sm btn-secondary"
+                style={{ padding: '4px' }}
+                aria-label="Đóng hộp thoại cộng phép bù"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCompGrant} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px', overflowY: 'auto' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div className="form-group">
+                    <label htmlFor="comp-grant-date" className="form-label" style={{ fontWeight: 600, fontSize: '13px' }}>
+                      Ngày diễn ra sự kiện <span style={{ color: '#e11d48' }}>*</span>
+                    </label>
+                    <DateInput
+                      id="comp-grant-date"
+                      value={compGrantDate}
+                      onChange={setCompGrantDate}
+                      required
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label htmlFor="comp-grant-days" className="form-label" style={{ fontWeight: 600, fontSize: '13px' }}>
+                      Số ngày phép cộng thêm <span style={{ color: '#e11d48' }}>*</span>
+                    </label>
+                    <input
+                      id="comp-grant-days"
+                      type="number"
+                      step="0.5"
+                      min="0.5"
+                      max="30"
+                      required
+                      value={compGrantDays}
+                      onChange={(e) => setCompGrantDays(Number(e.target.value))}
+                      className="form-control"
+                      style={{ fontWeight: 700 }}
+                    />
+                    <div style={{ display: 'flex', gap: '6px', marginTop: '6px', flexWrap: 'wrap' }}>
+                      {[0.5, 1, 1.5, 2].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setCompGrantDays(preset)}
+                          className={`btn btn-sm ${compGrantDays === preset ? 'btn-primary' : 'btn-secondary'}`}
+                          style={{ padding: '2px 8px', fontSize: '11.5px', fontWeight: 700 }}
+                        >
+                          +{preset} ngày
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="comp-grant-reason" className="form-label" style={{ fontWeight: 600, fontSize: '13px' }}>
+                    Sự kiện / Lý do làm ngoài giờ <span style={{ color: '#e11d48' }}>*</span>
+                  </label>
+                  <input
+                    id="comp-grant-reason"
+                    type="text"
+                    required
+                    maxLength={200}
+                    placeholder="VD: Hỗ trợ sự kiện Ngày hội Toán trí tuệ cuối tuần..."
+                    value={compGrantReason}
+                    onChange={(e) => setCompGrantReason(e.target.value)}
+                    className="form-control"
+                  />
+                </div>
+
+                <div className="form-group">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                    <label htmlFor="comp-grant-emp-search" className="form-label" style={{ fontWeight: 600, fontSize: '13px', margin: 0 }}>
+                      Chọn nhân viên được cộng phép ({compGrantEmpIds.length} đã chọn) <span style={{ color: '#e11d48' }}>*</span>
+                    </label>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button
+                        type="button"
+                        onClick={() => setCompGrantEmpIds(employees.map((e) => e.id))}
+                        style={{ background: 'none', border: 'none', color: '#0056B3', fontSize: '12px', fontWeight: 700, cursor: 'pointer', padding: 0 }}
+                      >
+                        Chọn tất cả
+                      </button>
+                      {compGrantEmpIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setCompGrantEmpIds([])}
+                          style={{ background: 'none', border: 'none', color: '#dc2626', fontSize: '12px', fontWeight: 600, cursor: 'pointer', padding: 0 }}
+                        >
+                          Bỏ chọn
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <input
+                    id="comp-grant-emp-search"
+                    type="search"
+                    placeholder="Tìm nhanh mã hoặc tên nhân viên..."
+                    value={compGrantSearch}
+                    onChange={(e) => setCompGrantSearch(e.target.value)}
+                    className="form-control form-control-sm"
+                    style={{ marginBottom: '8px' }}
+                  />
+                  <div
+                    style={{
+                      maxHeight: '190px',
+                      overflowY: 'auto',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: '8px',
+                      padding: '6px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '4px',
+                      backgroundColor: '#f8fafc'
+                    }}
+                  >
+                    {employees
+                      .filter((emp) => {
+                        const q = compGrantSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          emp.employeeCode.toLowerCase().includes(q) ||
+                          emp.fullName.toLowerCase().includes(q)
+                        );
+                      })
+                      .map((emp) => {
+                        const checked = compGrantEmpIds.includes(emp.id);
+                        return (
+                          <label
+                            key={emp.id}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '8px',
+                              padding: '6px 8px',
+                              borderRadius: '6px',
+                              backgroundColor: checked ? '#eff6ff' : '#ffffff',
+                              border: checked ? '1px solid #93c5fd' : '1px solid #e2e8f0',
+                              cursor: 'pointer',
+                              fontSize: '13px',
+                              margin: 0
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleCompGrantEmp(emp.id)}
+                            />
+                            <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#1e40af' }}>{emp.employeeCode}</span>
+                            <span style={{ fontWeight: 600, color: '#0f172a' }}>{emp.fullName}</span>
+                          </label>
+                        );
+                      })}
+                  </div>
+                </div>
+              </div>
+
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  onClick={() => setShowCompGrantModal(false)}
+                  className="btn btn-secondary"
+                  disabled={savingCompGrant}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingCompGrant || compGrantEmpIds.length === 0}
+                  className="btn btn-primary"
+                >
+                  {savingCompGrant ? 'Đang cộng phép...' : `Cộng +${compGrantDays} ngày phép bù`}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL 6: XÁC NHẬN RESET PHÉP NĂM (SAU HẾT THÁNG 3 - CHỈ 1 LẦN / NĂM) */}
+      {showAnnualResetModal && annualResetStatus && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="annual-reset-modal-title"
+          onClick={() => !executingAnnualReset && setShowAnnualResetModal(false)}
+        >
+          <div
+            className="modal-content"
+            style={{ maxWidth: '640px', maxHeight: '90vh', display: 'flex', flexDirection: 'column' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <div>
+                <h2 id="annual-reset-modal-title" className="card-title" style={{ margin: 0, color: '#991B1B' }}>
+                  Xác Nhận Reset Phép Năm {fundYear} (Sau Hết Tháng 3)
+                </h2>
+                <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#64748b' }}>
+                  Quy định: Nhân viên còn &gt; 3.0 ngày phép sẽ được đưa về 3.0 ngày; nhân viên ≤ 3.0 ngày được giữ nguyên.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAnnualResetModal(false)}
+                className="btn btn-sm btn-secondary"
+                style={{ padding: '4px' }}
+                aria-label="Đóng hộp thoại Reset phép năm"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={handleExecuteAnnualReset} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+              <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: '14px', overflowY: 'auto' }}>
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: '8px',
+                    backgroundColor: '#FEF2F2',
+                    border: '1px solid #FECACA',
+                    color: '#991B1B',
+                    fontSize: '12.5px',
+                    fontWeight: 600
+                  }}
+                >
+                  ⚠️ Lưu ý quan trọng: Nút Reset phép năm chỉ được thực hiện <strong>DUY NHẤT 1 LẦN</strong> cho năm{' '}
+                  <strong>{fundYear}</strong> và không thể hoàn tác. Toàn bộ kết quả sẽ được lưu vào{' '}
+                  <strong>Lịch sử khấu trừ ngày nghỉ phép</strong> của từng nhân viên.
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', textAlign: 'center' }}>
+                  <div style={{ padding: '10px', borderRadius: '8px', backgroundColor: '#FEF2F2', border: '1px solid #FECACA' }}>
+                    <div style={{ fontSize: '11.5px', color: '#991B1B', fontWeight: 600 }}>Cắt về 3.0 phép</div>
+                    <div style={{ fontSize: '18px', fontWeight: 800, color: '#B91C1C', marginTop: '2px' }}>
+                      {annualResetStatus.previewAffectedCount} NV
+                    </div>
+                  </div>
+                  <div style={{ padding: '10px', borderRadius: '8px', backgroundColor: '#F0FDF4', border: '1px solid #BBF7D0' }}>
+                    <div style={{ fontSize: '11.5px', color: '#166534', fontWeight: 600 }}>Giữ nguyên (≤ 3.0)</div>
+                    <div style={{ fontSize: '18px', fontWeight: 800, color: '#15803D', marginTop: '2px' }}>
+                      {annualResetStatus.previewUnchangedCount} NV
+                    </div>
+                  </div>
+                  <div style={{ padding: '10px', borderRadius: '8px', backgroundColor: '#FFFBEB', border: '1px solid #FDE68A' }}>
+                    <div style={{ fontSize: '11.5px', color: '#92400E', fontWeight: 600 }}>Tổng ngày khấu trừ</div>
+                    <div style={{ fontSize: '18px', fontWeight: 800, color: '#B45309', marginTop: '2px' }}>
+                      -{annualResetStatus.previewTotalDeductedDays} ngày
+                    </div>
+                  </div>
+                </div>
+
+                {annualResetStatus.previewItems.length > 0 ? (
+                  <div>
+                    <div style={{ fontSize: '12.5px', fontWeight: 700, color: '#0f172a', marginBottom: '6px' }}>
+                      Danh sách nhân viên sẽ được điều chỉnh về 3.0 ngày phép ({annualResetStatus.previewItems.length} nhân sự):
+                    </div>
+                    <div style={{ maxHeight: '210px', overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: '8px' }}>
+                      <table className="table" style={{ width: '100%', margin: 0, fontSize: '12.5px' }}>
+                        <thead>
+                          <tr style={{ backgroundColor: '#f8fafc' }}>
+                            <th style={{ padding: '8px 10px', textAlign: 'left' }}>Nhân viên</th>
+                            <th style={{ padding: '8px 10px', textAlign: 'right' }}>Tồn hiện tại</th>
+                            <th style={{ padding: '8px 10px', textAlign: 'right' }}>Khấu trừ</th>
+                            <th style={{ padding: '8px 10px', textAlign: 'right' }}>Còn sau Reset</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {annualResetStatus.previewItems.map((item) => (
+                            <tr key={item.employeeId} style={{ borderTop: '1px solid #f1f5f9' }}>
+                              <td style={{ padding: '7px 10px' }}>
+                                <span style={{ fontFamily: 'monospace', fontWeight: 700, color: '#1e40af', marginRight: '6px' }}>
+                                  {item.employeeCode}
+                                </span>
+                                <span style={{ fontWeight: 600 }}>{item.fullName}</span>
+                              </td>
+                              <td style={{ padding: '7px 10px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 700 }}>
+                                {item.currentBalance}
+                              </td>
+                              <td style={{ padding: '7px 10px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 700, color: '#dc2626' }}>
+                                -{item.deductedDays}
+                              </td>
+                              <td style={{ padding: '7px 10px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 800, color: '#16a34a' }}>
+                                {item.afterResetBalance}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ padding: '12px', borderRadius: '8px', backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', fontSize: '12.5px', color: '#475569' }}>
+                    Hiện không có nhân viên nào vượt quá 3.0 ngày phép. Khi xác nhận, hệ thống vẫn ghi nhận lịch sử Reset năm {fundYear} và khóa nút Reset cho năm này.
+                  </div>
+                )}
+
+                <div className="form-group">
+                  <label htmlFor="annual-reset-note" className="form-label" style={{ fontWeight: 600, fontSize: '13px' }}>
+                    Ghi chú (tùy chọn)
+                  </label>
+                  <input
+                    id="annual-reset-note"
+                    type="text"
+                    maxLength={300}
+                    placeholder="VD: Chốt giới hạn phép tồn sau hết Quý 1 theo quy chế công ty..."
+                    value={annualResetNote}
+                    onChange={(e) => setAnnualResetNote(e.target.value)}
+                    className="form-control"
+                  />
+                </div>
+              </div>
+
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  onClick={() => setShowAnnualResetModal(false)}
+                  className="btn btn-secondary"
+                  disabled={executingAnnualReset}
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={executingAnnualReset || !annualResetStatus.canReset}
+                  className="btn"
+                  style={{
+                    backgroundColor: '#DC2626',
+                    color: '#FFFFFF',
+                    fontWeight: 700,
+                    border: 'none'
+                  }}
+                >
+                  {executingAnnualReset ? 'Đang Reset phép năm...' : `Xác nhận Reset phép năm ${fundYear}`}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

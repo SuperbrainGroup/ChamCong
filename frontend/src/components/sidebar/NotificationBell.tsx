@@ -131,7 +131,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({ onNavigate }
       return isManager ? 'admin-offboarding' : 'ess-offboarding';
     }
     if (linkType === 'CALENDAR' || title.includes('ngày lễ')) {
-      return isManager ? 'admin-calendar' : 'ess-portal';
+      return isManager ? 'admin-calendar' : 'ess-calendar';
     }
     return isManager ? 'admin-leave' : 'ess-requests';
   };

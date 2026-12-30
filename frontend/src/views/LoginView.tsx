@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { usePlatform } from '../context/PlatformContext';
 import { api } from '../api/client';
+import { getLocalDeviceMac } from '../utils/deviceMac';
 import { Lock, User, AlertCircle, Clock } from 'lucide-react';
 
 export const LoginView: React.FC = () => {
@@ -13,24 +14,13 @@ export const LoginView: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const getOrInitMacAddress = (): string => {
-    let mac = localStorage.getItem('device_mac_address');
-    if (!mac) {
-      const hex = '0123456789ABCDEF';
-      const randomByte = () => hex[Math.floor(Math.random() * 16)] + hex[Math.floor(Math.random() * 16)];
-      mac = `02:${randomByte()}:${randomByte()}:${randomByte()}:${randomByte()}:${randomByte()}`;
-      localStorage.setItem('device_mac_address', mac);
-    }
-    return mac;
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
 
     try {
-      const currentMac = getOrInitMacAddress();
+      const currentMac = getLocalDeviceMac();
       const res = await api.post('/auth/login', {
         username,
         password,
@@ -46,11 +36,11 @@ export const LoginView: React.FC = () => {
       if (res.data.refreshToken) {
         localStorage.setItem('refreshToken', res.data.refreshToken);
       }
-      if (res.data.pcMacAddress) {
-        localStorage.setItem('device_mac_address', res.data.pcMacAddress);
-      }
+      // Không ghi đè device_mac_address cục bộ bằng MAC đã đăng ký trên server
       if (res.data.deviceWarning) {
         sessionStorage.setItem('device_login_warning', res.data.deviceWarning);
+      } else {
+        sessionStorage.removeItem('device_login_warning');
       }
 
       if (rememberMe) {

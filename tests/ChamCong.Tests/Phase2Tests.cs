@@ -1009,7 +1009,7 @@ public class Phase2Tests
         var leaves = await db.LeaveRequests.Where(l => l.EmployeeId == 302).ToListAsync();
         Assert.Single(leaves);
 
-        var balanceAfterApprove = await leaveService.GetEmployeeLeaveBalanceAsync(302, DateTime.Today.Year);
+        var balanceAfterApprove = await leaveService.GetEmployeeLeaveBalanceAsync(302, leaveDate.Year);
         Assert.Equal(4.0m, balanceAfterApprove.AvailableBalance); // 5 - 1 = 4
 
         // HR nhận ra duyệt nhầm ngày và bấm XÓA đơn đã duyệt
@@ -1025,7 +1025,7 @@ public class Phase2Tests
         Assert.Empty(leavesAfterDelete);
 
         // 3. Quỹ phép năm được hoàn trả nguyên trạng 5 ngày
-        var balanceAfterDelete = await leaveService.GetEmployeeLeaveBalanceAsync(302, DateTime.Today.Year);
+        var balanceAfterDelete = await leaveService.GetEmployeeLeaveBalanceAsync(302, leaveDate.Year);
         Assert.Equal(5.0m, balanceAfterDelete.AvailableBalance);
     }
 

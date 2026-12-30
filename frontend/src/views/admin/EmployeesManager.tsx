@@ -33,6 +33,7 @@ import {
   CheckCircle2,
   AlertCircle,
   UserMinus,
+  Trash2,
   EyeOff,
   Eye,
   UserX,
@@ -152,6 +153,13 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
   const [compOpen, setCompOpen] = useState<number>(0);
   const [savingFund, setSavingFund] = useState(false);
   const [fundMessage, setFundMessage] = useState<string | null>(null);
+
+  // Cộng phép bù sự kiện vào phép năm ngay trong hồ sơ phép của nhân viên
+  const [showAddCompGrant, setShowAddCompGrant] = useState(false);
+  const [compGrantDate, setCompGrantDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [compGrantDays, setCompGrantDays] = useState<number>(1);
+  const [compGrantReason, setCompGrantReason] = useState<string>('');
+  const [savingCompGrant, setSavingCompGrant] = useState(false);
 
   // Modal Xem minh chứng ảnh của đơn nghỉ phép
   const [viewingEvidenceReq, setViewingEvidenceReq] = useState<LeaveRequest | null>(null);
@@ -568,6 +576,10 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
     setViewingLeaveEmp(emp);
     setLoadingLeave(true);
     setShowEditFund(false);
+    setShowAddCompGrant(false);
+    setCompGrantDate(new Date().toISOString().split('T')[0]);
+    setCompGrantDays(1);
+    setCompGrantReason('');
     setFundMessage(null);
 
     const f = funds[emp.id];
@@ -613,6 +625,58 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
       toast.error(errMsg);
     } finally {
       setSavingFund(false);
+    }
+  };
+
+  // Cộng phép bù sự kiện làm ngoài giờ trực tiếp vào phép năm
+  const handleAddCompGrantForEmployee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedCompany || !viewingLeaveEmp) return;
+    if (!compGrantDays || compGrantDays <= 0 || !compGrantReason.trim()) {
+      toast.warning('Vui lòng nhập số ngày phép bù (> 0) và lý do sự kiện.');
+      return;
+    }
+    setSavingCompGrant(true);
+    setFundMessage(null);
+    try {
+      const res = await api.post(`/companies/${selectedCompany.id}/leave/compensatory-grants`, {
+        employeeIds: [viewingLeaveEmp.id],
+        eventDate: compGrantDate,
+        days: compGrantDays,
+        reason: compGrantReason.trim()
+      });
+      const msg = res.data?.message || `Đã cộng +${compGrantDays} ngày phép bù vào phép năm!`;
+      setFundMessage(msg);
+      toast.success(msg);
+      setShowAddCompGrant(false);
+      setCompGrantReason('');
+      const [lRes] = await Promise.all([
+        api.get<LeaveLedgerItem[]>(`/companies/${selectedCompany.id}/leave/ledger/${viewingLeaveEmp.id}?year=${currentYear}`).catch(() => ({ data: [] })),
+        fetchData()
+      ]);
+      setEmpLedger(lRes.data || []);
+    } catch (err: any) {
+      const errMsg = err.response?.data?.message || 'Lỗi khi cộng phép bù vào phép năm.';
+      setFundMessage(errMsg);
+      toast.error(errMsg);
+    } finally {
+      setSavingCompGrant(false);
+    }
+  };
+
+  const handleDeleteCompGrantForEmployee = async (entry: LeaveLedgerItem) => {
+    if (!selectedCompany || !viewingLeaveEmp) return;
+    if (!confirm(`Xóa giao dịch cộng phép bù +${entry.amount} ngày (${formatDateVN(entry.date)})?`)) return;
+    try {
+      await api.delete(`/companies/${selectedCompany.id}/leave/ledger/${entry.id}`);
+      toast.success('Đã xóa giao dịch cộng phép bù thành công.');
+      const [lRes] = await Promise.all([
+        api.get<LeaveLedgerItem[]>(`/companies/${selectedCompany.id}/leave/ledger/${viewingLeaveEmp.id}?year=${currentYear}`).catch(() => ({ data: [] })),
+        fetchData()
+      ]);
+      setEmpLedger(lRes.data || []);
+    } catch (err: any) {
+      toast.error(err.response?.data?.message || 'Không thể xóa giao dịch cộng phép bù.');
     }
   };
 
@@ -1688,15 +1752,32 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
                     <span style={{ fontSize: '14px', fontWeight: 700, color: '#0f172a' }}>
                       Tổng hợp ngày nghỉ phép năm {currentYear}
                     </span>
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      style={{ fontSize: '12px', padding: '5px 10px', display: 'flex', alignItems: 'center', gap: '5px' }}
-                      onClick={() => setShowEditFund(!showEditFund)}
-                    >
-                      <Pencil size={13} />
-                      <span>{showEditFund ? 'Đóng thiết lập' : 'Cài đặt số ngày nghỉ phép'}</span>
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        style={{ fontSize: '12px', padding: '5px 10px', display: 'flex', alignItems: 'center', gap: '5px' }}
+                        onClick={() => {
+                          setShowAddCompGrant(!showAddCompGrant);
+                          setShowEditFund(false);
+                        }}
+                      >
+                        <Plus size={13} />
+                        <span>{showAddCompGrant ? 'Đóng cộng phép bù' : 'Cộng phép bù vào phép năm'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ fontSize: '12px', padding: '5px 10px', display: 'flex', alignItems: 'center', gap: '5px' }}
+                        onClick={() => {
+                          setShowEditFund(!showEditFund);
+                          setShowAddCompGrant(false);
+                        }}
+                      >
+                        <Pencil size={13} />
+                        <span>{showEditFund ? 'Đóng thiết lập' : 'Cài đặt số ngày nghỉ phép'}</span>
+                      </button>
+                    </div>
                   </div>
 
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '12px', textAlign: 'center' }}>
@@ -1738,6 +1819,93 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
                     Cài đặt ngay
                   </button>
                 </div>
+              )}
+
+              {/* Form Cộng phép bù vào phép năm (Sự kiện làm ngoài giờ) */}
+              {showAddCompGrant && (
+                <form
+                  onSubmit={handleAddCompGrantForEmployee}
+                  style={{
+                    backgroundColor: '#f0fdf4',
+                    padding: '16px',
+                    borderRadius: '10px',
+                    border: '1px solid #86efac'
+                  }}
+                >
+                  <div style={{ marginBottom: '12px' }}>
+                    <div style={{ fontSize: '14px', fontWeight: 700, color: '#166534' }}>
+                      Cộng phép bù sự kiện vào phép năm {currentYear}
+                    </div>
+                    <div style={{ fontSize: '12px', color: '#475569' }}>
+                      Cộng trực tiếp ngày nghỉ bù làm ngoài giờ vào sổ phép năm mà không cần sửa Cài đặt số ngày nghỉ phép đầu kỳ
+                    </div>
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: '12px' }}>
+                    <div>
+                      <label htmlFor="emp-comp-date" className="form-label" style={{ fontSize: '12px', fontWeight: 700 }}>
+                        Ngày sự kiện
+                      </label>
+                      <DateInput
+                        id="emp-comp-date"
+                        value={compGrantDate}
+                        onChange={setCompGrantDate}
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="emp-comp-days" className="form-label" style={{ fontSize: '12px', fontWeight: 700 }}>
+                        Số ngày cộng thêm
+                      </label>
+                      <input
+                        id="emp-comp-days"
+                        type="number"
+                        step="0.5"
+                        min="0.5"
+                        max="30"
+                        className="form-control"
+                        value={compGrantDays}
+                        onChange={(e) => setCompGrantDays(parseFloat(e.target.value) || 0)}
+                        required
+                      />
+                      <div style={{ display: 'flex', gap: '4px', marginTop: '6px', flexWrap: 'wrap' }}>
+                        {[0.5, 1, 1.5, 2].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setCompGrantDays(preset)}
+                            className={`btn btn-sm ${compGrantDays === preset ? 'btn-primary' : 'btn-secondary'}`}
+                            style={{ padding: '2px 7px', fontSize: '11px', fontWeight: 700 }}
+                          >
+                            +{preset}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ marginTop: '10px' }}>
+                    <label htmlFor="emp-comp-reason" className="form-label" style={{ fontSize: '12px', fontWeight: 700 }}>
+                      Sự kiện / Lý do làm ngoài giờ
+                    </label>
+                    <input
+                      id="emp-comp-reason"
+                      type="text"
+                      className="form-control"
+                      placeholder="VD: Tham gia sự kiện hội thảo cuối tuần..."
+                      maxLength={200}
+                      value={compGrantReason}
+                      onChange={(e) => setCompGrantReason(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '12px' }}>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowAddCompGrant(false)}>
+                      Hủy
+                    </button>
+                    <button type="submit" className="btn btn-primary btn-sm" disabled={savingCompGrant}>
+                      {savingCompGrant ? 'Đang cộng...' : `Cộng +${compGrantDays} ngày phép bù`}
+                    </button>
+                  </div>
+                </form>
               )}
 
               {/* Form Cài đặt số ngày nghỉ phép (Refresh / Cộng dồn) */}
@@ -1856,12 +2024,22 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
                     },
                     {
                       key: 'fund',
-                      header: 'Loại quỹ trừ',
-                      width: 120,
+                      header: 'Loại quỹ',
+                      width: 125,
                       nowrap: true,
                       render: (item) => (
-                        <span className={`badge ${item.fund === 'ANNUAL' ? 'badge-primary' : item.fund === 'CARRY' ? 'badge-warning' : 'badge-neutral'}`}>
-                          {item.fund === 'ANNUAL' ? 'Phép năm' : item.fund === 'CARRY' ? 'Phép chuyển' : 'Nghỉ bù'}
+                        <span className={`badge ${item.code === 'ANNUAL_RESET' ? (item.amount < 0 ? 'badge-warning' : 'badge-neutral') : item.code === 'COMP_ADD' || item.amount > 0 ? 'badge-success' : item.fund === 'ANNUAL' ? 'badge-primary' : item.fund === 'CARRY' ? 'badge-warning' : 'badge-neutral'}`}>
+                          {item.code === 'ANNUAL_RESET'
+                            ? '🔄 Reset phép năm'
+                            : item.code === 'COMP_ADD'
+                            ? '+ Phép bù'
+                            : item.amount > 0
+                            ? '★ Tích lũy'
+                            : item.fund === 'ANNUAL'
+                            ? 'Phép năm'
+                            : item.fund === 'CARRY'
+                            ? 'Phép chuyển'
+                            : 'Nghỉ bù'}
                         </span>
                       ),
                     },
@@ -1871,7 +2049,7 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
                       width: 85,
                       align: 'right',
                       render: (item) => (
-                        <span style={{ fontWeight: 700, color: item.amount < 0 ? '#e11d48' : '#16a34a' }}>
+                        <span style={{ fontWeight: 700, color: item.amount < 0 ? '#e11d48' : item.amount > 0 ? '#16a34a' : '#64748b' }}>
                           {item.amount > 0 ? `+${item.amount}` : item.amount}
                         </span>
                       ),
@@ -1886,7 +2064,22 @@ export const EmployeesManager: React.FC<EmployeesManagerProps> = ({ onBack, init
                     {
                       key: 'reason',
                       header: 'Lý do',
-                      render: (item) => <span style={{ fontSize: '12px', color: '#64748b' }}>{item.reason || '-'}</span>,
+                      render: (item) => (
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                          <span style={{ fontSize: '12px', color: '#64748b' }}>{item.note || item.reason || '-'}</span>
+                          {item.code === 'COMP_ADD' && !item.periodId && item.amount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCompGrantForEmployee(item)}
+                              title="Xóa giao dịch cộng phép bù này"
+                              className="btn btn-sm btn-secondary"
+                              style={{ padding: '2px 6px', color: '#dc2626', flexShrink: 0 }}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </div>
+                      ),
                     },
                   ] as DataTableColumn<LeaveLedgerItem>[]}
                 />
